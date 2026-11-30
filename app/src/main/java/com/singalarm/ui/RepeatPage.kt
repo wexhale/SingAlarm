@@ -89,12 +89,7 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
             val shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp)
             Column(Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp,Color(0xff303638),shape)){
                 val range = OccurrenceCalculator.intervalRange
-                val list=rememberLazyListState(initial.coerceIn(range)-1)
-                val scope=rememberCoroutineScope()
-                val step=with(LocalDensity.current){44.dp.roundToPx()}
-                val selected by remember { derivedStateOf {
-                    (list.firstVisibleItemIndex + 1 + if(list.firstVisibleItemScrollOffset>=step/2)1 else 0).coerceIn(range)
-                } }
+                var selected by rememberSaveable { mutableIntStateOf(initial.coerceIn(range)) }
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
                     IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=normal)}
                     Text("间隔天数",Modifier.weight(1f).padding(start=14.dp),color=normal,fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -106,14 +101,13 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
                     Spacer(Modifier.height(12.dp))
                     Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
                         Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff30463f)))
-                        LazyColumn(Modifier.fillMaxSize().semantics{contentDescription="间隔天数";stateDescription="$selected 天"},
-                            state=list,contentPadding=PaddingValues(vertical=88.dp),flingBehavior=rememberSnapFlingBehavior(list)){
-                            items(range.last){ index ->
-                                val n=index+1
-                                Box(Modifier.fillMaxWidth().height(44.dp).clickable{scope.launch{list.scrollToItem(index)}},contentAlignment=Alignment.Center){
-                                    Text("$n 天",color=if(n==selected)accent else muted,fontWeight=if(n==selected)FontWeight.Bold else FontWeight.Normal)
-                                }
-                            }
+                        WheelPicker(initial.coerceIn(range) - 1, range.last, 44.dp,
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = "间隔天数"
+                                stateDescription = "$selected 天"
+                            }, animateTap = false, change = { selected = it + 1 }) { index, current ->
+                            Text("${index + 1} 天", color = if (index == current) accent else muted,
+                                fontWeight = if (index == current) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
                 }

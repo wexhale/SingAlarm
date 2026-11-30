@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.singalarm.data.*
-import com.singalarm.system.AlarmScheduler
+import com.singalarm.system.OccurrenceCalculator
 import kotlinx.coroutines.delay
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -92,11 +92,14 @@ private fun SmallSwitch(on:Boolean, width:Dp, change:(Boolean)->Unit){
     }
 }
 
+internal fun Alarm.nextOccurrence(after: Long, zone: ZoneId = ZoneId.systemDefault()): Long? =
+    OccurrenceCalculator(hour, minute, repeat, weekdays, interval, anchorDay, zone, skipAt).next(after)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,toggle:(Alarm)->Unit,delete:(Alarm)->Unit){
     val now by produceState(System.currentTimeMillis()){while(true){value=System.currentTimeMillis();delay(15000)}}
-    val next=alarms.filter{it.enabled}.mapNotNull{AlarmScheduler.next(it,now)}.minOrNull()
+    val next=alarms.filter{it.enabled}.mapNotNull{it.nextOccurrence(now)}.minOrNull()
     val date=next?.let{Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())}
     val minutes=next?.let{ceil((it-now)/60000.0).toLong()}?:0
     val heroShape=RoundedCornerShape(20.dp)
