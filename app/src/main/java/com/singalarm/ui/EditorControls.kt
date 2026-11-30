@@ -18,9 +18,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
-import androidx.room.withTransaction
 import com.singalarm.data.*
-import com.singalarm.system.AlarmScheduler
 import kotlinx.coroutines.launch
 
 internal fun durationLabel(n:Int)=if(n%60==0)"${n/60} 分钟" else "$n 秒"
@@ -42,8 +40,8 @@ internal fun PrototypeSlider(value:Float,onValueChange:(Float)->Unit,valueRange:
 internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
     val ctx=LocalContext.current
     val prefs=remember{Prefs.shared(ctx)}
-    val database=remember{Store.get(ctx)}
-    val dao=database.dao()
+    val repository = remember(ctx) { AlarmRepository(ctx) }
+    val dao = remember(ctx) { Store.get(ctx).dao() }
     val alarms by dao.observeAlarms().collectAsState(emptyList())
     var saved by remember{mutableStateOf(prefs.getStringSet("labels",emptySet()).orEmpty().toSet())}
     val names=(saved+alarms.map{it.label}+draft.label).filter{it.isNotBlank()}.distinct()
@@ -61,10 +59,7 @@ internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
         scope.launch{
             try{
                 if(previous.isNotBlank()){
-                    val changed=database.withTransaction{
-                        dao.alarms().filter{it.label==previous}.map{it.copy(label=value)}.also{rows->rows.forEach{dao.putAlarm(it)}}
-                    }
-                    changed.forEach{AlarmScheduler.sync(ctx,it)}
+                    repository.renameOrDeleteLabel(previous, value.ifEmpty { null })
                 }
                 saved=(names.toSet()-previous+value).filter{it.isNotBlank()}.toSet()
                 prefs.edit().putStringSet("labels",saved).apply()
@@ -134,22 +129,14 @@ internal fun TimingSheet(draft:Alarm,snooze:Boolean,apply:(Alarm)->Unit,close:()
 
 @Composable
 private fun TimingWheel(caption:String,initial:Int,count:Int,modifier:Modifier,label:(Int)->String,change:(Int)->Unit){
-    val list=rememberLazyListState(initial)
-    val rowPx=with(LocalDensity.current){44.dp.roundToPx()}
-    val selected by remember{derivedStateOf{(list.firstVisibleItemIndex+if(list.firstVisibleItemScrollOffset>=rowPx/2)1 else 0).coerceIn(0,count-1)}}
-    val notify by rememberUpdatedState(change)
-    LaunchedEffect(selected){notify(selected)}
-    val scope=rememberCoroutineScope()
     Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){
         Text(caption,color=Color(0xffaab5ae))
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().height(220.dp),contentAlignment=Alignment.Center){
             Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff30463f),RoundedCornerShape(12.dp)))
-            LazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(vertical=88.dp),
-                flingBehavior=rememberSnapFlingBehavior(list)){
-                items(count){i-> Box(Modifier.fillMaxWidth().height(44.dp).clickable{scope.launch{list.animateScrollToItem(i)}},contentAlignment=Alignment.Center){
-                    Text(label(i),color=if(i==selected)ProtoAccent else Color(0xffa3aaa7),fontWeight=if(i==selected)FontWeight.Bold else FontWeight.Normal)
-                }}
+            WheelPicker(initial, count, 44.dp, modifier = Modifier.fillMaxWidth(), change = change) { i, selected ->
+                Text(label(i), color = if (i == selected) ProtoAccent else Color(0xffa3aaa7),
+                    fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
     }

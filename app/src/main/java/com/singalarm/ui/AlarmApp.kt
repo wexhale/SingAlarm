@@ -1,5 +1,11 @@
 package com.singalarm.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as SystemSettings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -42,6 +48,18 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
 fun AlarmApp() {
     val ctx = LocalContext.current
     val dao = remember { Store.get(ctx).dao() }
+    val repository = remember(ctx) { AlarmRepository(ctx) }
+    val saveAlarm = remember(repository) { SaveAlarmUseCase(repository) }
+    val activeSession by RingSessionBus.activeSession.collectAsState()
+    val owner = LocalLifecycleOwner.current
+    var missing by remember(repository) { mutableStateOf(repository.exactAlarmPermissionMissing) }
+    DisposableEffect(owner, repository) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) missing = repository.exactAlarmPermissionMissing
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     val prefs = remember { Prefs.shared(ctx) }
     val alarms by dao.observeAlarms().collectAsState(emptyList())
     val tracks by dao.tracks().collectAsState(emptyList())
@@ -69,9 +87,7 @@ fun AlarmApp() {
         saving = true
         scope.launch {
             try {
-                val updated = a.copy(revision = a.revision + 1)
-                val id = dao.putAlarm(updated)
-                if (!AlarmScheduler.sync(ctx, updated.copy(id = id))) toast("闹钟已保存，请在权限管理中允许精确闹钟")
+                if (!saveAlarm(a)) toast("闹钟已保存，请在权限管理中允许精确闹钟")
                 if (exit) page = "闹钟"
             } finally { saving = false }
         }
@@ -110,9 +126,20 @@ fun AlarmApp() {
                 .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
                 when(page) {
-                    "闹钟" -> HomePage(alarms, tracks, edit={draft=it.normalizeForRinging();page="编辑闹钟"},
+                    "闹钟" -> {
+                        if (missing) Choice("精确闹钟待授权") {
+                            val uri = Uri.parse("package:" + ctx.packageName)
+                            try {
+                                ctx.startActivity(Intent(SystemSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                ctx.startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+                            }
+                        }
+                        if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
+                        HomePage(alarms, tracks, edit={draft=it.normalizeForRinging();page="编辑闹钟"},
                         toggle={ if(it.enabled){selected=it;dialog="开关"} else save(it.copy(enabled=true,skipAt=0)) },
-                        delete={a->scope.launch {dao.deleteAlarm(a.id);AlarmScheduler.cancel(ctx,a.id)}})
+                        delete={a->scope.launch {repository.deleteAlarm(a.id)}})
+                    }
                     "新增闹钟","编辑闹钟" -> Editor(draft,{ draft=it },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"})
                     "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
                     "闹钟铃声","默认铃声" -> {
@@ -131,7 +158,7 @@ fun AlarmApp() {
                     }
                     "铃声库" -> Library(dao,tracks,alarms,defaultUri)
                     "设置" -> Settings(alarms,tracks,defaultUri,{page=it},{ enabled ->
-                        scope.launch { alarms.forEach { a -> val u=a.copy(vibration=enabled,revision=a.revision+1);dao.putAlarm(u);AlarmScheduler.sync(ctx,u) };prefs.edit().putBoolean("vibration",enabled).apply() }
+                        scope.launch { repository.updateAllVibration(enabled);prefs.edit().putBoolean("vibration",enabled).apply() }
                     })
                     "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks)){ singing ->
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
@@ -148,10 +175,10 @@ fun AlarmApp() {
         text={ if(dialog=="删除") Text("删除后无法撤销。") else Column {
             Choice("完全关闭"){ save(selected.copy(enabled=false,skipAt=0));dialog="" }
             Choice(if(selected.skipAt>System.currentTimeMillis()) "恢复下次响铃" else "仅关闭下一次"){
-                val skip=if(selected.skipAt>System.currentTimeMillis()) 0 else AlarmScheduler.next(selected)?:0
+                val skip=if(selected.skipAt>System.currentTimeMillis()) 0 else selected.nextOccurrence(System.currentTimeMillis())?:0
                 save(selected.copy(skipAt=skip,enabled=selected.repeat!="仅一次" || skip==0L));dialog=""
             }
-        } },confirmButton={ if(dialog=="删除") TextButton({scope.launch{dao.deleteAlarm(draft.id);AlarmScheduler.cancel(ctx,draft.id);page="闹钟"};dialog=""}){Text("删除")} },
+        } },confirmButton={ if(dialog=="删除") TextButton({scope.launch{repository.deleteAlarm(draft.id);page="闹钟"};dialog=""}){Text("删除")} },
         dismissButton={TextButton({dialog=""}){Text("取消")}})
 }
 

@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.singalarm.data.*
-import com.singalarm.system.AlarmScheduler
 import java.time.*
 
 private val Mint = Color(0xffa2f5da)
@@ -30,24 +29,15 @@ private val Secondary = Color(0xffabb8b4)
 
 @Composable
 private fun ClockWheel(name:String, limit:Int, value:Int, change:(Int)->Unit) {
-    val list = rememberLazyListState(value)
-    val scope = rememberCoroutineScope()
-    val callback by rememberUpdatedState(change)
-    val step = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() }
-    val selected by remember(list,step) { derivedStateOf {
-        (list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset >= step/2) 1 else 0).coerceIn(0,limit)
-    } }
-    LaunchedEffect(selected) { if (value != selected) callback(selected) }
-    LazyColumn(Modifier.width(132.dp).height(240.dp).semantics { contentDescription=name },
-        state=list, contentPadding=PaddingValues(vertical=96.dp),
-        horizontalAlignment=Alignment.CenterHorizontally,flingBehavior=rememberSnapFlingBehavior(list)) {
-        items(limit+1) { i ->
-            val distance=kotlin.math.abs(selected-i)
-            Box(Modifier.fillMaxWidth().height(48.dp).clickable { scope.launch {list.animateScrollToItem(i)} },contentAlignment=Alignment.Center) {
-                Text("%02d".format(i),color=when(distance){0->Mint;1->Secondary;else->Secondary.copy(alpha=.35f)},
-                    fontSize=if(distance==0)32.sp else 27.sp,fontWeight=if(distance==0)FontWeight.SemiBold else FontWeight.Normal)
-            }
-        }
+    WheelPicker(value, limit + 1, 48.dp, modifier = Modifier.width(132.dp).semantics { contentDescription = name },
+        change = { if (it != value) change(it) }) { index, selected ->
+        val distance = kotlin.math.abs(selected - index)
+        Text("%02d".format(index), color = when (distance) {
+            0 -> Mint
+            1 -> Secondary
+            else -> Secondary.copy(alpha = .35f)
+        }, fontSize = if (distance == 0) 32.sp else 27.sp,
+            fontWeight = if (distance == 0) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -72,7 +62,7 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
     val title:(Int)->String=::durationLabel
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit){while(true){now=System.currentTimeMillis();kotlinx.coroutines.delay(15000)}}
-    val next=AlarmScheduler.next(a.copy(enabled=true),now)
+    val next=a.nextOccurrence(now)
     val minutes=next?.let{(it-now+59999)/60000}
     val wait=minutes?.let{listOf(it/1440 to "天",it%1440/60 to "小时",it%60 to "分钟")
         .filter{part->part.first>0}.joinToString(" "){part->"${part.first} ${part.second}"}}
