@@ -21,6 +21,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import com.singalarm.data.Alarm
+import com.singalarm.system.OccurrenceCalculator
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -74,7 +77,7 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
             update(a.copy(repeat="每隔N天",interval=n,anchorDay=anchor))
             overlay="日历"
         }
-        "日历" -> CalendarDialog(a.interval,LocalDate.ofEpochDay(anchor),today){overlay=""}
+        "日历" -> CalendarDialog(a){overlay=""}
     }
 }
 
@@ -85,11 +88,12 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
             Spacer(Modifier.matchParentSize().clickable(onClick=close).clearAndSetSemantics{})
             val shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp)
             Column(Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp,Color(0xff303638),shape)){
-                val list=rememberLazyListState(initial.coerceIn(1,90)-1)
+                val range = OccurrenceCalculator.intervalRange
+                val list=rememberLazyListState(initial.coerceIn(range)-1)
                 val scope=rememberCoroutineScope()
                 val step=with(LocalDensity.current){44.dp.roundToPx()}
                 val selected by remember { derivedStateOf {
-                    (list.firstVisibleItemIndex + 1 + if(list.firstVisibleItemScrollOffset>=step/2)1 else 0).coerceIn(1,90)
+                    (list.firstVisibleItemIndex + 1 + if(list.firstVisibleItemScrollOffset>=step/2)1 else 0).coerceIn(range)
                 } }
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
                     IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=normal)}
@@ -104,7 +108,7 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
                         Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff30463f)))
                         LazyColumn(Modifier.fillMaxSize().semantics{contentDescription="间隔天数";stateDescription="$selected 天"},
                             state=list,contentPadding=PaddingValues(vertical=88.dp),flingBehavior=rememberSnapFlingBehavior(list)){
-                            items(90){ index ->
+                            items(range.last){ index ->
                                 val n=index+1
                                 Box(Modifier.fillMaxWidth().height(44.dp).clickable{scope.launch{list.scrollToItem(index)}},contentAlignment=Alignment.Center){
                                     Text("$n 天",color=if(n==selected)accent else muted,fontWeight=if(n==selected)FontWeight.Bold else FontWeight.Normal)
@@ -119,18 +123,29 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
 }
 
 @Composable
-private fun CalendarDialog(interval:Int,anchor:LocalDate,today:LocalDate,close:()->Unit){
-    val n=interval.coerceIn(1,90)
-    val offset=Math.floorMod(anchor.toEpochDay()-today.toEpochDay(),n.toLong()).let{if(it==0L)n.toLong() else it}
-    val next=today.plusDays(offset)
+private fun CalendarDialog(alarm: Alarm, close: () -> Unit){
+    val now by produceState(initialValue = Instant.now()) {
+        while (true) {
+            value = Instant.now()
+            kotlinx.coroutines.delay(60_000L - value.toEpochMilli() % 60_000L)
+        }
+    }
+    val zone = ZoneId.systemDefault()
+    val today = now.atZone(zone).toLocalDate()
+    val calculator = remember(alarm, zone) {
+        OccurrenceCalculator(alarm.hour, alarm.minute, "每隔N天", alarm.weekdays,
+            alarm.interval, alarm.anchorDay, zone, alarm.skipAt)
+    }
+    val after = now.toEpochMilli()
+    val next = Instant.ofEpochMilli(requireNotNull(calculator.next(after))).atZone(zone).toLocalDate()
+    val offset = next.toEpochDay() - today.toEpochDay()
     val weeks=remember(today,offset){
         (0L..maxOf(30L,offset)).map(today::plusDays)
             .groupBy{it.withDayOfMonth(1) to it.minusDays(it.dayOfWeek.value-1L)}.values.toList()
     }
-    var day by rememberSaveable{mutableLongStateOf(next.toEpochDay())}
-    var touched by rememberSaveable{mutableStateOf(false)}
-    fun rings(date:LocalDate)=(date.toEpochDay()-anchor.toEpochDay())%n==0L
-    val selected=LocalDate.ofEpochDay(day)
+    var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun rings(date: LocalDate) = calculator.ringsOn(date, after)
+    val selected = selectedDay?.let(LocalDate::ofEpochDay) ?: next
     val format=remember{DateTimeFormatter.ofPattern("yyyy年M月d日EEEE",Locale.CHINA)}
     Dialog(close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         val shape=RoundedCornerShape(18.dp)
@@ -166,7 +181,7 @@ private fun CalendarDialog(interval:Int,anchor:LocalDate,today:LocalDate,close:(
                                 if(date==null)Spacer(Modifier.weight(1f)) else {
                                     val ring=rings(date)
                                     Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(6.dp)).background(if(ring)Color(0xff92dec2) else Color(0xff303537))
-                                        .clickable{day=date.toEpochDay();touched=true}.semantics{contentDescription=date.format(format)+if(ring)" · 响铃" else " · 休息"},
+                                        .clickable{selectedDay=date.toEpochDay()}.semantics{contentDescription=date.format(format)+if(ring)" · 响铃" else " · 休息"},
                                         contentAlignment=Alignment.Center){
                                         Text(date.dayOfMonth.toString(),fontSize=14.sp,color=if(ring)Color(0xff102b20) else Color(0xffc4cac7),
                                             fontWeight=if(ring)FontWeight.Bold else FontWeight.Normal)
@@ -177,7 +192,7 @@ private fun CalendarDialog(interval:Int,anchor:LocalDate,today:LocalDate,close:(
                     }
                 }
             }
-            Text((if(touched)"" else "下次 · ")+selected.format(format)+(if(rings(selected))" · 响铃" else " · 休息"),color=accent,fontSize=15.sp)
+            Text((if(selectedDay != null)"" else "下次 · ")+selected.format(format)+(if(rings(selected))" · 响铃" else " · 休息"),color=accent,fontSize=15.sp)
         }
     }
 }
