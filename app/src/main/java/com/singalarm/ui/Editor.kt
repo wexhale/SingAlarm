@@ -84,7 +84,7 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
     Column(Modifier.padding(top=32.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
         Properties {Property("重复",a.ruleText()){open("重复")}}
         Properties {
-            Property("铃声",tracks.find{it.uri==a.ringUri}?.name?:"系统闹钟铃声"){open("闹钟铃声")}
+            Property("铃声",ringtoneDisplayName(a.ringUri, tracks)){open("闹钟铃声")}
             HorizontalDivider(color=Edge)
             Property("标签",a.label.ifEmpty{"无"}){panel="标签"}
             HorizontalDivider(color=Edge)
