@@ -1,6 +1,8 @@
 package com.singalarm.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.os.UserManager
 import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -37,6 +39,12 @@ interface AlarmDao {
     @Query("SELECT * FROM Alarm WHERE id=:id") suspend fun alarm(id: Long): Alarm?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAlarm(alarm: Alarm): Long
     @Query("DELETE FROM Alarm WHERE id=:id") suspend fun deleteAlarm(id: Long)
+    @Query("UPDATE Alarm SET vibration=:enabled, revision=revision+1")
+    suspend fun updateAllVibration(enabled: Boolean)
+    @Query("UPDATE Alarm SET label=:replacement, revision=revision+1 WHERE label=:old")
+    suspend fun renameLabel(old: String, replacement: String)
+    @Query("SELECT * FROM Alarm WHERE label=:label")
+    suspend fun withLabel(label: String): List<Alarm>
     @Query("SELECT * FROM Track ORDER BY name") fun tracks(): Flow<List<Track>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addTrack(track: Track): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTrack(track: Track)
@@ -54,19 +62,32 @@ abstract class Store : RoomDatabase() {
                 db.execSQL("ALTER TABLE Track ADD COLUMN durationMs INTEGER NOT NULL DEFAULT 0")
             }
         }
-        fun get(context: Context): Store = instance ?: synchronized(this) {
+        fun get(context: Context): Store {
+            check(StorageEnvironment.isUserUnlockedSafe(context))
+            return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
                 .addMigrations(trackMetadata).build().also { instance = it }
+            }
         }
     }
 }
 
+object StorageEnvironment {
+    fun isUserUnlockedSafe(context: Context) =
+        context.getSystemService(UserManager::class.java)?.isUserUnlocked == true
+}
+
 object Prefs {
+    private val mirrorListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key in setOf("volume", "minimum", "pitch")) mirrorContext?.let(::mirrorSettings)
+    }
+    @Volatile private var mirrorContext: Context? = null
     fun dpSettings(context: Context) = context.createDeviceProtectedStorageContext()
         .getSharedPreferences("singalarm_dp_settings", Context.MODE_PRIVATE)
 
     fun mirrorSettings(context: Context) {
-        val settings = shared(context)
+        if (!StorageEnvironment.isUserUnlockedSafe(context)) return
+        val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         dpSettings(context).edit()
             .putInt("volume", settings.getInt("volume", 80))
             .putInt("minimum", settings.getInt("minimum", 20))
@@ -77,7 +98,15 @@ object Prefs {
     fun readDpInt(context: Context, key: String, defaultValue: Int): Int =
         dpSettings(context).getInt(key, defaultValue)
 
-    fun shared(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun template(context: Context, ringUri: String) =
-        File(context.filesDir, "templates/${UUID.nameUUIDFromBytes(ringUri.toByteArray())}.sat")
+    fun shared(context: Context): SharedPreferences {
+        if (!StorageEnvironment.isUserUnlockedSafe(context)) return dpSettings(context)
+        mirrorContext = context.applicationContext
+        return context.getSharedPreferences("settings", Context.MODE_PRIVATE).also {
+            it.registerOnSharedPreferenceChangeListener(mirrorListener)
+        }
+    }
+    fun template(context: Context, ringUri: String): File {
+        check(StorageEnvironment.isUserUnlockedSafe(context))
+        return File(context.filesDir, "templates/${UUID.nameUUIDFromBytes(ringUri.toByteArray())}.sat")
+    }
 }
