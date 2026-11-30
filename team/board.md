@@ -6,4 +6,4 @@
 |---|---|---|---|---|---|---|---|---|
 | [T-001 音频预研](work/T-001/brief.md) | P0 | A01 | 07 审查与集成（离线已验）· `BLOCKED` | 主控 Antigravity / 算法岗 + 人类真机 | 5 首合法音源、荣耀 Magic4 Pro 真机 | — | 正式真机采样 0/30，缺设备与歌曲 | 落实首测设备与 5 首歌曲，按 `audio-prototype/AGENTS.md` 推进 V0～V4 采样 |
 | [UI-001 原型改稿](work/UI-001/brief.md) | P1 | UI01～03 | 03 交互与视觉设计 · `DONE` | 主控 Antigravity / OpenDesign | — | — | 无 | 第 20 版已通过，作为技术与视觉对照基线 |
-| [APP-001 安卓应用](work/APP-001/brief.md) | P0 | UI01～03、A01 | 06 已交付调试版 0.1.0 · `REVIEW` | 主控 Antigravity / Codex CLI | Git 基线、06 阶段确认、`ADR-001` 裁决 | 待初始化 `develop` | 录音归属设计冲突（`ADR-001`）待裁决；真机未验 | 负责人确认 06 交付与 `ADR-001`；初始化 Git 后执行 Codex 冒烟（`APP-001-K00`）并进入 07 独立审查（详见[任务台账](work/APP-001/任务台账.md)） |
+| [APP-001 安卓应用](work/APP-001/brief.md) | P0 | UI01～03、A01 | 06 已交付调试版 0.1.0 · `REVIEW` | 主控 Antigravity / Codex CLI | 06 阶段确认、`ADR-001` 裁决 | `develop`（`BUG-001` 已合入，构建与 12/12 单测全绿） | 录音归属设计冲突（`ADR-001`）待裁决；真机未验 | 负责人确认 06 交付与 `ADR-001` 后进入 07 独立审查（详见[任务台账](work/APP-001/任务台账.md)） |
