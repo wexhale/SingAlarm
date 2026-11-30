@@ -157,12 +157,29 @@ class RingActivity : Activity() {
     }
     private fun askQuestion() {
         val a=(11..99).random(); val b=(11..99).random()
-        val input=EditText(this).apply { inputType=android.text.InputType.TYPE_CLASS_NUMBER; isSingleLine=true }
+        fun rounded(rgb:Int,radius:Int)=android.graphics.drawable.GradientDrawable().apply {
+            setColor(rgb);cornerRadius=dp(radius).toFloat()
+        }
+        val input=EditText(this).apply {
+            inputType=android.text.InputType.TYPE_CLASS_NUMBER; isSingleLine=true;hint="输入答案"
+            gravity=Gravity.CENTER;setTextColor(Color.WHITE);setHintTextColor(0xff949a9f.toInt())
+            background=rounded(0xff303339.toInt(),12);setPadding(dp(12),dp(10),dp(12),dp(10))
+        }
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),0)
+            addView(TextView(context).apply {
+                text="$a × $b = ?";textSize=26f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+            },-1,dp(56))
+            addView(input,-1,dp(50))
+        }
         challenge=true
-        val d=AlertDialog.Builder(this).setTitle("强制关闭").setMessage("$a × $b =")
-            .setView(input).setNegativeButton("取消",null).setPositiveButton("确认",null).create()
+        val d=AlertDialog.Builder(this).setTitle("强制关闭")
+            .setView(panel).setNegativeButton("取消",null).setPositiveButton("确认",null).create()
         d.setOnDismissListener { challenge=false }
-        d.show(); d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        d.show(); d.window?.setBackgroundDrawable(rounded(0xff212427.toInt(),24))
+        d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffafbac0.toInt())
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xffa2f5da.toInt())
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if(input.text.toString().toIntOrNull()==a*b) { d.dismiss(); end() }
             else input.error="答案有误，闹钟仍在响铃"
         }

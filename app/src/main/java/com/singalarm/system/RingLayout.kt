@@ -6,11 +6,10 @@ import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
-import android.provider.OpenableColumns
 import android.view.*
 import android.widget.*
 import com.singalarm.data.Alarm
+import com.singalarm.data.SILENT_RING_URI
 import kotlin.math.roundToInt
 
 internal class RingLayout(
@@ -69,15 +68,7 @@ internal class RingLayout(
         body.addView(text(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 EEEE",java.util.Locale.CHINA)),15,muted))
         clock.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         body.addView(clock,-1,dp(80))
-        val uri=Uri.parse(alarm.ringUri)
-        val name=when {
-            uri.lastPathSegment=="singalarm-practice.wav" -> "跟唱练习曲"
-            uri.scheme=="content" -> runCatching {
-                activity.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
-                    ?.use { if(it.moveToFirst()) it.getString(0) else null }
-            }.getOrNull()
-            else -> uri.lastPathSegment
-        }
+        music.moving=alarm.ringUri!=SILENT_RING_URI
         body.addView(text(alarm.label.ifBlank { "闹钟" },22))
         if(canSnooze) body.addView(text("点击"+(if(alarm.snoozeSeconds%60==0)"${alarm.snoozeSeconds/60}分钟" else "${alarm.snoozeSeconds}秒")+"后再响",15,muted).apply {
             isFocusable=true;setOnClickListener { snooze() }
@@ -122,10 +113,12 @@ internal class RingLayout(
     }
     private var recordTrial=false
     fun showCapture(active:Boolean) {
+        voice.moving=active
         voiceGroup.visibility=if(active) VISIBLE else GONE
         gesture.visibility=if(active) GONE else VISIBLE
     }
     fun showFinished(message:String,back:()->Unit) {
+        music.moving=false;voice.moving=false
         gesture.visibility=GONE
         music.show(ShortArray(0),0); voice.show(ShortArray(0),0)
         status.text=message; status.setTextColor(mint)
