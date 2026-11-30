@@ -11,17 +11,17 @@ import org.junit.Test
 class AlarmSoundAndRingTest {
     private val song = "content://music/42"
 
-    private class RecordingOutput(val focusGranted: Boolean = true) : RingOutput {
+    private class RecordingOutput(val result: AudioFocusResult = AudioFocusResult.GRANTED) : RingOutput {
         val calls = mutableListOf<String>()
         override fun startVibration() { calls += "vibrate" }
         override fun stopVibration() { calls += "cancel" }
-        override fun requestFocus(): Boolean {
+        override fun requestFocus(): AudioFocusResult {
             calls += "focus"
-            return focusGranted
+            return result
         }
         override fun abandonFocus() { calls += "abandon" }
-        override fun startAudio(type: AlarmSoundType, uri: String, hasFocus: Boolean) {
-            calls += "audio/$type/$uri/$hasFocus"
+        override fun startAudio(type: AlarmSoundType, uri: String) {
+            calls += "audio/$type/$uri"
         }
         override fun stopAudio() { calls += "stop" }
     }
@@ -29,7 +29,7 @@ class AlarmSoundAndRingTest {
     @Test fun defaultAlarmRequestsFocusAndStartsDefaultAudio() {
         val output = RecordingOutput()
         RingSoundController(output).start(Alarm(vibration = false))
-        assertEquals(listOf("focus", "audio/SYSTEM_DEFAULT//true"), output.calls)
+        assertEquals(listOf("focus", "audio/SYSTEM_DEFAULT/"), output.calls)
     }
 
     @Test fun silentSessionEndsBeforeCustomSingingSessionStarts() {
@@ -42,7 +42,7 @@ class AlarmSoundAndRingTest {
         val custom = Alarm(ringUri = song, singing = true, vibration = false).normalizeForRinging()
         assertTrue(custom.singing)
         RingSoundController(output).apply { start(custom); release() }
-        assertEquals(listOf("vibrate", "cancel", "focus", "audio/CUSTOM_AUDIO/$song/true",
+        assertEquals(listOf("vibrate", "cancel", "focus", "audio/CUSTOM_AUDIO/$song",
             "cancel", "stop", "abandon"), output.calls)
     }
 
@@ -56,13 +56,38 @@ class AlarmSoundAndRingTest {
     }
 
     @Test fun deniedFocusIsReleasedOnlyOnce() {
-        val output = RecordingOutput(focusGranted = false)
+        val output = RecordingOutput(AudioFocusResult.FAILED)
         RingSoundController(output).apply {
-            start(Alarm(vibration = false))
+            assertEquals(RingSoundStatus.FAILED, start(Alarm(vibration = false)))
             release()
             release()
         }
-        assertEquals(listOf("focus", "audio/SYSTEM_DEFAULT//false", "cancel", "stop", "abandon", "cancel"), output.calls)
+        assertEquals(listOf("focus", "cancel", "stop", "abandon", "cancel"), output.calls)
+    }
+
+    @Test fun delayedFocusDoesNotOpenAudio() {
+        val output = RecordingOutput(AudioFocusResult.DELAYED)
+        assertEquals(RingSoundStatus.WAITING_DELAYED_FOCUS,
+            RingSoundController(output).start(Alarm(vibration = false)))
+        assertEquals(listOf("focus"), output.calls)
+    }
+
+    @Test fun badHeadAndDuplicateDoNotHideSimultaneousAlarms() {
+        val first = queueRecord(Alarm(id = 2), 99, 0)
+        val second = queueRecord(Alarm(id = 11), 99, 1)
+        val json = ScheduleIndexCodec.encodeQueue(listOf(second, first, first.copy(tries = 2)))
+            .replaceFirst("[", "[{},")
+        assertEquals(listOf(first, second), orderedQueue(ScheduleIndexCodec.decodeQueue(json)))
+    }
+
+    @Test fun delayedAndLostFocusFreezeTimeAndStaleCallbacksCannotResumeIt() {
+        val duration = SessionDuration("new", 5000)
+        assertEquals(5000L, duration.update("new", false, 0))
+        assertEquals(5000L, duration.update("new", true, 60000))
+        assertEquals(3500L, duration.update("new", false, 61500))
+        assertNull(duration.update("old", true, 62000))
+        assertEquals(3500L, duration.update("new", true, 120000))
+        assertEquals(0L, duration.update("new", false, 123500))
     }
 
     @Test fun serializedAlarmsRetainTheirConfigurationAndSoundType() {
