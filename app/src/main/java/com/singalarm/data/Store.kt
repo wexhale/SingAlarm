@@ -1,0 +1,64 @@
+package com.singalarm.data
+
+import android.content.Context
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+import java.io.Serializable
+import java.time.LocalDate
+import java.util.UUID
+
+@Entity
+data class Alarm(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val hour: Int = 7, val minute: Int = 0, val enabled: Boolean = true,
+    val repeat: String = "仅一次", val weekdays: Int = 31, val interval: Int = 2,
+    val anchorDay: Long = LocalDate.now().toEpochDay(), val skipAt: Long = 0,
+    val label: String = "", val ringUri: String = "", val vibration: Boolean = true,
+    val singing: Boolean = false, val targetSeconds: Int = 10, val durationSeconds: Int = 300,
+    val snoozeSeconds: Int = 300, val snoozeCount: Int = 0, val revision: Long = 1
+) : Serializable
+
+@Entity
+data class Track(@PrimaryKey val uri: String, val name: String, val status: String, val detail: String = "",
+                 @ColumnInfo(defaultValue = "''") val artist: String = "",
+                 @ColumnInfo(defaultValue = "0") val durationMs: Long = 0)
+
+@Dao
+interface AlarmDao {
+    @Query("SELECT * FROM Alarm ORDER BY hour, minute, id") fun observeAlarms(): Flow<List<Alarm>>
+    @Query("SELECT * FROM Alarm") suspend fun alarms(): List<Alarm>
+    @Query("SELECT * FROM Alarm WHERE id=:id") suspend fun alarm(id: Long): Alarm?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAlarm(alarm: Alarm): Long
+    @Query("DELETE FROM Alarm WHERE id=:id") suspend fun deleteAlarm(id: Long)
+    @Query("SELECT * FROM Track ORDER BY name") fun tracks(): Flow<List<Track>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addTrack(track: Track): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTrack(track: Track)
+    @Query("DELETE FROM Track WHERE uri=:uri") suspend fun deleteTrack(uri: String)
+}
+
+@Database(entities = [Alarm::class, Track::class], version = 2, exportSchema = false)
+abstract class Store : RoomDatabase() {
+    abstract fun dao(): AlarmDao
+    companion object {
+        @Volatile private var instance: Store? = null
+        private val trackMetadata = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Track ADD COLUMN artist TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE Track ADD COLUMN durationMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        fun get(context: Context): Store = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
+                .addMigrations(trackMetadata).build().also { instance = it }
+        }
+    }
+}
+
+object Prefs {
+    fun shared(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    fun template(context: Context, ringUri: String) =
+        File(context.filesDir, "templates/${UUID.nameUUIDFromBytes(ringUri.toByteArray())}.sat")
+}

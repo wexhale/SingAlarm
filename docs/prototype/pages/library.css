@@ -1,0 +1,43 @@
+.subbody .trackChoice {
+  background:var(--panel);
+  padding-inline:16px;
+}
+.trackChoice small {margin-left:auto;font-variant-numeric:tabular-nums}
+.subbody .trackChoice::after {
+  content:'';
+  width:20px;
+  margin:0;
+  background:none;
+  border:0;
+  color:var(--accent);
+}
+.subbody .trackChoice[aria-pressed=true]::after {content:'✓'}
+.soundLibrary {
+  flex:1;
+  background:linear-gradient(152deg,#1d2829 0%,#171b20 36%,#101313 74%);
+}
+.librarySearch {position:relative}
+.librarySearch input[type=search] {padding-right:44px;background:#ffffff08}
+.librarySearch i {
+  position:absolute;right:20px;top:50%;transform:translateY(-58%);
+  border:1.6px solid currentColor;width:13px;height:13px;border-radius:50%;color:#a6bbb5;
+}
+.librarySearch i::after {content:'';position:absolute;width:7px;height:1.6px;background:currentColor;top:10px;left:9px;transform:rotate(45deg)}
+.soundLibrary .songs {display:grid;gap:9px;color:var(--muted);font-size:14px}
+.soundLibrary .songs h3 {margin:12px 0 3px}
+.soundLibrary .songRow {
+  border:1px solid #b5d2cd22;border-radius:16px;padding:8px 12px;min-height:74px;
+  background:linear-gradient(115deg,#e3fffa0d,#8799ce09);
+  backdrop-filter:blur(12px);
+}
+.soundLibrary .songRow button:not(.iconTool) {
+  flex:1;min-width:0;text-align:left;padding:4px 0;font-size:16px;overflow-wrap:anywhere;
+}
+.soundLibrary .songRow small {font-size:12px;font-variant-numeric:tabular-nums}
+.soundLibrary .songRow .iconTool {color:var(--accent);padding:8px}
+.trackSpectrum {display:flex;align-items:center;gap:2px;height:32px;width:42px;flex:none}
+.trackSpectrum i {width:3px;border-radius:6px;background:linear-gradient(#9cebd4,#8a98c3)}
+.soundLibrary .playing {border-color:#93efd355;background:linear-gradient(120deg,#81e6c719,#979bea12)}
+.playing .trackSpectrum i {animation:library-level .7s ease-in-out infinite alternate}
+@keyframes library-level {to{transform:scaleY(.24)}}
+@media(prefers-reduced-motion:reduce){.playing .trackSpectrum i{animation:none}}

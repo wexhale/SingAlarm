@@ -1,0 +1,232 @@
+package com.singalarm.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.singalarm.data.*
+import com.singalarm.system.AlarmScheduler
+import kotlinx.coroutines.delay
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.*
+
+internal val ProtoBackground=Color(0xff101414)
+internal val ProtoAccent=Color(0xffa2f5da)
+private val muted=Color(0xffaab5ae)
+private val foreground=Color(0xfff1f5f2)
+private val panel=Color(0xff1c2022)
+private val line=Color(0xff303638)
+
+@Composable
+internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave:()->Unit,saveEnabled:Boolean=true,action:@Composable ()->Unit={}){
+    val root=page=="闹钟" || page=="设置"
+    val editor=page=="新增闹钟" || page=="编辑闹钟"
+    if(root) Column(Modifier.fillMaxWidth().padding(start=side,end=side,top=8.dp,bottom=16.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Icon(Icons.Outlined.GraphicEq,null,Modifier.size(18.dp),tint=ProtoAccent)
+            Text("SingAlarm",fontSize=14.sp,lineHeight=21.sp,color=ProtoAccent,fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            Text(page,color=foreground,fontSize=28.sp,lineHeight=35.sp,fontWeight=FontWeight.Medium)
+            if(page=="闹钟") Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(ProtoAccent).clickable(onClick=onAdd),contentAlignment=Alignment.Center){
+                Icon(Icons.Outlined.Add,"新增闹钟",Modifier.size(20.dp),tint=Color(0xff14271d))
+            }
+        }
+    } else {
+        Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=if(editor)side else 20.dp)){
+            IconButton(onClick=onBack,Modifier.align(Alignment.CenterStart).size(44.dp)){
+                Icon(if(editor)Icons.Outlined.Close else Icons.Outlined.ChevronLeft,"返回",Modifier.size(if(editor)24.dp else 30.dp),tint=foreground)
+            }
+            Text(page,Modifier.align(if(editor)Alignment.Center else Alignment.CenterStart).padding(start=if(editor)0.dp else 58.dp),
+                color=foreground,fontWeight=FontWeight.Bold,fontSize=if(editor)18.sp else 23.sp)
+            Box(Modifier.align(Alignment.CenterEnd)){action()}
+            if(editor || page=="重复") IconButton(onClick=onSave,Modifier.align(Alignment.CenterEnd).size(44.dp),enabled=saveEnabled){
+                Icon(Icons.Outlined.Check,if(editor)"保存闹钟" else "保存重复设置",tint=foreground.copy(alpha=if(saveEnabled)1f else .38f))
+            }
+        }
+        if(!editor)HorizontalDivider(color=line)
+    }
+}
+
+@Composable
+internal fun AppNav(page:String,side:Dp,select:(String)->Unit){
+    HorizontalDivider(color=line)
+    Row(Modifier.fillMaxWidth().background(Color(0xff131717)).padding(start=side,end=side,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        listOf("闹钟" to Icons.Outlined.Schedule,"设置" to Icons.Outlined.Settings).forEach{(label,icon)->
+            val selected=page==label
+            val color=if(selected)ProtoAccent else muted
+            Column(Modifier.weight(1f).height(54.dp).clickable{select(label)},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                Icon(icon,null,Modifier.size(20.dp),tint=color)
+                Text(label,fontSize=14.sp,color=color,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallSwitch(on:Boolean, width:Dp, change:(Boolean)->Unit){
+    val shape=RoundedCornerShape(50)
+    Box(Modifier.size(width+4.dp,44.dp).toggleable(on,role=Role.Switch,onValueChange=change),contentAlignment=Alignment.Center){
+        Box(Modifier.size(width,if(width==48.dp)28.dp else 26.dp).clip(shape)
+            .background(if(on)ProtoAccent else Color(0xff454d4b)).padding(horizontal=4.dp)){
+            Spacer(Modifier.align(if(on)Alignment.CenterEnd else Alignment.CenterStart).size(18.dp)
+                .background(if(on)Color(0xff18241f) else muted,CircleShape))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,toggle:(Alarm)->Unit,delete:(Alarm)->Unit){
+    val now by produceState(System.currentTimeMillis()){while(true){value=System.currentTimeMillis();delay(15000)}}
+    val next=alarms.filter{it.enabled}.mapNotNull{AlarmScheduler.next(it,now)}.minOrNull()
+    val date=next?.let{Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())}
+    val minutes=next?.let{ceil((it-now)/60000.0).toLong()}?:0
+    val heroShape=RoundedCornerShape(20.dp)
+    Box(Modifier.fillMaxWidth().clip(heroShape).background(Brush.linearGradient(listOf(Color(0xff233330),Color(0xff1b2527),Color(0xff242732))))
+        .border(1.dp,Color(0xff38534e),heroShape)){
+        Canvas(Modifier.align(Alignment.CenterEnd).fillMaxWidth(.29f).height(70.dp)){
+            val heights=intArrayOf(12,19,29,22,16,31,44,58,47,34,25,33,48,39,27,18,23,34,28,17,10)
+            val count=heights.size
+            val gap=3.dp.toPx(); val w=((size.width-gap*(count-1))/count).coerceAtLeast(1f)
+            for(i in 0 until count){
+                val h=heights[i].dp.toPx()
+                drawRoundRect(Brush.verticalGradient(listOf(Color(0xff83dfcb),Color(0xff959dd5))),Offset(i*(w+gap),(size.height-h)/2),
+                    Size(w,h),CornerRadius(w/2),alpha=.4f)
+            }
+        }
+        Column(Modifier.padding(24.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Spacer(Modifier.size(7.dp).background(ProtoAccent,CircleShape));Text("下一次响铃",fontSize=13.sp,color=Color(0xffc1e8d9))
+            }
+            Text(date?.format(DateTimeFormatter.ofPattern("HH:mm"))?:"—",Modifier.padding(vertical=4.dp),fontSize=64.sp,lineHeight=74.sp,fontWeight=FontWeight.Medium,color=foreground)
+            Text(if(next==null)"暂无已开启的闹钟" else "距下次响铃 "+(if(minutes>=60)"${minutes/60} 小时 " else "")+"${minutes%60} 分钟",
+                Modifier.padding(top=8.dp),fontSize=13.sp,color=ProtoAccent)
+        }
+    }
+    Row(Modifier.padding(top=23.dp,bottom=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        Text("我的闹钟",fontWeight=FontWeight.SemiBold,color=foreground);Text("%02d".format(alarms.size),fontFamily=FontFamily.Monospace,fontSize=12.sp,color=muted)
+    }
+    var deleting by remember{mutableStateOf(false)}
+    androidx.activity.compose.BackHandler(deleting){deleting=false}
+    val groups=alarms.groupBy{it.label}
+    val named=groups.keys.filter{it.isNotBlank()}
+    Spacer(Modifier.height(16.dp))
+    (named+"").forEach{label->
+        val items=groups[label].orEmpty()
+        if(named.isNotEmpty() && items.isNotEmpty())Text(label.ifEmpty{"其他"},Modifier.padding(bottom=8.dp),color=muted,fontSize=14.sp)
+        items.forEach{a->
+            val shape=RoundedCornerShape(16.dp)
+            Box{
+                Row(Modifier.fillMaxWidth().heightIn(min=83.dp).clip(shape)
+                    .background(Brush.horizontalGradient(listOf(Color(0xff202525),Color(0xff1b2021))))
+                    .border(1.dp,Color(0xff343a3a),shape)
+                    .combinedClickable(onClick={if(deleting) deleting=false else edit(a)},onLongClick={deleting=true})
+                    .padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(a.timeText(),fontSize=37.sp,lineHeight=41.sp,fontWeight=FontWeight.Medium,color=if(a.enabled)foreground else Color(0xff949e9c))
+                        Row(Modifier.padding(top=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(a.ruleText(),fontSize=14.sp,lineHeight=19.sp,color=muted)
+                            Icon(Icons.Outlined.MusicNote,null,Modifier.size(15.dp),tint=muted)
+                            Text(tracks.find{it.uri==a.ringUri}?.name?:"系统闹钟铃声",color=muted,fontSize=14.sp,lineHeight=19.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                    SmallSwitch(a.enabled,48.dp){toggle(a)}
+                }
+                if(deleting) Box(Modifier.align(Alignment.TopStart).offset((-6).dp,(-7).dp).size(26.dp)
+                    .background(Color(0xfff3aaa4),CircleShape).clickable{delete(a);if(alarms.size==1)deleting=false},contentAlignment=Alignment.Center){
+                    Icon(Icons.Outlined.Remove,"删除 ${a.timeText()} 闹钟",Modifier.size(17.dp),tint=Color(0xff392021))
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+        }
+    }
+    if(alarms.isEmpty())Text("暂无闹钟。点「新增」设置第一个闹钟。",Modifier.padding(vertical=32.dp),color=muted)
+}
+
+@Composable
+internal fun RingtoneVibration(enabled:Boolean,change:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=58.dp).background(Color(0xff1b2021),RoundedCornerShape(8.dp)).padding(horizontal=12.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Icon(Icons.Outlined.Vibration,null,Modifier.size(22.dp),tint=foreground)
+        Text("此闹钟震动",Modifier.weight(1f),color=foreground)
+        SmallSwitch(enabled,44.dp,change)
+    }
+}
+
+@Composable
+internal fun RingtoneRow(track:Track,selected:Boolean,choose:()->Unit){
+    val shape=RoundedCornerShape(14.dp)
+    val color=if(selected)ProtoAccent else foreground
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clip(shape).background(if(selected)Color(0xff233b33) else panel)
+        .border(1.dp,if(selected) Color(0xff537d6e) else Color(0xff404747),shape)
+        .clickable(onClick=choose).padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Icon(Icons.Outlined.GraphicEq,null,Modifier.size(22.dp),tint=color.copy(alpha=.56f))
+        Text(track.name,Modifier.weight(1f),color=color)
+        Text(if(track.durationMs>0)"%02d:%02d".format(track.durationMs/60000,track.durationMs/1000%60) else "—:—",color=Color(0xffabc0b9),fontSize=13.sp)
+        Box(Modifier.size(20.dp)){if(selected)Icon(Icons.Outlined.Check,"已选",tint=ProtoAccent)}
+    }
+}
+
+@Composable
+internal fun PreviewCards(viewportHeight:Dp,track:String,open:(Boolean)->Unit){
+    val now by produceState(LocalDateTime.now()){while(true){value=LocalDateTime.now();delay(1000)}}
+    val pager= rememberPagerState(pageCount={2})
+    BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).padding(vertical=16.dp),contentAlignment=Alignment.Center){
+        val side=maxWidth*.1f
+        val h=(maxHeight*.8f).coerceAtLeast(minOf(380.dp,maxHeight))
+        HorizontalPager(pager,modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=side),pageSpacing=12.dp){index->
+            val singing=index==1
+            val active=pager.currentPage==index
+            val shape=RoundedCornerShape(24.dp)
+            val colors=if(singing)listOf(Color(0xff353849),Color(0xff20232a),Color(0xff15161c))
+                else listOf(Color(0xff30423d),Color(0xff192222),Color(0xff111718))
+            Column(Modifier.fillMaxWidth().height(h).scale(if(active)1f else .87f).alpha(if(active)1f else .52f)
+                .clip(shape).background(Brush.linearGradient(colors)).border(1.dp,Color(0xff46554f),shape)
+                .clickable{open(singing)}.padding(horizontal=16.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                Text(now.format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.CHINA)),color=Color(0xffabc0b9),fontSize=13.sp)
+                Text(now.format(DateTimeFormatter.ofPattern("HH:mm")),fontSize=64.sp,lineHeight=77.sp,fontWeight=FontWeight.Medium,color=foreground)
+                Spacer(Modifier.height(24.dp));Text(if(singing)"跟唱闹钟" else "普通闹钟",fontSize=20.sp,color=foreground)
+                Text(track,color=muted,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.Center){
+                    Text("铃声",color=Color(0xffabc0b9),fontSize=13.sp)
+                    Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
+                        val scaleX=size.width/360;val scaleY=size.height/106
+                        for(j in 0 until 24){
+                            val path=Path()
+                            for(x in 0..360 step 2){
+                                val env=sin(Math.PI*x/360).coerceAtLeast(0.0).pow(.7)
+                                val y=53+env*(sin(x/37.0+j*.115)*24+sin(x/18.0+j*.09)*10+(j-12)*1.28)
+                                if(x==0)path.moveTo(0f,y.toFloat()*scaleY) else path.lineTo(x*scaleX,y.toFloat()*scaleY)
+                            }
+                            drawPath(path,if(j<12)Color(0xff74dce4) else Color(0xffaaadff),alpha=.76f,style=Stroke(.8f*scaleX))
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().background(Color(0x77101a1b),CircleShape).border(1.dp,Color(0x38799b95),CircleShape).padding(6.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                    Spacer(Modifier.size(26.dp).background(Brush.radialGradient(listOf(Color(0xfff1fff6),Color(0xff96e6d2),Color(0xff4f9297))),CircleShape))
+                    Text(if(singing)"滑动开始跟唱" else "滑动关闭闹钟",color=Color(0xffbed8d1),fontSize=12.sp)
+                    Icon(Icons.Outlined.ChevronRight,null,Modifier.size(18.dp),tint=muted)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.worktrees/
+trials/
+# 大体积原始试次音频一律存仓库外，库内仅存 SHA-256 索引；小型黄金测试音频通过下方白名单保留
+*.wav
+!audio-prototype/samples/golden/*.wav
+!app/src/test/resources/golden/*.wav
+*.mp3
+*.m4a
+*.flac
+*.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+.env
+.env.*

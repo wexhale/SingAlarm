@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SingAlarm Codex Execution Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "taskId",
+    "status",
+    "summary",
+    "modifiedFiles",
+    "commandsRun",
+    "addedDependenciesOrPermissions",
+    "unverifiedItems",
+    "blockers"
+  ],
+  "properties": {
+    "taskId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["COMPLETED", "FAILED", "BLOCKED"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "modifiedFiles": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "commandsRun": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "exitCode", "evidence"],
+        "properties": {
+          "command": { "type": "string" },
+          "exitCode": { "type": "integer" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "addedDependenciesOrPermissions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "unverifiedItems": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "blockers": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

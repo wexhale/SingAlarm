@@ -1,0 +1,50 @@
+package com.singalarm.audio
+
+import java.io.File
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.sin
+import org.junit.Assert.*
+import org.junit.Test
+
+class SingingMatcherTest {
+    private val random = Random(31)
+    private val reference = ShortArray(80000) { (random.nextInt(20000) - 10000).toShort() }
+    private val model = MelodyTemplate(reference, FloatArray(reference.size / 320) { 220f })
+
+    @Test fun referenceOnlyNeverUnlocks() {
+        val matcher = SingingMatcher(model, 40, -38.0)
+        for (start in reference.indices step 320) {
+            val frame = matcher.process(reference.copyOfRange(start,start+320), 8000, 850L + start/8, start/8L)
+            assertEquals(0L, frame.totalMs)
+            assertFalse(frame.unlocked)
+        }
+    }
+
+    @Test fun validIntervalsSurvivePauseAndUnlockOnce() {
+        val matcher = SingingMatcher(model, 10000, -38.0)
+        var events = 0
+        for (start in reference.indices step 320) {
+            val position = start/8L
+            val clock = 850 + position + if (position >= 6000) 60000 else 0
+            val pcm = ShortArray(320) { i ->
+                (reference[start+i] + 5500 * sin(2*PI*225*(start+i)/8000)).toInt().toShort()
+            }
+            val frame = matcher.process(pcm, 8000, clock, position)
+            assertEquals(position + 40, frame.totalMs)
+            if (frame.unlocked) events++
+            assertFalse(matcher.process(pcm, 8000, clock, position).unlocked)
+        }
+        assertEquals(1, events)
+    }
+
+    @Test fun templatePreservesReferenceAndPitches() {
+        val file = File.createTempFile("singalarm",".sat")
+        try {
+            model.save(file)
+            val reread = MelodyTemplate.load(file)
+            assertArrayEquals(reference, reread.reference)
+            assertArrayEquals(model.pitches, reread.pitches, 0f)
+        } finally { file.delete() }
+    }
+}

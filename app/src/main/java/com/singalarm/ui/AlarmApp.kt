@@ -1,0 +1,172 @@
+package com.singalarm.ui
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
+import com.singalarm.data.*
+import com.singalarm.system.*
+import kotlinx.coroutines.launch
+import java.time.*
+import java.time.format.DateTimeFormatter
+import kotlin.math.sin
+
+internal fun Alarm.timeText() = "%02d:%02d".format(hour, minute)
+internal fun Alarm.ruleText() = when (repeat) {
+    "每隔N天" -> "每隔 ${interval} 天"
+    "自定义" -> "周" + "一二三四五六日".filterIndexed { i, _ -> weekdays and (1 shl i) != 0 }
+    else -> repeat
+}
+
+@Composable
+internal fun Choice(name: String, value: String = "", click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f)); Text(value, color = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp))
+    }
+}
+
+@Composable
+fun AlarmApp() {
+    val ctx = LocalContext.current
+    val dao = remember { Store.get(ctx).dao() }
+    val prefs = remember { Prefs.shared(ctx) }
+    val alarms by dao.observeAlarms().collectAsState(emptyList())
+    val tracks by dao.tracks().collectAsState(emptyList())
+    val scope = rememberCoroutineScope()
+    var page by rememberSaveable { mutableStateOf("闹钟") }
+    var draft by rememberSaveable { mutableStateOf(Alarm()) }
+    var repeatDraft by rememberSaveable { mutableStateOf(Alarm()) }
+    var dialog by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(Alarm()) }
+    var saving by remember { mutableStateOf(false) }
+    var defaultUri by remember { mutableStateOf(prefs.getString("ringUri", "") ?: "") }
+    LaunchedEffect(Unit) {
+        if (!prefs.getBoolean("practiceInstalled",false)) {
+            val practice=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){PracticeTrack.create(ctx)}
+            dao.addTrack(practice)
+            val settings=prefs.edit().putBoolean("practiceInstalled",true)
+            if(!prefs.contains("ringUri")) {defaultUri=practice.uri;settings.putString("ringUri",practice.uri)}
+            settings.apply()
+        }
+    }
+    LaunchedEffect(tracks){tracks.filter{it.status=="分析中" || it.status=="等待分析"}.forEach{AnalysisJobs.start(ctx.applicationContext,dao,it)}}
+    fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
+    fun save(a: Alarm, exit: Boolean = false) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                val updated = a.copy(revision = a.revision + 1)
+                val id = dao.putAlarm(updated)
+                if (!AlarmScheduler.sync(ctx, updated.copy(id = id))) toast("闹钟已保存，请在权限管理中允许精确闹钟")
+                if (exit) page = "闹钟"
+            } finally { saving = false }
+        }
+    }
+    fun back() { page = when(page) {
+        "新增闹钟", "编辑闹钟", "设置" -> "闹钟"
+        "默认铃声", "铃声库", "预览", "权限管理", "关于" -> "设置"
+        "响铃日历" -> "重复"
+        else -> if (draft.id == 0L) "新增闹钟" else "编辑闹钟"
+    } }
+    BackHandler(page != "闹钟") { back() }
+    val root = page == "闹钟" || page == "设置"
+    val editorPage = page == "新增闹钟" || page == "编辑闹钟"
+    val side = if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
+    Column(Modifier.fillMaxSize().background(ProtoBackground).systemBarsPadding()) {
+        AppHeader(page, side, onBack={back()}, onAdd={
+            draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
+                vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10))
+            page="新增闹钟"
+        }, onSave={
+            if(page=="重复"){ draft=repeatDraft;back() }
+            else if(draft.singing && tracks.none { it.uri==draft.ringUri && it.status=="就绪" })
+                toast("请选择已完成旋律分析的歌曲")
+            else save(draft.copy(skipAt=0),true)
+        },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
+            action={if(page=="铃声库") LibraryImportButton(dao)})
+        val isRingtone = page=="闹钟铃声" || page=="默认铃声"
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewportHeight=maxHeight
+            key(page) { Column(Modifier.fillMaxSize()
+                .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff1d2829),Color(0xff171b20),Color(0xff101313)))) else Modifier)
+                .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff232729),Color(0xff101213)))) else Modifier)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else 24.dp)
+                .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
+                when(page) {
+                    "闹钟" -> HomePage(alarms, tracks, edit={draft=it;page="编辑闹钟"},
+                        toggle={ if(it.enabled){selected=it;dialog="开关"} else save(it.copy(enabled=true,skipAt=0)) },
+                        delete={a->scope.launch {dao.deleteAlarm(a.id);AlarmScheduler.cancel(ctx,a.id)}})
+                    "新增闹钟","编辑闹钟" -> Editor(draft,{ draft=it },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"})
+                    "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
+                    "闹钟铃声","默认铃声" -> {
+                        val edit=page=="闹钟铃声"
+                        if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
+                        val list=listOf(Track("","系统闹钟铃声",""))+tracks.filter { !edit || !draft.singing || it.status=="就绪" }
+                        list.forEach { track ->
+                            RingtoneRow(track, track.uri==(if(edit) draft.ringUri else defaultUri)){
+                                if(edit) draft=draft.copy(ringUri=track.uri) else {
+                                    defaultUri=track.uri;prefs.edit().putString("ringUri",track.uri).apply()
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                        }
+                    }
+                    "铃声库" -> Library(dao,tracks,alarms,defaultUri)
+                    "设置" -> Settings(alarms,tracks,defaultUri,{page=it},{ enabled ->
+                        scope.launch { alarms.forEach { a -> val u=a.copy(vibration=enabled,revision=a.revision+1);dao.putAlarm(u);AlarmScheduler.sync(ctx,u) };prefs.edit().putBoolean("vibration",enabled).apply() }
+                    })
+                    "预览" -> PreviewCards(viewportHeight,tracks.find{it.uri==defaultUri}?.name?:"系统闹钟铃声"){ singing ->
+                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
+                    }
+                    "权限管理" -> Permissions()
+                    "关于" -> Text("SingAlarm · 跟唱闹钟\n版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}")
+                }
+                Spacer(Modifier.height(16.dp))
+            } }
+        }
+        if(root) AppNav(page,side){page=it}
+    }
+    if(dialog.isNotEmpty()) AlertDialog(onDismissRequest={dialog=""},title={ Text(if(dialog=="删除") "删除闹钟？" else selected.timeText()+" 闹钟") },
+        text={ if(dialog=="删除") Text("删除后无法撤销。") else Column {
+            Choice("完全关闭"){ save(selected.copy(enabled=false,skipAt=0));dialog="" }
+            Choice(if(selected.skipAt>System.currentTimeMillis()) "恢复下次响铃" else "仅关闭下一次"){
+                val skip=if(selected.skipAt>System.currentTimeMillis()) 0 else AlarmScheduler.next(selected)?:0
+                save(selected.copy(skipAt=skip,enabled=selected.repeat!="仅一次" || skip==0L));dialog=""
+            }
+        } },confirmButton={ if(dialog=="删除") TextButton({scope.launch{dao.deleteAlarm(draft.id);AlarmScheduler.cancel(ctx,draft.id);page="闹钟"};dialog=""}){Text("删除")} },
+        dismissButton={TextButton({dialog=""}){Text("取消")}})
+}
+
+
+@Composable
+internal fun Toggle(label:String, value:Boolean, change:(Boolean)->Unit) {
+    Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+        Text(label,Modifier.weight(1f)); Switch(value,change)
+    }
+}
+
+@Composable
+internal fun Spectrum(modifier:Modifier) {
+    Canvas(modifier) {
+        for(i in 0..19) {
+            val x=(i+0.5f)*size.width/20
+            val h=(0.12f+0.75f*kotlin.math.abs(sin(i*1.9f))*sin((i+1)*Math.PI.toFloat()/21))*size.height/2
+            drawLine(Color(0xffa8f1cd),Offset(x,size.height/2-h),Offset(x,size.height/2+h),size.width/36)
+        }
+    }
+}
