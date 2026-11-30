@@ -8,19 +8,14 @@ import android.media.MediaFormat
 import android.net.Uri
 import com.singalarm.audio.MelodyTemplate
 import com.singalarm.audio.pitch
-import java.io.File
+import com.singalarm.audio.MelodicCollector
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import kotlin.math.*
 
 object SongAnalyzer {
-    private val current = mutableMapOf<String, Any>()
-
-    fun analyze(context: Context, uri: Uri, destination: File, onProgress: (Int) -> Unit = {}): MelodyTemplate {
-        val key = destination.canonicalPath
-        val token = Any()
-        synchronized(current) { current[key] = token }
+    fun analyze(context: Context, uri: Uri, isCancelled: () -> Boolean, onProgress: (Int) -> Unit): MelodyTemplate {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
@@ -41,7 +36,7 @@ object SongAnalyzer {
             val collector = Collector()
             var progress = -1
             while (true) {
-                if (Thread.currentThread().isInterrupted || synchronized(current) { current[key] !== token }) {
+                if (isCancelled()) {
                     throw CancellationException("分析任务已替换")
                 }
                 if (!ended) {
@@ -65,29 +60,28 @@ object SongAnalyzer {
                     val pcm = codec.getOutputBuffer(i)!!.order(ByteOrder.nativeOrder())
                     pcm.position(info.offset)
                     pcm.limit(info.offset + info.size)
-                    collector.append(pcm, output)
+                    collector.append(pcm, output.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                        output.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
+                        output.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT))
                     val next = if (duration > 0) (info.presentationTimeUs * 99 / duration).coerceIn(0,99).toInt() else 0
                     if (next != progress) { onProgress(next); progress = next }
                 }
                 codec.releaseOutputBuffer(i, false)
                 if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
             }
-            val template = collector.finish()
-            synchronized(current) {
-                if (current[key] !== token) throw CancellationException("分析任务已替换")
-                template.save(destination)
-            }
-            onProgress(100)
-            return template
+            return collector.finish()
         } finally {
             try { decoder?.release() } finally {
                 extractor.release()
-                synchronized(current) { if (current[key] === token) current.remove(key) }
             }
         }
     }
 
-    private class Collector {
+    internal class Collector : MelodicCollector {
+        override fun appendPcm16Mono(samples: ShortArray, count: Int, sampleRateHz: Int) {
+            require(count in 0..samples.size && sampleRateHz >= 8000)
+            for (i in 0 until count) accumulate(samples[i] / 32768.0, 0.0, sampleRateHz)
+        }
         private var samples = ShortArray(65536)
         private var count = 0
         private val f0 = mutableListOf<Float>()
@@ -101,10 +95,7 @@ object SongAnalyzer {
         private var midPower = 0.0
         private var sidePower = 0.0
 
-        fun append(pcm: ByteBuffer, format: MediaFormat) {
-            val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            val encoding = format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        fun append(pcm: ByteBuffer, rate: Int, channels: Int, encoding: Int) {
             require(rate >= 8000 && channels >= 1) { "不支持此采样格式" }
             val width = when (encoding) {
                 AudioFormat.ENCODING_PCM_16BIT -> 2
@@ -116,17 +107,21 @@ object SongAnalyzer {
                 val left = sample()
                 val right = if (channels > 1) sample() else left
                 if (channels > 2) pcm.position(pcm.position() + (channels - 2) * width)
-                midSum += (left + right) * .5
-                sideSum += (left - right) * .5
-                inputFrames++
-                phase += 8000
-                if (phase >= rate) {
-                    phase -= rate
-                    appendSample(midSum / inputFrames, sideSum / inputFrames)
-                    inputFrames = 0
-                    midSum = 0.0
-                    sideSum = 0.0
-                }
+                accumulate((left + right) * .5, (left - right) * .5, rate)
+            }
+        }
+
+        private fun accumulate(mid: Double, side: Double, rate: Int) {
+            midSum += mid
+            sideSum += side
+            inputFrames++
+            phase += 8000
+            if (phase >= rate) {
+                phase -= rate
+                appendSample(midSum / inputFrames, sideSum / inputFrames)
+                inputFrames = 0
+                midSum = 0.0
+                sideSum = 0.0
             }
         }
 
@@ -144,7 +139,7 @@ object SongAnalyzer {
             if (count % frame.size == 0) f0.add(pitch(frame)?.toFloat() ?: 0f)
         }
 
-        fun finish(): MelodyTemplate {
+        override fun finish(): MelodyTemplate {
             require(count >= 4000) { "歌曲过短，无法提取旋律" }
             return MelodyTemplate(samples.copyOf(count), f0.toFloatArray())
         }

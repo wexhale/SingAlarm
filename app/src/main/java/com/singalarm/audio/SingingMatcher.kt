@@ -4,7 +4,7 @@ import kotlin.math.*
 
 data class MatchFrame(val totalMs: Long, val unlocked: Boolean, val status: String, val dbfs: Double?, val userHz: Double?)
 
-class SingingMatcher(private val template: MelodyTemplate, private val targetMs: Long, private val minDbfs: Double) {
+class SingingMatcher(private val template: MelodyTemplate, private val targetMs: Long, private val minDbfs: Double, private val tolerance: Double = 0.10) {
     private var total = 0L
     private var processed = 0L
 
@@ -53,13 +53,14 @@ class SingingMatcher(private val template: MelodyTemplate, private val targetMs:
         val db = if (power > 0) 10 * log10(power) else null
         val hz = pitch(residual)
         val target = template.pitches.getOrNull((offset + n/2) / MelodyTemplate.FRAME) ?: 0f
+        val matches = hz != null && target > 0 && hz / target in (1 - tolerance)..(1 + tolerance)
         val status = when {
             db == null || db < minDbfs -> "声音较轻，请提高音量"
             hz == null -> "未检测到稳定人声"
-            target == 0f || hz / target !in .9..1.1 -> "旋律未匹配，请跟随原曲旋律"
+            !matches -> "旋律未匹配，请跟随原曲旋律"
             else -> "旋律匹配 · 有效跟唱"
         }
-        val valid = hz != null && target > 0 && hz / target in .9..1.1 && db != null && db >= minDbfs
+        val valid = matches && db != null && db >= minDbfs
         if (valid) total = min(targetMs, total + fresh)
         return MatchFrame(total, valid && total == targetMs, status, db, hz)
     }

@@ -2,7 +2,9 @@ package com.singalarm.ui
 
 import android.content.*
 import android.media.MediaPlayer
-import android.media.MediaMetadataRetriever
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -25,39 +27,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
-import com.singalarm.analysis.SongAnalyzer
+import com.singalarm.analysis.TrackAnalysis
+import com.singalarm.system.RingSessionBus
 import com.singalarm.data.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
-import java.util.concurrent.ConcurrentHashMap
-
-internal object AnalysisJobs {
-    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    private val active=ConcurrentHashMap.newKeySet<String>()
-    val progress=MutableStateFlow<Map<String,Int>>(emptyMap())
-    fun start(ctx:Context, dao:AlarmDao, track:Track){
-        if(!active.add(track.uri))return
-        scope.launch {
-            try {
-                dao.putTrack(track.copy(status="分析中",detail=""))
-                val file=Prefs.template(ctx,track.uri)
-                file.parentFile?.mkdirs()
-                val uri=Uri.parse(track.uri)
-                val info=MediaMetadataRetriever()
-                val metadata=try {
-                    info.setDataSource(ctx,uri)
-                    track.copy(artist=info.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty(),
-                        durationMs=info.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: track.durationMs)
-                }catch(_:Exception){track}finally{info.release()}
-                SongAnalyzer.analyze(ctx,uri,file){percent->progress.update{it+(track.uri to percent)}}
-                dao.putTrack(metadata.copy(status="就绪",detail=""))
-            }catch(e:Exception){
-                dao.putTrack(track.copy(status="分析失败",detail=e.message?:"无法读取音频"))
-            }finally{progress.update{it-track.uri};active.remove(track.uri)}
-        }
-    }
-}
+internal val AnalysisJobs get() = TrackAnalysis
 
 private val imports=kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity=1)
 
@@ -94,21 +68,45 @@ internal fun Library(dao:AlarmDao,tracks:List<Track>,alarms:List<Alarm>,defaultU
     var elapsed by remember{mutableIntStateOf(0)}
     var options by remember{mutableStateOf<Track?>(null)}
     val progress by AnalysisJobs.progress.collectAsState()
-    fun stop(){val p=player;player=null;playing="";elapsed=0;p?.release()}
+    val audio = remember(ctx) { ctx.getSystemService(AudioManager::class.java) }
+    var focus by remember { mutableStateOf<AudioFocusRequest?>(null) }
+    fun stop() {
+        val previous = player
+        player = null
+        playing = ""
+        elapsed = 0
+        previous?.release()
+        focus?.let { audio.abandonAudioFocusRequest(it) }
+        focus = null
+    }
+    LaunchedEffect(Unit) { RingSessionBus.activeSession.collect { if (it != null) stop() } }
     fun play(track:Track){
         val same=playing==track.uri
         stop()
-        if(same)return
+        if(same || RingSessionBus.activeSession.value != null)return
         runCatching {
             val p=MediaPlayer()
             player=p
+            val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            p.setAudioAttributes(attributes)
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attributes)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener { change -> if (change < 0 && player === p) stop() }
+                .build()
+            if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                stop()
+                return
+            }
+            focus = request
             p.setDataSource(ctx,Uri.parse(track.uri))
             p.setOnCompletionListener{ if(player===it) stop() }
             p.setOnErrorListener{failed,_,_->
                 if(player===failed) {stop();Toast.makeText(ctx,"无法播放，请重新导入",Toast.LENGTH_LONG).show()}
                 true
             }
-            p.setOnPreparedListener{if(player===it)it.start()}
+            p.setOnPreparedListener{if(player===it) { if (RingSessionBus.activeSession.value == null) it.start() else stop() }}
             playing=track.uri;p.prepareAsync()
         }.onFailure{stop();Toast.makeText(ctx,"无法播放，请重新导入",Toast.LENGTH_LONG).show()}
     }
@@ -167,15 +165,20 @@ internal fun Library(dao:AlarmDao,tracks:List<Track>,alarms:List<Alarm>,defaultU
     tracks.find{it.uri==playing}?.let { Text("试听 · "+it.name+"　%d:%02d".format(elapsed/60000,elapsed/1000%60),color=muted,fontSize=13.sp) }
     options?.let{t->
         AlertDialog(onDismissRequest={options=null},title={Text(t.name)},text={
-            TextButton(enabled=t.status!="分析中",onClick={AnalysisJobs.start(ctx.applicationContext,dao,t);options=null}){Text("重新分析")}
+            Column {
+                TextButton(onClick={AnalysisJobs.start(ctx.applicationContext,dao,t,replace=true);options=null}){Text("重新分析")}
+                if (t.status == "分析中" || t.status == "等待分析") {
+                    TextButton(onClick={scope.launch { AnalysisJobs.cancel(t.uri) };options=null}){Text("取消分析")}
+                }
+            }
         },dismissButton={TextButton({options=null}){Text("取消")}},confirmButton={
-            TextButton(enabled=t.status!="分析中",onClick={
+            TextButton(onClick={
                 options=null
                 if(alarms.any{it.ringUri==t.uri} || defaultUri==t.uri)
                     Toast.makeText(ctx,"请先替换使用此曲的闹钟和默认铃声",Toast.LENGTH_LONG).show()
                 else scope.launch {
                     if(playing==t.uri)stop()
-                    dao.deleteTrack(t.uri);Prefs.template(ctx,t.uri).delete()
+                    AnalysisJobs.delete(ctx,dao,t.uri)
                     runCatching{ctx.contentResolver.releasePersistableUriPermission(Uri.parse(t.uri),Intent.FLAG_GRANT_READ_URI_PERMISSION)}
                 }
             }){Text("删除歌曲")}

@@ -12,6 +12,21 @@ class SingingMatcherTest {
     private val reference = ShortArray(80000) { (random.nextInt(20000) - 10000).toShort() }
     private val model = MelodyTemplate(reference, FloatArray(reference.size / 320) { 220f })
 
+    @Test fun toleranceControlsStatusAndAccumulation() {
+        for (frequency in listOf(234, 265)) {
+            val pcm = ShortArray(320) { i ->
+                (reference[i] + 5500 * sin(2 * PI * frequency * i / 8000)).toInt().toShort()
+            }
+            for (tolerance in listOf(.01, .10, .30)) {
+                val frame = SingingMatcher(model, 40, -38.0, tolerance).process(pcm, 8000, 0, 0)
+                val expected = tolerance == .30 || (frequency == 234 && tolerance == .10)
+                assertEquals(expected, frame.unlocked)
+                assertEquals(if (expected) 40L else 0L, frame.totalMs)
+                assertEquals(if (expected) "旋律匹配 · 有效跟唱" else "旋律未匹配，请跟随原曲旋律", frame.status)
+            }
+        }
+    }
+
     @Test fun referenceOnlyNeverUnlocks() {
         val matcher = SingingMatcher(model, 40, -38.0)
         for (start in reference.indices step 320) {
