@@ -5,7 +5,6 @@ import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
-import android.media.*
 import android.os.*
 import android.view.*
 import android.widget.*
@@ -13,15 +12,16 @@ import com.singalarm.audio.*
 import com.singalarm.data.*
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import kotlin.concurrent.thread
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import kotlin.math.*
 
 class RingActivity : Activity() {
     companion object {
         fun preview(context: Context, alarm: Alarm) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm))
         fun openActive(context: Context): Boolean {
-            if(RingService.current?.sound == null) return false
-            context.startActivity(Intent(context,RingActivity::class.java))
+            if(RingSessionBus.activeSession.value == null) return false
+            context.startActivity(Intent(context,RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return true
         }
     }
@@ -40,6 +40,10 @@ class RingActivity : Activity() {
     @Volatile private var template: MelodyTemplate? = null
     @Volatile private var generation = 0
     @Volatile private var challenge = false
+    private val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var loop: CaptureLoop? = null
+    private var dialog: AlertDialog? = null
+    private var permissionSession: String? = null
     private var capturing = false
     private var started = false
     private var visible = false
@@ -48,7 +52,6 @@ class RingActivity : Activity() {
     @Volatile private var recordTrial = false
     private val tick = object : Runnable {
         override fun run() {
-            if(!preview && RingService.current?.session != session) { finish(); return }
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
@@ -58,18 +61,56 @@ class RingActivity : Activity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
-        val sample=(intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
-        preview=sample!=null
-        val service=RingService.current
-        sound=if(sample!=null) RingSound(this,sample).also { it.start() } else service?.sound ?: run { finish(); return }
-        session=service?.session.orEmpty()
-        accumulated=if(preview) state?.getLong("progress")?:0 else service?.totalMs?:0
-        started=sound.alarm.singing && state?.getBoolean("started")==true
+        @Suppress("DEPRECATION")
+        val sample = (if (Build.VERSION.SDK_INT >= 33) intent.getSerializableExtra("preview", Alarm::class.java)
+            else intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
+        preview = sample != null
+        if (sample != null) {
+            if (RingSessionBus.activeSession.value != null) { finish(); return }
+            sound = RingSound(this, sample)
+            accumulated = state?.getLong("progress") ?: 0
+            completed = state?.getBoolean("completed") == true
+            if (!completed) sound.start()
+            bind(state?.getBoolean("started") == true)
+        }
+        ui.launch {
+            RingSessionBus.activeSession.collect { active ->
+                if (preview) {
+                    if (active != null) {
+                        stopCapture()
+                        if (!completed) sound.release()
+                        completed = true
+                        finish()
+                    }
+                } else if (active == null) {
+                    if (session.isNotEmpty()) finish()
+                } else if (active.sessionId != session) {
+                    val service = RingService.current?.takeIf { it.session == active.sessionId }
+                    val output = service?.sound ?: return@collect
+                    stopCapture()
+                    dialog?.dismiss()
+                    session = active.sessionId
+                    sound = output
+                    accumulated = active.accumulatedMs
+                    completed = active.isCompleted
+                    bind(state?.getString("session") == session && state.getBoolean("started"))
+                } else if (active.isCompleted || !active.isOriginalAudio) {
+                    completed = active.isCompleted
+                    if (capturing) stopCapture()
+                }
+            }
+        }
+    }
+    private fun bind(resumeCapture: Boolean) {
+        val service = RingService.current
+        template = null
+        recordTrial = false
+        started = resumeCapture
         val a=sound.alarm
         ringingLayout=RingLayout(this,a,preview,{finish()},{if(a.singing) requestCapture() else end()},
             {askQuestion()},{recordTrial=it},if(preview)a.snoozeCount>0 else service?.canSnooze()==true,{
                 if(preview) end("再响预览已结束")
-                else if(RingService.current?.snooze(session)==true){completed=true;generation++;finish()}
+                else if(RingService.current?.snooze(session)==true){completed=true;stopCapture()}
                 else status.text="再响预约失败，请检查闹钟权限"
             })
         setContentView(ringingLayout)
@@ -77,12 +118,19 @@ class RingActivity : Activity() {
         progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
         renderProgress()
         status.text=sound.status.ifBlank { if(a.singing) "请跟随音乐一起唱" else "正在响铃" }
-        if (a.soundType != AlarmSoundType.SILENT) scope.execute {
+        val boundSound = sound
+        if (a.singing && a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
             val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
-            template=loaded
-            runOnUiThread { if(!isFinishing && started && visible && !capturing) capture() }
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && sound === boundSound) {
+                    template = loaded
+                    if (started) capture()
+                }
+            }
         }
+        handler.removeCallbacks(tick)
         handler.post(tick)
+        if (preview && completed) ringingLayout.showFinished("闹钟已关闭"){finish()}
     }
     override fun onNewIntent(i:Intent) { super.onNewIntent(i); setIntent(i); recreate() }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
@@ -92,65 +140,62 @@ class RingActivity : Activity() {
     }
     private fun requestCapture() {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+            permissionSession = session
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),13); return
         }
         started=true; capture()
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
+        if (code != 13 || permissionSession != session) return
+        permissionSession = null
         if(code==13 && results.firstOrNull()==PackageManager.PERMISSION_GRANTED) { started=true; capture() }
         else status.text="麦克风未授权，可重试或强制关闭"
     }
     private fun capture() {
-        if(!visible || completed || capturing || !started) return
-        val ref=template
-        if(ref==null || !sound.original) { status.text="本曲暂无可用旋律模板，可强制关闭"; return }
-        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
-            status.text="麦克风未授权"; return
+        if (capturing) return
+        val ref = template
+        val hasMicPerm = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!canCapture(visible, sound.alarm.singing, sound.alarm.ringUri == SILENT_RING_URI,
+                started, ref != null && sound.original, completed, hasMicPerm) || ref == null) {
+            if (visible && started && !completed) {
+                if (!hasMicPerm) status.text = "麦克风未授权，可重试或强制关闭"
+                else if (ref == null || !sound.original) status.text = "本曲暂无可用旋律模板，可强制关闭"
+            }
+            return
         }
         val base=accumulated
         val remaining=sound.alarm.targetSeconds*1000L-base
         if(remaining<=0) { end(); return }
         val prefs=Prefs.shared(this)
-        val gate=20*log10(prefs.getInt("minimum",20).coerceIn(1,100)/100.0)
-        val matcher=SingingMatcher(ref,remaining,gate)
+        val gate = volumePercentToMinDbfs(prefs.getInt("minimum", 20))
+        val matcher = SingingMatcher(ref, remaining, gate, pitchPercentToTolerance(prefs.getInt("pitch", 10)))
         val token=++generation
         capturing=true; ringingLayout.showCapture(true)
-        thread(name="SingAlarmCapture") {
-            var record:AudioRecord?=null
-            var trial:TrialCapture?=null
-            try {
-                val rate=16000
-                val min=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
-                val r=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,max(4096,min))
-                record=r; r.startRecording()
-                check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
-                val pcm=ShortArray(rate/25)
-                if(preview && recordTrial) trial=TrialCapture(this,rate,ref,sound.alarm.ringUri,gate)
-                var samples=0L
-                while(token==generation) {
-                    val n=r.read(pcm,0,pcm.size,AudioRecord.READ_BLOCKING)
-                    check(n>0)
-                    val block=pcm.copyOf(n)
-                    val player=sound.player
-                    val clip=if(player?.isPlaying==true) player.currentPosition-n*1000L/rate else -1
-                    val f=matcher.process(block,rate,samples*1000/rate,clip,challenge)
-                    trial?.append(block,clip,samples,System.nanoTime(),f)
-                    samples+=n
-                    runOnUiThread {
-                        if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
-                            voice.show(block,0); status.text=f.status; accumulated=base+f.totalMs
-                            if(!preview) RingService.current?.progress(session,accumulated)
-                            renderProgress()
-                            if(f.unlocked) end("跟唱完成 · 闹钟已关闭")
-                        }
+        val rate = 16000
+        val playback: PlaybackClock = sound
+        val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, sound.alarm.ringUri, gate) else null
+        var samples = 0L
+        loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
+            captureLoop.start({ block ->
+                val n = block.size
+                val readNs = System.nanoTime()
+                val clip = playback.currentPositionMs(readNs - n * 1_000_000_000L / rate) ?: -1
+                val f=matcher.process(block,rate,samples*1000/rate,clip,challenge)
+                trial?.append(block,clip,samples,readNs,f)
+                samples+=n
+                runOnUiThread {
+                    if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
+                        voice.show(block,0); status.text=f.status; accumulated=base+f.totalMs
+                        if(!preview) RingService.current?.progress(session,accumulated)
+                        renderProgress()
+                        if(f.unlocked) end("跟唱完成 · 闹钟已关闭")
                     }
-                    if(f.unlocked) break
                 }
-            } catch (_:Exception) { runOnUiThread {
+                !f.unlocked
+            }, { runOnUiThread {
                 if(token==generation) { capturing=false; ringingLayout.showCapture(false); status.text="录音中断，可重试或强制关闭" }
-            } } finally { runCatching { record?.stop() }; record?.release(); runCatching { trial?.close() } }
+            } }, { trial?.close() })
         }
     }
     private fun askQuestion() {
@@ -173,6 +218,7 @@ class RingActivity : Activity() {
         challenge=true
         val d=AlertDialog.Builder(this).setTitle("强制关闭")
             .setView(panel).setNegativeButton("取消",null).setPositiveButton("确认",null).create()
+        dialog = d
         d.setOnDismissListener { challenge=false }
         d.show(); d.window?.setBackgroundDrawable(rounded(0xff212427.toInt(),24))
         d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffafbac0.toInt())
@@ -185,24 +231,36 @@ class RingActivity : Activity() {
     private fun end(message:String="闹钟已关闭") {
         if(completed) return
         completed=true
-        generation++
+        stopCapture()
         if(preview) {
             handler.removeCallbacks(tick); sound.release(); ringingLayout.showFinished(message){finish()}
         } else {
-            RingService.current?.finishSession(session); finish()
+            RingService.current?.finishSession(session)
+            if (RingSessionBus.activeSession.value == null) finish()
         }
     }
     override fun onStart() { super.onStart(); visible=true; if(::sound.isInitialized && started) capture() }
+    private fun stopCapture() {
+        generation++
+        loop?.requestStop()
+        loop = null
+        capturing = false
+        if (::ringingLayout.isInitialized) ringingLayout.showCapture(false)
+    }
     override fun onStop() {
-        visible=false; generation++; capturing=false
+        visible=false
+        stopCapture()
+        AudioCaptureCoordinator.awaitRelease(300L)
         if(preview && !isChangingConfigurations && !isFinishing) finish()
         super.onStop()
     }
     override fun onSaveInstanceState(out:Bundle) {
+        out.putString("session", session)
+        out.putBoolean("completed", completed)
         out.putLong("progress",accumulated); out.putBoolean("started",started); super.onSaveInstanceState(out)
     }
     override fun onDestroy() {
-        handler.removeCallbacks(tick); generation++; scope.shutdownNow()
+        ui.cancel(); handler.removeCallbacks(tick); stopCapture(); scope.shutdownNow()
         if(preview && !completed && ::sound.isInitialized) sound.release()
         super.onDestroy()
     }

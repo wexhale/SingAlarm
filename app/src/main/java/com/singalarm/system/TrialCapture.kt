@@ -13,8 +13,49 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /** Explicit preview-only recording. Publish the manifest after finalizing both WAV headers. */
-internal class TrialCapture(c:Context, val sampleRate:Int, val template:MelodyTemplate,
-                           val song:String, val gate:Double) : AutoCloseable {
+internal class TrialCapture(c: Context, sampleRate: Int, template: MelodyTemplate, song: String, gate: Double) : AutoCloseable {
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val capacity = java.util.concurrent.Semaphore(128)
+    @Volatile private var failed = false
+    private var files: TrialFiles? = null
+
+    init {
+        val context = c.applicationContext
+        worker.execute {
+            try { files = TrialFiles(context, sampleRate, template, song, gate) }
+            catch (e: Exception) { fail(e) }
+        }
+    }
+
+    private fun fail(e: Exception) {
+        failed = true
+        android.util.Log.w("TrialCapture", "Trial recording incomplete", e)
+    }
+
+    fun append(block: ShortArray, position: Long, sample: Long, monoNanos: Long, frame: MatchFrame) {
+        if (failed) return
+        if (!capacity.tryAcquire()) {
+            fail(IllegalStateException("Trial writer fell behind"))
+            return
+        }
+        worker.execute {
+            try { if (!failed) files?.append(block, position, sample, monoNanos, frame) }
+            catch (e: Exception) { fail(e) }
+            finally { capacity.release() }
+        }
+    }
+
+    override fun close() {
+        worker.execute {
+            try { files?.finish(!failed) }
+            catch (e: Exception) { fail(e) }
+        }
+        worker.shutdown()
+    }
+}
+
+private class TrialFiles(c:Context, val sampleRate:Int, val template:MelodyTemplate,
+                           val song:String, val gate:Double) {
     private val id=UUID.randomUUID().toString()
     private val dir=File(c.getExternalFilesDir(null),"trials/$id").apply { check(mkdirs()) }
     private val recording=Wave(File(dir,"recording.wav"),sampleRate)
@@ -33,8 +74,9 @@ internal class TrialCapture(c:Context, val sampleRate:Int, val template:MelodyTe
             .put("userHz",frame.userHz?:JSONObject.NULL).toString())
         trace.newLine()
     }
-    override fun close() {
-        trace.close(); recording.close(); reference.close()
+    fun finish(publish: Boolean) {
+        try { trace.close() } finally { try { recording.close() } finally { reference.close() } }
+        if (!publish) return
         fun describe(w:Wave):JSONObject {
             val digest=MessageDigest.getInstance("SHA-256")
             w.file.inputStream().buffered().use { stream ->
