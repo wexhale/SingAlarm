@@ -7,9 +7,46 @@ import android.net.Uri
 import android.os.*
 import com.singalarm.data.Alarm
 import com.singalarm.data.Prefs
-import com.singalarm.data.SILENT_RING_URI
+import com.singalarm.data.AlarmSoundType
+import com.singalarm.data.normalizeForRinging
+import com.singalarm.data.soundType
 
-internal class RingSound(val c: Context, val alarm: Alarm) {
+internal interface RingOutput {
+    fun startVibration()
+    fun stopVibration()
+    fun requestFocus(): Boolean
+    fun abandonFocus()
+    fun startAudio(type: AlarmSoundType, uri: String, hasFocus: Boolean)
+    fun stopAudio()
+}
+
+internal class RingSoundController(private val output: RingOutput) {
+    private var requestedFocus = false
+
+    fun start(alarm: Alarm) {
+        if (alarm.vibration) output.startVibration()
+        val type = alarm.soundType
+        if (type == AlarmSoundType.SILENT) return
+        val hasFocus = output.requestFocus()
+        requestedFocus = true
+        output.startAudio(type, alarm.ringUri, hasFocus)
+    }
+
+    fun release() {
+        output.stopVibration()
+        if (requestedFocus) {
+            requestedFocus = false
+            try {
+                output.stopAudio()
+            } finally {
+                output.abandonFocus()
+            }
+        }
+    }
+}
+
+internal class RingSound(val c: Context, val alarm: Alarm) : RingOutput {
+    private val controller = RingSoundController(this)
     @Volatile var player: MediaPlayer? = null
     @Volatile var original = true
     var status = ""
@@ -21,9 +58,25 @@ internal class RingSound(val c: Context, val alarm: Alarm) {
         .setAudioAttributes(attributes).setOnAudioFocusChangeListener { event ->
             runCatching { if(event == AudioManager.AUDIOFOCUS_GAIN) player?.start() else player?.pause() }
         }.build()
-    fun start() {
-        if(alarm.vibration) vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0,450,850),0),attributes)
-        if(alarm.ringUri==SILENT_RING_URI) return
+    fun start() = controller.start(alarm)
+    fun release() = controller.release()
+
+    @Suppress("DEPRECATION")
+    override fun startVibration() {
+        val effect = VibrationEffect.createWaveform(longArrayOf(0,450,850),0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            vibrator.vibrate(effect, attributes)
+        }
+    }
+
+    override fun stopVibration() = vibrator.cancel()
+    override fun requestFocus() = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    override fun abandonFocus() { audio.abandonAudioFocusRequest(focus) }
+
+    override fun startAudio(type: AlarmSoundType, uri: String, hasFocus: Boolean) {
+        if (type == AlarmSoundType.SILENT) return
         val volume = runCatching { Prefs.shared(c).getInt("volume",80) }.getOrDefault(80).coerceIn(0,100)/100f
         val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         fun play(uri: Uri) {
@@ -31,20 +84,23 @@ internal class RingSound(val c: Context, val alarm: Alarm) {
             try {
                 p.setAudioAttributes(attributes); p.setDataSource(c,uri); p.isLooping=true
                 p.setVolume(volume,volume); p.prepare()
-                if(audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) p.start()
+                if(hasFocus) p.start()
                 else status="音频焦点暂不可用"
                 player=p
             } catch(e:Exception) { p.release(); throw e }
         }
-        try { play(if(alarm.ringUri.isBlank()) fallback else Uri.parse(alarm.ringUri)) }
+        try { play(if(type == AlarmSoundType.SYSTEM_DEFAULT) fallback else Uri.parse(uri)) }
         catch (_:Exception) {
+            if (type == AlarmSoundType.SYSTEM_DEFAULT) {
+                status = "播放失败"
+                return
+            }
             original=false; status="原铃声不可读，使用系统铃声"
             runCatching { play(fallback) }.onFailure { status="播放失败" }
         }
     }
-    fun release() {
+    override fun stopAudio() {
         val p=player; player=null; p?.release()
-        vibrator.cancel(); audio.abandonAudioFocusRequest(focus)
     }
 }
 
@@ -84,9 +140,7 @@ class RingService : Service() {
         val prefs=index()
         val key=prefs.all.keys.filter { it.startsWith("ring:") }.minWithOrNull(compareBy<String>(
             {it.split(':')[1].toLong()},{it.split(':')[2].toLong()}))
-        val a=key?.let { prefs.getString(it,null)?.unpack() }?.let {
-            if(it.ringUri==SILENT_RING_URI) it.copy(singing=false) else it
-        }
+        val a=key?.let { prefs.getString(it,null)?.unpack() }?.normalizeForRinging()
         if(key==null || a==null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
         session=key; snoozes=prefs.getInt("tries$key",0); totalMs=prefs.getLong("progress$key",0)
         startForeground(42,notification(a))

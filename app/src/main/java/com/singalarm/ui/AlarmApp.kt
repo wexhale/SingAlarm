@@ -93,6 +93,8 @@ fun AlarmApp() {
             page="新增闹钟"
         }, onSave={
             if(page=="重复"){ draft=repeatDraft;back() }
+            else if(draft.soundType == AlarmSoundType.SILENT && draft.singing)
+                toast("静音铃声无法用于跟唱，请关闭跟唱或更换铃声")
             else if(draft.singing && tracks.none { it.uri==draft.ringUri && it.status=="就绪" })
                 toast("请选择已完成旋律分析的歌曲")
             else save(draft.copy(skipAt=0),true)
@@ -108,7 +110,7 @@ fun AlarmApp() {
                 .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
                 when(page) {
-                    "闹钟" -> HomePage(alarms, tracks, edit={draft=it;page="编辑闹钟"},
+                    "闹钟" -> HomePage(alarms, tracks, edit={draft=it.normalizeForRinging();page="编辑闹钟"},
                         toggle={ if(it.enabled){selected=it;dialog="开关"} else save(it.copy(enabled=true,skipAt=0)) },
                         delete={a->scope.launch {dao.deleteAlarm(a.id);AlarmScheduler.cancel(ctx,a.id)}})
                     "新增闹钟","编辑闹钟" -> Editor(draft,{ draft=it },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"})
@@ -116,10 +118,11 @@ fun AlarmApp() {
                     "闹钟铃声","默认铃声" -> {
                         val edit=page=="闹钟铃声"
                         if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
-                        val list=listOf(Track("","系统闹钟铃声",""))+tracks.filter { !edit || !draft.singing || it.status=="就绪" }
+                        val list=listOf(Track("", SYSTEM_DEFAULT_RING_LABEL, ""),
+                            Track(SILENT_RING_URI, SILENT_RING_LABEL, ""))+tracks.filter { !edit || !draft.singing || it.status=="就绪" }
                         list.forEach { track ->
-                            RingtoneRow(track, track.uri==(if(edit) draft.ringUri else defaultUri)){
-                                if(edit) draft=draft.copy(ringUri=track.uri) else {
+                            RingtoneRow(track, track.uri==(if(edit) draft.ringUri else defaultUri).ifBlank { "" }){
+                                if(edit) draft=draft.copy(ringUri=track.uri).normalizeForRinging() else {
                                     defaultUri=track.uri;prefs.edit().putString("ringUri",track.uri).apply()
                                 }
                             }
@@ -130,7 +133,7 @@ fun AlarmApp() {
                     "设置" -> Settings(alarms,tracks,defaultUri,{page=it},{ enabled ->
                         scope.launch { alarms.forEach { a -> val u=a.copy(vibration=enabled,revision=a.revision+1);dao.putAlarm(u);AlarmScheduler.sync(ctx,u) };prefs.edit().putBoolean("vibration",enabled).apply() }
                     })
-                    "预览" -> PreviewCards(viewportHeight,tracks.find{it.uri==defaultUri}?.name?:"系统闹钟铃声"){ singing ->
+                    "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks)){ singing ->
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
                     }
                     "权限管理" -> Permissions()

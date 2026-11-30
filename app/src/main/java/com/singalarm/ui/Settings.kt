@@ -58,7 +58,7 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     level("默认跟唱时长","duration",10,5..60," 秒",true);divider()
     level("音高容差","pitch",10,1..30,"%",true);divider()
     level("最低音量","minimum",20,0..100,"%",true);divider()
-    row("默认铃声",tracks.find{it.uri==defaultUri}?.name?:"系统闹钟铃声"){open("默认铃声")};divider()
+    row("默认铃声",ringtoneDisplayName(defaultUri, tracks)){open("默认铃声")};divider()
     row("铃声库","›"){open("铃声库")}
     }
     group("声音与反馈"){

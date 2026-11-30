@@ -58,9 +58,7 @@ class RingActivity : Activity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
-        val sample=(intent.getSerializableExtra("preview") as? Alarm)?.let {
-            if(it.ringUri==SILENT_RING_URI) it.copy(singing=false) else it
-        }
+        val sample=(intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
         preview=sample!=null
         val service=RingService.current
         sound=if(sample!=null) RingSound(this,sample).also { it.start() } else service?.sound ?: run { finish(); return }
@@ -79,7 +77,7 @@ class RingActivity : Activity() {
         progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
         renderProgress()
         status.text=sound.status.ifBlank { if(a.singing) "请跟随音乐一起唱" else "正在响铃" }
-        scope.execute {
+        if (a.soundType != AlarmSoundType.SILENT) scope.execute {
             val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
             template=loaded
             runOnUiThread { if(!isFinishing && started && visible && !capturing) capture() }
