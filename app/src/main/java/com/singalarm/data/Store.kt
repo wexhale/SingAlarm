@@ -19,7 +19,11 @@ data class Alarm(
     val label: String = "", val ringUri: String = "", val vibration: Boolean = true,
     val singing: Boolean = false, val targetSeconds: Int = 10, val durationSeconds: Int = 300,
     val snoozeSeconds: Int = 300, val snoozeCount: Int = 0, val revision: Long = 1
-) : Serializable
+) : Serializable {
+    companion object {
+        private const val serialVersionUID = 9202956141312234951L
+    }
+}
 
 @Entity
 data class Track(@PrimaryKey val uri: String, val name: String, val status: String, val detail: String = "",
@@ -39,7 +43,7 @@ interface AlarmDao {
     @Query("DELETE FROM Track WHERE uri=:uri") suspend fun deleteTrack(uri: String)
 }
 
-@Database(entities = [Alarm::class, Track::class], version = 2, exportSchema = false)
+@Database(entities = [Alarm::class, Track::class], version = 2, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun dao(): AlarmDao
     companion object {
@@ -58,6 +62,21 @@ abstract class Store : RoomDatabase() {
 }
 
 object Prefs {
+    fun dpSettings(context: Context) = context.createDeviceProtectedStorageContext()
+        .getSharedPreferences("singalarm_dp_settings", Context.MODE_PRIVATE)
+
+    fun mirrorSettings(context: Context) {
+        val settings = shared(context)
+        dpSettings(context).edit()
+            .putInt("volume", settings.getInt("volume", 80))
+            .putInt("minimum", settings.getInt("minimum", 20))
+            .putInt("pitch", settings.getInt("pitch", 10))
+            .apply()
+    }
+
+    fun readDpInt(context: Context, key: String, defaultValue: Int): Int =
+        dpSettings(context).getInt(key, defaultValue)
+
     fun shared(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     fun template(context: Context, ringUri: String) =
         File(context.filesDir, "templates/${UUID.nameUUIDFromBytes(ringUri.toByteArray())}.sat")
