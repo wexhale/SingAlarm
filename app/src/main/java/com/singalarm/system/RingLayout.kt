@@ -80,6 +80,7 @@ internal class RingLayout(
             background=surface("#2d3536","#202427",radius=20,stroke="#454f50")
         }
         fun sourceLabel(value:String)=text(value,13,muted).apply { gravity=Gravity.START }
+        if (alarm.singing) monitor.addView(sourceLabel("原型实现（T-001 V4 标定前）"),-1,-2)
         monitor.addView(sourceLabel("铃声参考音量"),-1,-2)
         monitor.addView(music,-1,dp(80))
         voiceGroup.addView(sourceLabel("用户声音强度"),-1,-2)
