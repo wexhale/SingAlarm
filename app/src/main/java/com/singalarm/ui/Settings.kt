@@ -26,6 +26,12 @@ import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
 
+internal object SettingsRanges {
+    val durationSeconds = 5..60
+    val pitchPercent = 1..30
+    val percent = 0..100
+}
+
 @Composable
 internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,open:(String)->Unit,vibrate:(Boolean)->Unit){
     val ctx=LocalContext.current
@@ -44,7 +50,11 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
         var visible by rememberSaveable { mutableStateOf(false) }
         row(label,"$value$suffix"){visible=!visible}
         if(visible) Column(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)){
-            PrototypeSlider(value.toFloat(),{value=it.roundToInt();prefs.edit().putInt(key,value).apply()},range.first.toFloat()..range.last.toFloat())
+            PrototypeSlider(value.toFloat(), {
+                value = it.roundToInt()
+                prefs.edit().putInt(key, value).apply()
+                Prefs.mirrorSettings(ctx)
+            }, range.first.toFloat()..range.last.toFloat())
             if(bounds)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                 listOf(range.first,range.last).forEach{Text("$it$suffix",style=MaterialTheme.typography.bodySmall,color=Color(0xffaab5ae))}
             }
@@ -55,16 +65,17 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),content=content)
     }
     group {
-    level("默认跟唱时长","duration",10,5..60," 秒",true);divider()
-    level("音高容差","pitch",10,1..30,"%",true);divider()
-    level("最低音量","minimum",20,0..100,"%",true);divider()
+    Text("端侧跟唱自动解锁：原型实现（T-001 V4 标定前）", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+    level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true);divider()
+    level("音高容差","pitch",10,SettingsRanges.pitchPercent,"%",true);divider()
+    level("最低音量","minimum",20,SettingsRanges.percent,"%",true);divider()
     row("默认铃声",ringtoneDisplayName(defaultUri, tracks)){open("默认铃声")};divider()
     row("铃声库","›"){open("铃声库")}
     }
     group("声音与反馈"){
-    level("人声灵敏度","sensitivity",60,0..100,"%")
-    level("旋律匹配","match",75,0..100,"%")
-    level("闹钟音量","volume",80,0..100,"%")
+    level("人声灵敏度 · 待 T-001 标定（当前预留）","sensitivity",60,SettingsRanges.percent,"%")
+    level("旋律匹配 · 待 T-001 标定（当前预留）","match",75,SettingsRanges.percent,"%")
+    level("闹钟音量","volume",80,SettingsRanges.percent,"%")
     val allOn=alarms.isNotEmpty() && alarms.all{it.vibration}
     row("所有闹钟震动",if(allOn)"开启" else "关闭",alarms.isNotEmpty()){if(allOn)vibrate(false) else confirm=true}
     }
@@ -102,10 +113,6 @@ internal fun Permissions(){
         Choice("精确闹钟",if(alarm.canScheduleExactAlarms())"已允许" else "未允许"){runCatching{ctx.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))}.onFailure{details()}}
         if(Build.VERSION.SDK_INT>=34)Choice("全屏响铃",if(notifications.canUseFullScreenIntent())"已允许" else "未允许"){
             runCatching{ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri))}.onFailure{details()}
-        }
-        val overlay=AndroidSettings.canDrawOverlays(ctx)
-        Choice("显示在其他应用上层",if(overlay)"已允许" else "未允许"){
-            runCatching{ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION,uri))}.onFailure{details()}
         }
         val unrestricted=ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
         Choice("忽略电池优化",if(unrestricted)"已允许" else "未允许"){
