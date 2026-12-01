@@ -43,6 +43,15 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     }
 }
 
+private fun List<String>.permissionLabels() = joinToString("、") {
+    when (it) {
+        "精确闹钟" -> "闹钟和提醒"
+        "全屏响铃" -> "允许全屏通知"
+        "通知" -> "允许通知"
+        else -> it
+    }
+}
+
 @Composable
 fun AlarmApp(foregroundEntry: Int) {
     val ctx = LocalContext.current
@@ -102,7 +111,7 @@ fun AlarmApp(foregroundEntry: Int) {
             val access = AlarmAccess.read(ctx)
             val absent = (access.missing(needsMic) + access.recommendedMissing()).distinct()
             if (absent.isNotEmpty()) {
-                hint = "待授权：" + absent.joinToString("、")
+                hint = "待授权：" + absent.permissionLabels()
                 kotlinx.coroutines.delay(1000)
                 hint = ""
             }
@@ -245,7 +254,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
                     }
                     "首次授权" -> {
-                        Text("通知和精确闹钟用于按时响铃，全屏响铃用于锁屏时自动弹出响铃页面，跟唱解锁还需要麦克风。")
+                        Text("请开启「允许通知」和「闹钟和提醒」。要在锁屏上显示响铃页，请检查下方的「闹钟响铃」设置。跟唱解锁还需允许使用麦克风。")
                         Permissions()
                         TextButton({back()}){Text("返回闹钟")}
                     }
@@ -264,7 +273,7 @@ fun AlarmApp(foregroundEntry: Int) {
         if(root) AppNav(page,side){page=it}
     }
     candidate?.takeIf { page != "权限管理" }?.let { alarm ->
-        SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).joinToString("、"),
+        SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(),
             listOf(DialogAction("去授权"){page="权限管理"},
                 DialogAction("保存但暂不启用"){
                     candidate=null

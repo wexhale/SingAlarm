@@ -198,8 +198,10 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
     }
 }
 
-private data class PermissionStatus(val ready: Boolean, val label: String = if (ready) "已允许" else "待处理")
-private val Map<String,PermissionStatus>.pendingLabel get() = "${values.count { !it.ready }} 项待处理"
+private data class PermissionStatus(val ready: Boolean, val label: String = if (ready) "已允许" else "未允许")
+private val Map<String,PermissionStatus>.pendingLabel get() = "${values.count { !it.ready }} 项未开启"
+
+private val audioPermissionName get() = if (Build.VERSION.SDK_INT >= 33) "音乐和音频" else "存储"
 
 private val audioReadPermission get() =
     if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -219,8 +221,8 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
         val notifications = ctx.getSystemService(NotificationManager::class.java)
         val importance = notifications.ensureRingChannel().importance
         buildMap {
-            put("通知", PermissionStatus(notifications.areNotificationsEnabled()))
-            put("闹钟响铃", PermissionStatus(importance >= NotificationManager.IMPORTANCE_HIGH, when (importance) {
+            put("允许通知", PermissionStatus(notifications.areNotificationsEnabled()))
+            put("闹钟响铃", PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, when (importance) {
                 NotificationManager.IMPORTANCE_NONE -> "已关闭"
                 NotificationManager.IMPORTANCE_MIN -> "最低"
                 NotificationManager.IMPORTANCE_LOW -> "低"
@@ -229,11 +231,11 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
                 NotificationManager.IMPORTANCE_MAX -> "最高"
                 else -> "查看设置"
             }))
-            if(Build.VERSION.SDK_INT>=34) put("全屏响铃", PermissionStatus(access.fullScreenIntent))
-            put("精确闹钟", PermissionStatus(access.exact))
+            if(Build.VERSION.SDK_INT>=34) put("允许全屏通知", PermissionStatus(access.fullScreenIntent))
+            put("闹钟和提醒", PermissionStatus(access.exact))
             put("麦克风", PermissionStatus(access.microphone))
             put("忽略电池优化", PermissionStatus(ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)))
-            put("读取音频", PermissionStatus(ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED))
+            put(audioPermissionName, PermissionStatus(ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED))
         }
     }
 }
@@ -261,25 +263,25 @@ internal fun Permissions(){
         runCatching { activity.openPermissionSettings(intent) }.onFailure { details() }
     }
     Text(statuses.pendingLabel,Modifier.padding(12.dp))
-    val purposes = mapOf("麦克风" to "采集跟唱声音以识别旋律", "通知" to "显示响铃通知和操作",
-        "闹钟响铃" to "建议开启锁屏通知和横幅通知，关闭静默通知",
-        "精确闹钟" to "按设定时间触发闹钟", "全屏响铃" to "允许闹钟到点时在锁屏上自动打开响铃页",
-        "忽略电池优化" to "减少省电策略对后台响铃的影响", "读取音频" to "从设备音乐库导入铃声")
+    val purposes = mapOf("麦克风" to "跟唱解锁时录音", "允许通知" to "应用通知总开关",
+        "闹钟响铃" to "荣耀手机要让响铃页覆盖锁屏，必须开启「横幅通知」。点此进入「提醒方式」，同时开启「锁屏通知」，并关闭「静默通知」。",
+        "闹钟和提醒" to "允许设置精确闹钟，按设定时间响铃", "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
+        "忽略电池优化" to "允许应用在后台运行时忽略电池优化", audioPermissionName to "从设备音乐库导入铃声")
     statuses.forEach { (name, status) ->
         val granted = status.ready
         Choice(name+"\n"+purposes.getValue(name), status.label) {
             when(name) {
                 "麦克风" -> if(granted) details() else request(Manifest.permission.RECORD_AUDIO)
-                "读取音频" -> if(granted) details() else request(audioReadPermission)
-                "通知" -> if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                audioPermissionName -> if(granted) details() else request(audioReadPermission)
+                "允许通知" -> if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
                     request(Manifest.permission.POST_NOTIFICATIONS)
                 else systemPage(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName))
                 "闹钟响铃" -> systemPage(Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName)
                     .putExtra(AndroidSettings.EXTRA_CHANNEL_ID,RING_CHANNEL_ID))
-                "精确闹钟" -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))
-                "全屏响铃" -> if(Build.VERSION.SDK_INT>=34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri)) else details()
+                "闹钟和提醒" -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))
+                "允许全屏通知" -> if(Build.VERSION.SDK_INT>=34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri)) else details()
                 "忽略电池优化" -> systemPage(if(granted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                     else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,uri))
             }
