@@ -2,6 +2,7 @@ package com.singalarm.system
 
 import android.app.*
 import android.content.*
+import android.content.pm.ServiceInfo
 import android.media.*
 import android.net.Uri
 import com.singalarm.audio.PlaybackAnchor
@@ -21,26 +22,55 @@ internal interface RingOutput {
 }
 
 internal class RingSoundController(private val output: RingOutput) {
-    private var requestedFocus = false
+    private var registered = false
+    private var focused = false
+    private var released = false
+    private var audioStarted = false
+    private var alarm: Alarm? = null
+    var playable = false
+        private set
+
     fun start(alarm: Alarm): RingSoundStatus {
+        this.alarm = alarm
         if (alarm.vibration) output.startVibration()
         if (alarm.soundType == AlarmSoundType.SILENT) return RingSoundStatus.SILENT
-        requestedFocus = true
-        return when (output.requestFocus()) {
-            AudioFocusResult.GRANTED -> {
-                output.startAudio(alarm.soundType, alarm.ringUri)
-                RingSoundStatus.PLAYING
-            }
-            AudioFocusResult.DELAYED -> RingSoundStatus.WAITING_DELAYED_FOCUS
-            AudioFocusResult.FAILED -> RingSoundStatus.FAILED
-        }
+        return requestPlayback()
+    }
+
+    private fun requestPlayback(): RingSoundStatus {
+        val result = output.requestFocus()
+        focused = result == AudioFocusResult.GRANTED
+        registered = result != AudioFocusResult.FAILED
+        playable = result != AudioFocusResult.DELAYED
+        if (!playable) return RingSoundStatus.WAITING_DELAYED_FOCUS
+        ensureAudio()
+        return RingSoundStatus.PLAYING
+    }
+
+    private fun ensureAudio() {
+        val current = alarm ?: return
+        audioStarted = true
+        output.startAudio(current.soundType, current.ringUri)
+    }
+
+    fun retryFocusIfNeeded(): RingSoundStatus? =
+        if (!released && playable && !focused) requestPlayback() else null
+
+    fun focusChanged(gained: Boolean) {
+        if (released) return
+        focused = gained
+        playable = gained
+        if (gained) ensureAudio()
     }
 
     fun release() {
+        if (released) return
+        released = true
         output.stopVibration()
-        if (requestedFocus) {
-            requestedFocus = false
-            try { output.stopAudio() } finally { output.abandonFocus() }
+        try {
+            if (audioStarted) output.stopAudio()
+        } finally {
+            if (registered) output.abandonFocus()
         }
     }
 }
@@ -67,7 +97,6 @@ internal class RingSound(
 
     var status = ""
     private var released = false
-    private var focused = false
     private var prepared = false
     private val vibrator = c.getSystemService(VibratorManager::class.java).defaultVibrator
     private val audio = c.getSystemService(AudioManager::class.java)
@@ -77,16 +106,24 @@ internal class RingSound(
         .setAudioAttributes(attributes).setAcceptsDelayedFocusGain(true)
         .setOnAudioFocusChangeListener { event ->
             if (!released && active()) {
-                focused = event == AudioManager.AUDIOFOCUS_GAIN
-                if (focused && mediaPlayer == null) startAudio(alarm.soundType, alarm.ringUri)
-                else if (prepared) updatePlayback()
-                if (!focused) changed(RingSoundStatus.PAUSED_FOCUS_LOSS)
+                val gained = event == AudioManager.AUDIOFOCUS_GAIN
+                controller.focusChanged(gained)
+                if (!gained) {
+                    if (prepared) updatePlayback()
+                    changed(RingSoundStatus.PAUSED_FOCUS_LOSS)
+                }
             }
         }.build()
 
     fun start() {
         val result = controller.start(alarm)
         if (result != RingSoundStatus.PLAYING) changed(result)
+    }
+    fun retryFocusIfNeeded() {
+        if (controller.retryFocusIfNeeded() == RingSoundStatus.WAITING_DELAYED_FOCUS) {
+            if (prepared) updatePlayback()
+            changed(RingSoundStatus.WAITING_DELAYED_FOCUS)
+        }
     }
     fun release() {
         released = true
@@ -105,13 +142,17 @@ internal class RingSound(
 
     override fun stopVibration() = vibrator.cancel()
     override fun requestFocus(): AudioFocusResult = when (audio.requestAudioFocus(focus)) {
-        AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> AudioFocusResult.GRANTED.also { focused = true }
+        AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> AudioFocusResult.GRANTED
         AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> AudioFocusResult.DELAYED
         else -> AudioFocusResult.FAILED
     }
     override fun abandonFocus() { audio.abandonAudioFocusRequest(focus) }
 
     override fun startAudio(type: AlarmSoundType, uri: String) {
+        if (mediaPlayer != null) {
+            if (prepared && mediaPlayer?.isPlaying == false) updatePlayback()
+            return
+        }
         val custom = type == AlarmSoundType.CUSTOM_AUDIO
         val unlocked = c.getSystemService(UserManager::class.java).isUserUnlocked
         original = !custom || unlocked
@@ -157,9 +198,10 @@ internal class RingSound(
 
     private fun updatePlayback() {
         val p = mediaPlayer ?: return
-        if (focused) p.start() else if (p.isPlaying) p.pause()
-        anchor = PlaybackAnchor(p.currentPosition.toLong(), System.nanoTime(), focused, p.duration.toLong())
-        if (focused) changed(if (original) RingSoundStatus.PLAYING else RingSoundStatus.FALLBACK_DEFAULT)
+        val playable = controller.playable
+        if (playable) p.start() else if (p.isPlaying) p.pause()
+        anchor = PlaybackAnchor(p.currentPosition.toLong(), System.nanoTime(), playable, p.duration.toLong())
+        if (playable) changed(if (original) RingSoundStatus.PLAYING else RingSoundStatus.FALLBACK_DEFAULT)
     }
 
     override fun stopAudio() {
@@ -184,11 +226,16 @@ class RingService : Service() {
     private var soundState = RingSoundStatus.SILENT
     private var ringVisible = false
     private val visibility = object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityStarted(a: Activity) { if (a is RingActivity) ringVisible = true }
+        override fun onActivityStarted(a: Activity) {
+            if (a is RingActivity) {
+                ringVisible = true
+                sound?.retryFocusIfNeeded()
+            }
+        }
         override fun onActivityStopped(a: Activity) { if (a is RingActivity) ringVisible = false }
         override fun onActivityCreated(a: Activity, state: Bundle?) {}
         override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
-        override fun onActivityResumed(a: Activity) {}
+        override fun onActivityResumed(a: Activity) { if (a is RingActivity) sound?.retryFocusIfNeeded() }
         override fun onActivityPaused(a: Activity) {}
         override fun onActivityDestroyed(a: Activity) {}
     }
@@ -199,21 +246,29 @@ class RingService : Service() {
         current = this
         application.registerActivityLifecycleCallbacks(visibility)
     }
-    private fun notification(a:Alarm): Notification {
+    private fun promoteForeground(notification: Notification) {
+        startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    }
+
+    private fun notification(a:Alarm, fullScreen: Boolean): Notification {
         val nm=getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("ring","闹钟响铃",NotificationManager.IMPORTANCE_HIGH).apply {
+            setBypassDnd(true)
+            enableVibration(false)
             setSound(null,null); lockscreenVisibility=Notification.VISIBILITY_PUBLIC
         })
         val show=PendingIntent.getActivity(this,0,Intent(this,RingActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,"ring").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(a.label.ifBlank { "跟唱闹钟" }).setContentText(if(a.singing) "滑动开始跟唱" else "滑动关闭闹钟")
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setContentIntent(show).setFullScreenIntent(show,true).setOngoing(true).build()
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .apply { if (fullScreen) setFullScreenIntent(show, true) }
+            .setContentIntent(show).setOngoing(true).build()
     }
     @Suppress("DEPRECATION")
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
-        startForeground(42, notification(sound?.alarm ?: Alarm()))
         val alarm = if (Build.VERSION.SDK_INT >= 33) i?.getSerializableExtra("alarm", Alarm::class.java)
             else i?.getSerializableExtra("alarm") as? Alarm
         val rows = queue.edit { records ->
@@ -221,7 +276,10 @@ class RingService : Service() {
             if (alarm != null && i != null && AlarmScheduler.mayRing(this, alarm)) records.add(queueRecord(alarm, i.getLongExtra("at", 0),
                 i.getIntExtra("count", 0).coerceAtLeast(0)))
         }
-        if (sound == null) advance(rows)
+        if (sound == null) {
+            if (rows.isEmpty()) promoteForeground(notification(Alarm(), fullScreen = false))
+            advance(rows)
+        }
         return START_STICKY
     }
 
@@ -243,8 +301,6 @@ class RingService : Service() {
             minOf(row.remainingDurationMs, (row.endEpochFallback - startedAt).coerceAtLeast(0))
             else row.remainingDurationMs
         duration = SessionDuration(key, remaining)
-        val n = notification(a)
-        if (ringVisible) startForeground(42, n) else getSystemService(NotificationManager::class.java).notify(42, n)
         sound = RingSound(this, a, { session == key }) { state ->
             if (session == key) {
                 soundState = state
@@ -254,6 +310,7 @@ class RingService : Service() {
         }
         soundState = RingSoundStatus.SILENT
         publish()
+        promoteForeground(notification(a, fullScreen = !ringVisible))
         setTimer(key, false)
         sound?.start()
     }

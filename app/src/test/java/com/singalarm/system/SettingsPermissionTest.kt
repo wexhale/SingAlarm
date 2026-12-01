@@ -8,6 +8,14 @@ import org.junit.Test
 class SettingsPermissionTest {
     private val all = AlarmAccess(notifications = true, exact = true, microphone = true)
 
+    @Test fun fullScreenAccessIsRecommendedAndAllowsRestoreWhenMissing() {
+        val partial = all.copy(fullScreenIntent = false)
+        assertTrue(all.recommendedMissing().isEmpty())
+        assertEquals(listOf("全屏响铃"), partial.recommendedMissing())
+        assertTrue(partial.missing(true).isEmpty())
+        assertTrue(partial.canRestore(Alarm(enabled = true, singing = true), false))
+    }
+
     @Test fun ordinaryAndSingingRequireDifferentPermissions() {
         val partial = all.copy(microphone = false)
         assertTrue(partial.canRestore(Alarm(), false))

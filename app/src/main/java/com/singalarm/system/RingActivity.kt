@@ -66,6 +66,11 @@ class RingActivity : Activity() {
         val sample = (if (Build.VERSION.SDK_INT >= 33) intent.getSerializableExtra("preview", Alarm::class.java)
             else intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
         preview = sample != null
+        if (!preview) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         if (sample != null) {
             if (RingSessionBus.activeSession.value != null) { finish(); return }
             sound = RingSound(this, sample)
