@@ -245,7 +245,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
                     }
                     "首次授权" -> {
-                        Text("通知和精确闹钟用于按时响铃，全屏响铃用于锁屏时自动弹出响铃页面，跟唱解锁还需要麦克风。")
+                        Text("请开启「允许通知」和「闹钟和提醒」。要在锁屏上显示响铃页，请检查下方的「闹钟响铃」设置。跟唱解锁还需允许使用麦克风。")
                         Permissions()
                         TextButton({back()}){Text("返回闹钟")}
                     }
