@@ -287,6 +287,24 @@ internal fun Permissions(){
             }
         }
     }
+    if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
+        var showManualPath by rememberSaveable { mutableStateOf(false) }
+        Choice("应用启动管理（荣耀）", "去设置") {
+            val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
+                .setPackage("com.hihonor.systemmanager")
+            try {
+                activity.openPermissionSettings(intent)
+                showManualPath = false
+            } catch (_: ActivityNotFoundException) {
+                showManualPath = true
+            } catch (_: SecurityException) {
+                showManualPath = true
+            }
+        }
+        if (showManualPath) Text("请在手机设置中搜索「应用启动管理」。", Modifier.padding(horizontal = 12.dp))
+        Text("找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。",
+            Modifier.padding(12.dp))
+    }
     Choice("应用权限设置"){details()}
 }
 
