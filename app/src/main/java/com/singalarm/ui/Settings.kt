@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -26,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
+
+internal const val BRAND_LAUNCH_ANIMATION_KEY = "brandLaunchAnimation"
 
 internal object SettingsRanges {
     val durationSeconds = 5..60
@@ -99,6 +103,19 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     }
     }
     group("体验与系统"){
+        var animationEnabled by remember(prefs) {
+            mutableStateOf(prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true))
+        }
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
+                prefs.edit().putBoolean(BRAND_LAUNCH_ANIMATION_KEY, enabled).apply()
+                animationEnabled = enabled
+            }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("开屏动画", Modifier.weight(1f))
+            Switch(checked = animationEnabled, onCheckedChange = null)
+        }
     Choice("设置预览","进入"){open("预览")}
     Choice("权限管理", permissionStatuses().pendingLabel){open("权限管理")}
     Choice("检查更新"){expanded="update"}

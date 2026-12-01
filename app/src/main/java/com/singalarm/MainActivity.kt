@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.Color
 import com.singalarm.ui.AlarmApp
+import com.singalarm.ui.BRAND_LAUNCH_ANIMATION_KEY
+import com.singalarm.data.Prefs
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.singalarm.system.AlarmScheduler
@@ -56,7 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         showBrand = firstMainEntry && savedInstanceState == null && isTaskRoot &&
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
-            ValueAnimator.areAnimatorsEnabled()
+            ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
         firstMainEntry = false
         if (showBrand) {
             splashScreen.setOnExitAnimationListener { splash ->
