@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +100,7 @@ internal fun Alarm.nextOccurrence(after: Long, zone: ZoneId = ZoneId.systemDefau
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,toggle:(Alarm)->Unit,delete:(Alarm)->Unit){
+    val haptic=LocalHapticFeedback.current
     val now by produceState(System.currentTimeMillis()){while(true){value=System.currentTimeMillis();delay(15000)}}
     val next=alarms.filter{it.enabled}.mapNotNull{it.nextOccurrence(now)}.minOrNull()
     val date=next?.let{Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())}
@@ -141,7 +144,10 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                 Row(Modifier.fillMaxWidth().heightIn(min=83.dp).clip(shape)
                     .background(Brush.horizontalGradient(listOf(Color(0xff202525),Color(0xff1b2021))))
                     .border(1.dp,Color(0xff343a3a),shape)
-                    .combinedClickable(onClick={if(deleting) deleting=false else edit(a)},onLongClick={deleting=true})
+                    .combinedClickable(onClick={if(deleting) deleting=false else edit(a)},onLongClick={
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        deleting=true
+                    })
                     .padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text(a.timeText(),fontSize=37.sp,lineHeight=41.sp,fontWeight=FontWeight.Medium,color=if(a.enabled)foreground else Color(0xff949e9c))

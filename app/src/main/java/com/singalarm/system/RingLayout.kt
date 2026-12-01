@@ -10,155 +10,254 @@ import android.view.*
 import android.widget.*
 import com.singalarm.data.Alarm
 import com.singalarm.data.SILENT_RING_URI
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 internal class RingLayout(
-    activity: Activity, alarm: Alarm, preview: Boolean, back: ()->Unit,
-    slideAction: ()->Unit, challenge: ()->Unit, trial: (Boolean)->Unit,
-    canSnooze:Boolean, snooze:()->Unit
-): LinearLayout(activity) {
-    private fun dp(n:Int)=(resources.displayMetrics.density*n).roundToInt()
-    private fun color(hex:String)=Color.parseColor(hex)
-    private val white=color("#ecf4f0")
-    private val muted=color("#abc0b9")
-    private val mint=color("#a2f5da")
-    private fun text(value:String,size:Int,tint:Int=white)=TextView(context).apply {
-        text=value; textSize=size.toFloat(); setTextColor(tint); gravity=Gravity.CENTER
-        includeFontPadding=false
+    activity: Activity, alarm: Alarm, preview: Boolean, back: () -> Unit,
+    slideAction: () -> Unit, challenge: () -> Unit, trial: (Boolean) -> Unit,
+    canSnooze: Boolean, snooze: () -> Unit
+) : LinearLayout(activity) {
+    private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
+    private fun color(hex: String) = Color.parseColor(hex)
+    private val white = color("#ecf4f0")
+    private val muted = color("#a6b4ae")
+    private val mint = color("#a2f5da")
+
+    private fun text(value: String, size: Float, tint: Int = white) = TextView(context).apply {
+        text = value
+        textSize = size
+        setTextColor(tint)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
     }
-    private fun column()=LinearLayout(context).apply { orientation=VERTICAL; gravity=Gravity.CENTER_HORIZONTAL }
-    private fun surface(vararg colors:String,radius:Int=0,stroke:String?=null)=
-        GradientDrawable(GradientDrawable.Orientation.TL_BR,colors.map(::color).toIntArray()).apply {
-            cornerRadius=dp(radius).toFloat()
-            if(stroke!=null) setStroke(dp(1),color(stroke))
-        }
-    private val voiceGroup=column()
-    private val gesture=column()
-    private val footer=column()
-    val clock=text("",64)
-    val status=text("",18)
-    val total=text("",13,muted)
-    val music=Signal(context,color("#90eed8"))
-    val voice=Signal(context,color("#bda9ff"))
-    val progress=ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal)
+
+    private fun column() = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+    }
+
+    private fun surface(vararg colors: String) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, colors.map(::color).toIntArray())
+
+    private val voiceGroup = column()
+    private val progressGroup = column()
+    private val gesture = column()
+    private val footer = column()
+    private var recordTrial = false
+    private val singingMode = alarm.singing
+
+    val clock = text("", 76f)
+    val status = text("", 14f, muted)
+    val total = text("", 12f, muted)
+    val music = Signal(context, color("#74dce4"))
+    val voice = Signal(context, color("#bda9ff"))
+    val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
 
     init {
-        orientation=VERTICAL; setBackgroundColor(color("#101414"))
-        setOnApplyWindowInsetsListener { view,insets ->
-            val sides=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            view.setPadding(sides.left,sides.top,sides.right,sides.bottom)
+        orientation = VERTICAL
+        background = if (alarm.singing)
+            surface("#2b2e3f", "#1c1f28", "#111318")
+        else surface("#263832", "#172021", "#101617")
+        setOnApplyWindowInsetsListener { view, insets ->
+            val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(sides.left, sides.top, sides.right, sides.bottom)
             insets
         }
-        val title=if(alarm.singing) "跟唱闹钟" else "普通闹钟"
-        val toolbar=LinearLayout(context).apply {
-            gravity=Gravity.CENTER_VERTICAL; setPadding(dp(16),0,dp(20),0)
-        }
-        toolbar.addView(text("‹",32).apply {
-            contentDescription="返回"; isFocusable=true; setOnClickListener { back() }
-        },dp(44),dp(48))
-        toolbar.addView(text(title,23).apply { typeface=Typeface.DEFAULT_BOLD; setPadding(dp(12),0,0,0) })
-        if(preview) addView(toolbar,-1,dp(60))
-        val scroll=ScrollView(context).apply {
-            isFillViewport=true
-            background=surface("#23332e","#151b1a","#1b2027")
-        }
-        addView(scroll,-1,-1)
-        val body=column().apply { setPadding(dp(28),dp(24),dp(28),dp(18)) }
-        scroll.addView(body)
-        body.addView(text(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("M月d日 EEEE",java.util.Locale.CHINA)),15,muted))
-        clock.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
-        body.addView(clock,-1,dp(80))
-        music.moving=alarm.ringUri!=SILENT_RING_URI
-        body.addView(text(alarm.label.ifBlank { "闹钟" },22))
-        if(canSnooze) body.addView(text("点击"+(if(alarm.snoozeSeconds%60==0)"${alarm.snoozeSeconds/60}分钟" else "${alarm.snoozeSeconds}秒")+"后再响",15,muted).apply {
-            isFocusable=true;setOnClickListener { snooze() }
-        },-1,dp(48))
-        fun gap() { body.addView(Space(context),LayoutParams(1,dp(20),1f)) }
-        gap()
-        val monitor=column().apply {
-            setPadding(dp(16),dp(20),dp(16),dp(20))
-            background=surface("#2d3536","#202427",radius=20,stroke="#454f50")
-        }
-        fun sourceLabel(value:String)=text(value,13,muted).apply { gravity=Gravity.START }
-        if (alarm.singing) monitor.addView(sourceLabel("原型实现（T-001 V4 标定前）"),-1,-2)
-        monitor.addView(sourceLabel("铃声参考音量"),-1,-2)
-        monitor.addView(music,-1,dp(80))
-        voiceGroup.addView(sourceLabel("用户声音强度"),-1,-2)
-        voiceGroup.addView(voice,-1,dp(80))
-        progress.max=alarm.targetSeconds*1000
-        progress.progressTintList=ColorStateList.valueOf(mint)
-        voiceGroup.addView(progress,-1,dp(14))
-        voiceGroup.addView(total,-1,dp(24))
-        monitor.addView(voiceGroup,-1,-2); body.addView(monitor,-1,-2)
-        val hint=if(alarm.singing) "向右滑动，开始录音" else "向右滑动，关闭闹钟"
-        gesture.setPadding(0,dp(20),0,0)
-        gesture.addView(text(hint,14,muted),-1,dp(27))
-        gesture.addView(RingSlide(context,slideAction).apply { contentDescription=hint },-1,dp(46))
-        body.addView(gesture,LayoutParams(minOf(dp(300),resources.displayMetrics.widthPixels-dp(56)),-2))
-        gap()
-        status.typeface=Typeface.DEFAULT_BOLD; body.addView(status,-1,-2); body.addView(footer,-1,-2)
-        if(alarm.singing) footer.addView(text("强制关闭",14,muted).apply {
-            isFocusable=true; setOnClickListener { challenge() }
-        },-1,dp(48))
-        if(preview && alarm.singing && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0) {
-            // Keep the test recorder available through the existing preview without crowding its live controls.
-            toolbar.setOnLongClickListener {
-                val box=CheckBox(context).apply { text="保存本次采样（录音与播放参考）"; isChecked=recordTrial }
-                android.app.AlertDialog.Builder(context).setTitle("试次采样").setView(box)
-                    .setPositiveButton("确认"){_,_-> recordTrial=box.isChecked; trial(recordTrial) }
-                    .setNegativeButton("取消",null).show()
-                true
+
+        if (preview) {
+            val toolbar = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(20), 0)
+                addView(text("‹", 32f).apply {
+                    contentDescription = "返回"
+                    isFocusable = true
+                    setOnClickListener { back() }
+                }, dp(44), dp(48))
+                addView(text(if (alarm.singing) "跟唱闹钟" else "普通闹钟", 21f).apply {
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(12), 0, 0, 0)
+                })
+            }
+            addView(toolbar, -1, dp(56))
+            if (alarm.singing && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                toolbar.setOnLongClickListener {
+                    val box = CheckBox(context).apply { text = "保存本次采样（录音与播放参考）"; isChecked = recordTrial }
+                    android.app.AlertDialog.Builder(context).setTitle("试次采样").setView(box)
+                        .setPositiveButton("确认") { _, _ -> recordTrial = box.isChecked; trial(recordTrial) }
+                        .setNegativeButton("取消", null).show()
+                    true
+                }
             }
         }
+
+        val body = column().apply { setPadding(dp(28), dp(if (preview) 10 else 30), dp(28), dp(22)) }
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            overScrollMode = OVER_SCROLL_NEVER
+            addView(body, LayoutParams(-1, LayoutParams.WRAP_CONTENT))
+        }
+        addView(scroll, LayoutParams(-1, 0, 1f))
+
+        body.addView(text(LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)), 14f, muted))
+        clock.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        body.addView(clock, -1, dp(92))
+
+        val title = text(alarm.label.ifBlank { "闹钟" }, 22f).apply { typeface = Typeface.DEFAULT_BOLD }
+        body.addView(title, -1, -2)
+
+        if (canSnooze) {
+            val seconds = alarm.snoozeSeconds.coerceAtLeast(1)
+            val amount = if (seconds % 60 == 0) "${seconds / 60} 分钟" else "$seconds 秒"
+            body.addView(text("${amount}后提醒", 15f, muted).apply {
+                isFocusable = true
+                setOnClickListener { snooze() }
+                setPadding(0, dp(10), 0, 0)
+            }, -1, -2)
+        }
+
+        body.addView(Space(context), LayoutParams(1, 0, 0.65f))
+
+        val waves = column()
+        val ringtoneLabel = text("铃声", 13f, muted).apply { gravity = Gravity.START }
+        if (alarm.singing) waves.addView(text("原型实现（T-001 V4 标定前）", 13f, muted), -1, -2)
+        waves.addView(ringtoneLabel, -1, -2)
+        music.moving = alarm.ringUri != SILENT_RING_URI
+        waves.addView(music, LayoutParams(-1, dp(86)))
+
+        voice.floor = .16f
+        voiceGroup.addView(text("我的声音", 13f, muted).apply { gravity = Gravity.START }, -1, -2)
+        voiceGroup.addView(voice, LayoutParams(-1, dp(78)))
+        voiceGroup.visibility = if (alarm.singing) VISIBLE else GONE
+        waves.addView(voiceGroup, -1, -2)
+
+        progress.max = (alarm.targetSeconds * 1000).coerceAtLeast(1)
+        progress.progressTintList = ColorStateList.valueOf(mint)
+        progressGroup.addView(progress, -1, dp(10))
+        progressGroup.addView(total, -1, -2)
+        progressGroup.visibility = GONE
+        waves.addView(progressGroup, -1, -2)
+
+        body.addView(waves, -1, -2)
+        body.addView(Space(context), LayoutParams(1, 0, 0.55f))
+        body.addView(status, -1, -2)
+
+        val hint = if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟"
+        gesture.setPadding(0, dp(14), 0, 0)
+        gesture.addView(RingSlide(context, hint, slideAction).apply { contentDescription = hint }, -1, dp(56))
+        body.addView(gesture, -1, -2)
+
+        if (alarm.singing) footer.addView(text("强制关闭", 14f, muted).apply {
+            isFocusable = true
+            setOnClickListener { challenge() }
+        }, -1, dp(44))
+        body.addView(footer, -1, -2)
+
         showCapture(false)
     }
-    private var recordTrial=false
-    fun showCapture(active:Boolean) {
-        voice.moving=active
-        voiceGroup.visibility=if(active) VISIBLE else GONE
-        gesture.visibility=if(active) GONE else VISIBLE
+
+    fun showCapture(active: Boolean) {
+        voice.moving = active
+        voice.floor = if (active) .38f else .16f
+        if (singingMode) voiceGroup.visibility = VISIBLE
+        progressGroup.visibility = if (active) VISIBLE else GONE
+        gesture.visibility = if (active) GONE else VISIBLE
     }
-    fun showFinished(message:String,back:()->Unit) {
-        music.moving=false;voice.moving=false
-        gesture.visibility=GONE
-        music.show(ShortArray(0),0); voice.show(ShortArray(0),0)
-        status.text=message; status.setTextColor(mint)
+
+    fun showFinished(message: String, back: () -> Unit) {
+        music.moving = false
+        voice.moving = false
+        gesture.visibility = GONE
+        progressGroup.visibility = GONE
+        music.show(ShortArray(0), 0)
+        voice.show(ShortArray(0), 0)
+        status.text = message
+        status.setTextColor(mint)
         footer.removeAllViews()
-        footer.addView(text("返回预览",14,muted).apply { isFocusable=true; setOnClickListener { back() } },-1,dp(48))
+        footer.addView(text("返回预览", 14f, muted).apply {
+            isFocusable = true
+            setOnClickListener { back() }
+        }, -1, dp(44))
     }
 }
 
-private class RingSlide(c:Context, private val activate:()->Unit):View(c) {
-    private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    private val density=resources.displayMetrics.density
-    private var fraction=0f
-    private var dragging=false
-    init { isClickable=true; isFocusable=true }
-    override fun onDraw(canvas:Canvas) {
-        val y=height*.5f; val r=17*density
-        paint.shader=LinearGradient(0f,0f,width.toFloat(),0f,0xff354a46.toInt(),0xff172526.toInt(),Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(1f,1f,width-1f,height-1f,y,y,paint)
-        paint.shader=null; paint.style=Paint.Style.STROKE; paint.strokeWidth=density
-        paint.color=0x55809d91; canvas.drawRoundRect(1f,1f,width-1f,height-1f,y,y,paint)
-        paint.style=Paint.Style.FILL; paint.color=Color.WHITE
-        val x=y+(width-height)*fraction
-        paint.shader=RadialGradient(x-.3f*r,y-.4f*r,r*1.65f,
-            intArrayOf(0xfff1fff6.toInt(),0xff96e6d2.toInt(),0xff4f9297.toInt()),null,Shader.TileMode.CLAMP)
-        canvas.drawCircle(x,y,r,paint); paint.shader=null
+private class RingSlide(c: Context, private val label: String, private val activate: () -> Unit) : View(c) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val density = resources.displayMetrics.density
+    private var fraction = 0f
+    private var dragging = false
+
+    init {
+        isClickable = true
+        isFocusable = true
     }
-    override fun onTouchEvent(e:MotionEvent):Boolean {
-        fun update() { fraction=((e.x-height*.5f)/(width-height).coerceAtLeast(1)).coerceIn(0f,1f); invalidate() }
-        when(e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { if(e.x>44*density) return false; dragging=true; parent.requestDisallowInterceptTouchEvent(true) }
-            MotionEvent.ACTION_MOVE -> if(dragging) update()
-            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {
-                if(!dragging) return false
-                update(); val complete=e.actionMasked==MotionEvent.ACTION_UP && fraction>=.95f
-                dragging=false; fraction=0f; invalidate(); parent.requestDisallowInterceptTouchEvent(false)
-                if(complete) performClick()
+
+    override fun onDraw(canvas: Canvas) {
+        val y = height * .5f
+        val margin = 5 * density
+        val radius = (height - margin * 2) / 2
+        paint.shader = LinearGradient(
+            0f, 0f, width.toFloat(), 0f,
+            0xff354a46.toInt(), 0xff172526.toInt(), Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = density
+        paint.color = 0x55809d91
+        canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
+        paint.style = Paint.Style.FILL
+
+        paint.color = 0xffbed8d1.toInt()
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 14 * density
+        val baseline = y - (paint.descent() + paint.ascent()) / 2
+        canvas.drawText(label, width * .60f, baseline, paint)
+        paint.textSize = 17 * density
+        canvas.drawText("›", width - 20 * density, baseline, paint)
+        paint.textAlign = Paint.Align.LEFT
+
+        val x = y + (width - height) * fraction
+        paint.shader = RadialGradient(
+            x - .3f * radius, y - .4f * radius, radius * 1.65f,
+            intArrayOf(0xfff1fff6.toInt(), 0xff96e6d2.toInt(), 0xff4f9297.toInt()),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, radius, paint)
+        paint.shader = null
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        fun update() {
+            fraction = ((e.x - height * .5f) / (width - height).coerceAtLeast(1)).coerceIn(0f, 1f)
+            invalidate()
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (e.x > 52 * density) return false
+                dragging = true
+                parent.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> if (dragging) update()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!dragging) return false
+                update()
+                val complete = e.actionMasked == MotionEvent.ACTION_UP && fraction >= .95f
+                dragging = false
+                fraction = 0f
+                invalidate()
+                parent.requestDisallowInterceptTouchEvent(false)
+                if (complete) performClick()
             }
         }
         return true
     }
-    override fun performClick():Boolean { super.performClick(); activate(); return true }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        activate()
+        return true
+    }
 }

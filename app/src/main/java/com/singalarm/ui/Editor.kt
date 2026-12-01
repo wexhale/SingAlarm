@@ -16,9 +16,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import android.widget.Toast
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.platform.LocalContext
 import com.singalarm.data.*
 import java.time.*
 
@@ -58,6 +60,7 @@ private fun Property(name:String,value:String,click:()->Unit) {
 
 @Composable
 internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List<Track>,delete:()->Unit){
+    val ctx=LocalContext.current
     var panel by rememberSaveable { mutableStateOf("") }
     val title:(Int)->String=::durationLabel
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -84,7 +87,11 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
         }
         Column(Modifier.fillMaxWidth().background(Color(0xff1c2022),RoundedCornerShape(14.dp)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Box(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff232a2b),RoundedCornerShape(12.dp))
-                .clickable{update(a.copy(singing=!a.singing))},contentAlignment=Alignment.Center){
+                .clickable{
+                    if(!a.singing && a.soundType==AlarmSoundType.SILENT)
+                        Toast.makeText(ctx,"静音铃声无法跟唱，请先选择铃声",Toast.LENGTH_LONG).show()
+                    else update(a.copy(singing=!a.singing))
+                },contentAlignment=Alignment.Center){
                 Text("跟唱关闭闹钟　"+if(a.singing)"开启" else "关闭")
             }
             if(a.singing){

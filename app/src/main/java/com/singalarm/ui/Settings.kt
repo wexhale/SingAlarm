@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
@@ -37,7 +38,7 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     val ctx=LocalContext.current
     val prefs=Prefs.shared(ctx)
     var expanded by remember{ mutableStateOf("") }
-    var confirm by remember {mutableStateOf(false)}
+    var confirm by remember { mutableStateOf<Boolean?>(null) }
     @Composable fun row(label:String,value:String,enabled:Boolean=true,click:()->Unit){
         Row(Modifier.fillMaxWidth().clickable(enabled=enabled,onClick=click).heightIn(min=56.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
             Text(label,Modifier.weight(1f))
@@ -69,7 +70,12 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true);divider()
     level("音高容差","pitch",10,SettingsRanges.pitchPercent,"%",true);divider()
     level("最低音量","minimum",20,SettingsRanges.percent,"%",true);divider()
-    row("默认铃声",ringtoneDisplayName(defaultUri, tracks)){open("默认铃声")};divider()
+    Row(Modifier.fillMaxWidth().clickable{open("默认铃声")}.heightIn(min=56.dp).padding(horizontal=16.dp,vertical=10.dp),
+        verticalAlignment=Alignment.CenterVertically){
+        Text("默认铃声",maxLines=1,softWrap=false)
+        Spacer(Modifier.width(16.dp))
+        Text(ringtoneDisplayName(defaultUri, tracks),Modifier.weight(1f),color=Color(0xffaab5ae),textAlign=TextAlign.End)
+    };divider()
     row("铃声库","›"){open("铃声库")}
     }
     group("声音与反馈"){
@@ -77,7 +83,7 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     level("旋律匹配 · 待 T-001 标定（当前预留）","match",75,SettingsRanges.percent,"%")
     level("闹钟音量","volume",80,SettingsRanges.percent,"%")
     val allOn=alarms.isNotEmpty() && alarms.all{it.vibration}
-    row("所有闹钟震动",if(allOn)"开启" else "关闭",alarms.isNotEmpty()){if(allOn)vibrate(false) else confirm=true}
+    row("所有闹钟震动",if(allOn)"开启" else "关闭",alarms.isNotEmpty()){confirm=!allOn}
     }
     group("体验与系统"){
     Choice("预览","进入"){open("预览")}
@@ -85,8 +91,15 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     if(expanded=="update")Text("当前安装版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}，尚未配置更新来源。")
     Choice("权限管理"){open("权限管理")};Choice("关于","SingAlarm"){open("关于")}
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("开启所有闹钟铃声震动？")},
-        confirmButton={TextButton({confirm=false;vibrate(true)}){Text("确认开启")}},dismissButton={TextButton({confirm=false}){Text("取消")}})
+    confirm?.let { enabling ->
+        SingAlarmDialog(
+            if(enabling) "开启所有闹钟铃声震动？" else "关闭所有闹钟铃声震动？",
+            listOf(
+                DialogAction(if(enabling) "确认开启" else "确认关闭") { confirm=null; vibrate(enabling) },
+                DialogAction("取消") { confirm=null }
+            )
+        ) { confirm=null }
+    }
 }
 
 @Composable
