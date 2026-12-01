@@ -1,6 +1,5 @@
 package com.singalarm.data
 
-import android.app.AlarmManager
 import android.content.Context
 import androidx.room.withTransaction
 import com.singalarm.system.AlarmScheduler
@@ -20,17 +19,26 @@ object ScheduleCoordinator {
 class AlarmRepository(context: Context) {
     private val context = context.applicationContext
     private val store get() = Store.get(context)
-    val exactAlarmPermissionMissing get() =
-        !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     suspend fun saveAlarm(alarm: Alarm): Boolean = ScheduleCoordinator.serial {
         val dao = store.dao()
         val saved = store.withTransaction {
             val previous = if (alarm.id == 0L) null else requireNotNull(dao.alarm(alarm.id))
-            val current = alarm.copy(revision = (previous?.revision ?: 0L) + 1L)
+            val current = alarm.copy(
+                pendingPermission = !alarm.enabled && alarm.pendingPermission,
+                revision = (previous?.revision ?: 0L) + 1L
+            )
             current.copy(id = dao.putAlarm(current))
         }
-        AlarmScheduler.sync(context, saved)
+        synchronize(saved)
+    }
+
+    internal suspend fun synchronize(alarm: Alarm): Boolean {
+        if (AlarmScheduler.sync(context, alarm)) return true
+        val pending = alarm.copy(enabled = false, pendingPermission = true, revision = alarm.revision + 1)
+        store.dao().putAlarm(pending)
+        AlarmScheduler.cancelAll(context, alarm.id)
+        return false
     }
 
     suspend fun updateAllVibration(enabled: Boolean) = ScheduleCoordinator.serial {
@@ -39,7 +47,7 @@ class AlarmRepository(context: Context) {
             dao.updateAllVibration(enabled)
             dao.alarms()
         }
-        rows.forEach { AlarmScheduler.sync(context, it) }
+        rows.forEach { synchronize(it) }
     }
 
     suspend fun renameOrDeleteLabel(oldLabel: String, newLabel: String?) = ScheduleCoordinator.serial {
@@ -49,7 +57,7 @@ class AlarmRepository(context: Context) {
             dao.renameLabel(oldLabel, newLabel.orEmpty())
             changed.map { it.copy(label = newLabel.orEmpty(), revision = it.revision + 1) }
         }
-        rows.forEach { AlarmScheduler.sync(context, it) }
+        rows.forEach { synchronize(it) }
     }
 
     suspend fun deleteAlarm(id: Long) = ScheduleCoordinator.serial {

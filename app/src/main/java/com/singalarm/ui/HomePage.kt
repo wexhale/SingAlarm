@@ -152,7 +152,7 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                     Column(Modifier.weight(1f)){
                         Text(a.timeText(),fontSize=37.sp,lineHeight=41.sp,fontWeight=FontWeight.Medium,color=if(a.enabled)foreground else Color(0xff949e9c))
                         Row(Modifier.padding(top=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            Text(a.ruleText(),fontSize=14.sp,lineHeight=19.sp,color=muted)
+                            Text(if (a.pendingPermission) "待授权" else a.ruleText(),fontSize=14.sp,lineHeight=19.sp,color=muted)
                             Icon(Icons.Outlined.MusicNote,null,Modifier.size(15.dp),tint=muted)
                             Text(ringtoneDisplayName(a.ringUri, tracks),color=muted,fontSize=14.sp,lineHeight=19.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }

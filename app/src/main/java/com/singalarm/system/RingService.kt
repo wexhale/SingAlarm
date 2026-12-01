@@ -7,7 +7,6 @@ import android.net.Uri
 import com.singalarm.audio.PlaybackAnchor
 import android.os.*
 import com.singalarm.data.Alarm
-import com.singalarm.data.Prefs
 import com.singalarm.data.AlarmSoundType
 import com.singalarm.data.normalizeForRinging
 import com.singalarm.data.soundType
@@ -142,8 +141,6 @@ internal class RingSound(
             p.setAudioAttributes(attributes)
             p.setDataSource(c, uri)
             p.isLooping = true
-            val volume = runCatching { Prefs.shared(c).getInt("volume", 80) }.getOrDefault(80).coerceIn(0, 100) / 100f
-            p.setVolume(volume, volume)
             p.setOnErrorListener { source, _, _ ->
                 if (active() && !released && source === mediaPlayer) failed()
                 true
@@ -220,7 +217,8 @@ class RingService : Service() {
         val alarm = if (Build.VERSION.SDK_INT >= 33) i?.getSerializableExtra("alarm", Alarm::class.java)
             else i?.getSerializableExtra("alarm") as? Alarm
         val rows = queue.edit { records ->
-            if (alarm != null && i != null) records.add(queueRecord(alarm, i.getLongExtra("at", 0),
+            records.removeAll { !AlarmScheduler.mayRing(this, it.alarmSnapshot) }
+            if (alarm != null && i != null && AlarmScheduler.mayRing(this, alarm)) records.add(queueRecord(alarm, i.getLongExtra("at", 0),
                 i.getIntExtra("count", 0).coerceAtLeast(0)))
         }
         if (sound == null) advance(rows)

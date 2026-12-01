@@ -20,7 +20,8 @@ data class Alarm(
     val anchorDay: Long = LocalDate.now().toEpochDay(), val skipAt: Long = 0,
     val label: String = "", val ringUri: String = "", val vibration: Boolean = true,
     val singing: Boolean = false, val targetSeconds: Int = 10, val durationSeconds: Int = 300,
-    val snoozeSeconds: Int = 300, val snoozeCount: Int = 0, val revision: Long = 1
+    val snoozeSeconds: Int = 300, val snoozeCount: Int = 0, val revision: Long = 1,
+    @ColumnInfo(defaultValue = "0") val pendingPermission: Boolean = false
 ) : Serializable {
     companion object {
         private const val serialVersionUID = 9202956141312234951L
@@ -51,7 +52,7 @@ interface AlarmDao {
     @Query("DELETE FROM Track WHERE uri=:uri") suspend fun deleteTrack(uri: String)
 }
 
-@Database(entities = [Alarm::class, Track::class], version = 2, exportSchema = true)
+@Database(entities = [Alarm::class, Track::class], version = 3, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun dao(): AlarmDao
     companion object {
@@ -62,11 +63,16 @@ abstract class Store : RoomDatabase() {
                 db.execSQL("ALTER TABLE Track ADD COLUMN durationMs INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val permissionState = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Alarm ADD COLUMN pendingPermission INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         fun get(context: Context): Store {
             check(StorageEnvironment.isUserUnlockedSafe(context))
             return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
-                .addMigrations(trackMetadata).build().also { instance = it }
+                .addMigrations(trackMetadata, permissionState).build().also { instance = it }
             }
         }
     }
@@ -79,7 +85,7 @@ object StorageEnvironment {
 
 object Prefs {
     private val mirrorListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key in setOf("volume", "minimum", "pitch")) mirrorContext?.let(::mirrorSettings)
+        if (key == null || key in setOf("minimum", "pitch")) mirrorContext?.let(::mirrorSettings)
     }
     @Volatile private var mirrorContext: Context? = null
     fun dpSettings(context: Context) = context.createDeviceProtectedStorageContext()
@@ -89,7 +95,6 @@ object Prefs {
         if (!StorageEnvironment.isUserUnlockedSafe(context)) return
         val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         dpSettings(context).edit()
-            .putInt("volume", settings.getInt("volume", 80))
             .putInt("minimum", settings.getInt("minimum", 20))
             .putInt("pitch", settings.getInt("pitch", 10))
             .apply()
