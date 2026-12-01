@@ -43,6 +43,15 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     }
 }
 
+private fun List<String>.permissionLabels() = joinToString("、") {
+    when (it) {
+        "精确闹钟" -> "闹钟和提醒"
+        "全屏响铃" -> "允许全屏通知"
+        "通知" -> "允许通知"
+        else -> it
+    }
+}
+
 @Composable
 fun AlarmApp(foregroundEntry: Int) {
     val ctx = LocalContext.current
@@ -102,7 +111,7 @@ fun AlarmApp(foregroundEntry: Int) {
             val access = AlarmAccess.read(ctx)
             val absent = (access.missing(needsMic) + access.recommendedMissing()).distinct()
             if (absent.isNotEmpty()) {
-                hint = "待授权：" + absent.joinToString("、")
+                hint = "待授权：" + absent.permissionLabels()
                 kotlinx.coroutines.delay(1000)
                 hint = ""
             }
@@ -264,7 +273,7 @@ fun AlarmApp(foregroundEntry: Int) {
         if(root) AppNav(page,side){page=it}
     }
     candidate?.takeIf { page != "权限管理" }?.let { alarm ->
-        SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).joinToString("、"),
+        SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(),
             listOf(DialogAction("去授权"){page="权限管理"},
                 DialogAction("保存但暂不启用"){
                     candidate=null
