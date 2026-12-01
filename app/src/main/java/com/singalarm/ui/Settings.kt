@@ -12,6 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -87,8 +97,9 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         }
         return
     }
-    group("跟唱识别") {
-        row("识别参数", "${prefs.getInt("duration",10)} 秒 · 音高容差 ${prefs.getInt("pitch",10)}%"){open("识别参数")}
+    Text("跟唱识别", Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+    RecognitionCard(prefs.getInt("duration", 10), prefs.getInt("pitch", 10)) {
+        open("识别参数")
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
         Text("声音",style=MaterialTheme.typography.titleMedium)
@@ -132,6 +143,58 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                 DialogAction("取消") { confirm=null }
             )
         ) { confirm=null }
+    }
+}
+
+@Composable
+private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
+    val accent = Color(0xff38ddba)
+    val foreground = Color(0xffeff7f5)
+    val shape = RoundedCornerShape(23.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xff142d29), Color(0xff0c1214))))
+            .drawBehind {
+                val center = Offset(size.width * .86f, size.height * .83f)
+                drawCircle(Color(0x16193b35), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
+                drawCircle(Color(0x42193b35), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
+                drawCircle(Color(0x7529564e), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+            }
+            .border(1.dp, Color(0xff24594e), shape).clickable(role = Role.Button, onClick = open)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            val iconShape = RoundedCornerShape(15.dp)
+            Box(Modifier.size(48.dp).background(Color(0xff153a32), iconShape)
+                .border(1.dp, Color(0xff227661), iconShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Mic, null, tint = accent)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("跟唱识别", color = foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = Color(0xffb0c3be),
+                    fontSize = 14.sp, lineHeight = 21.sp)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = accent)
+        }
+        val statsShape = RoundedCornerShape(15.dp)
+        Row(Modifier.fillMaxWidth().background(Color(0xdc091010), statsShape)
+            .border(1.dp, Color(0xff173730), statsShape).padding(vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            @Composable fun metric(label: String, value: Int, unit: String) {
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(label, color = Color(0xffa2b6b0), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(value.toString(), Modifier.alignByBaseline(), color = accent,
+                            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(unit, Modifier.alignByBaseline(), color = foreground, fontSize = 13.sp)
+                    }
+                }
+            }
+            metric("跟唱时长", duration, "秒")
+            Spacer(Modifier.width(1.dp).height(30.dp).background(Color(0xff24453d)))
+            metric("音高容差", pitch, "%")
+        }
     }
 }
 
