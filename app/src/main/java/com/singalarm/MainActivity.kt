@@ -7,7 +7,6 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
 import com.singalarm.ui.brand.BrandLaunch
-import com.singalarm.ui.brand.BrandTiming
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.*
@@ -25,7 +24,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private var showBrand by mutableStateOf(false)
-    private var handedOff by mutableStateOf(false)
 
     override fun onStop() {
         super.onStop()
@@ -60,19 +58,7 @@ class MainActivity : ComponentActivity() {
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
         firstMainEntry = false
-        if (showBrand) {
-            splashScreen.setOnExitAnimationListener { splash ->
-                fun release() {
-                    splash.remove()
-                    handedOff = true
-                }
-                val icon = splash.iconView
-                if (showBrand && icon != null && ValueAnimator.areAnimatorsEnabled()) {
-                    icon.animate().alpha(0f).setDuration(BrandTiming.systemFadeMs)
-                        .withEndAction { release() }.start()
-                } else release()
-            }
-        }
+        if (showBrand) splashScreen.setOnExitAnimationListener { it.remove() }
         if (savedInstanceState == null) foregroundEntry++
         setContent {
             val palette=darkColorScheme(primary=Color(0xffa2f5da),onPrimary=Color(0xff14271d),
@@ -81,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 outline=Color(0xff737e77),outlineVariant=Color(0xff303638),error=Color(0xffffaaa5))
             MaterialTheme(colorScheme=palette) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides palette.onBackground) {
-                    BrandLaunch(showBrand, handedOff, { showBrand = false }) { AlarmApp(foregroundEntry) }
+                    BrandLaunch(showBrand, { showBrand = false }) { AlarmApp(foregroundEntry) }
                 }
             }
         }

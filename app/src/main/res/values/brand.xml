@@ -4,10 +4,10 @@
     <color name="brand_glow">#45F0C5</color>
     <string name="brand_heartbeat_path" translatable="false">M2,12 L6,12 L9,5 L13,19 L16,12 L22,12</string>
     <style name="BrandLaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/brand_background</item>
-        <item name="android:windowSplashScreenBackground">@color/brand_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/brand_mark</item>
-        <item name="android:statusBarColor">@color/brand_background</item>
-        <item name="android:navigationBarColor">@color/brand_background</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 </resources>
