@@ -12,6 +12,19 @@ import com.singalarm.data.AlarmSoundType
 import com.singalarm.data.normalizeForRinging
 import com.singalarm.data.soundType
 
+internal const val RING_CHANNEL_ID = "ring"
+
+internal fun NotificationManager.ensureRingChannel(): NotificationChannel {
+    getNotificationChannel(RING_CHANNEL_ID)?.let { return it }
+    createNotificationChannel(NotificationChannel(RING_CHANNEL_ID, "闹钟响铃", NotificationManager.IMPORTANCE_HIGH).apply {
+        setBypassDnd(true)
+        enableVibration(false)
+        setSound(null, null)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    })
+    return getNotificationChannel(RING_CHANNEL_ID)
+}
+
 internal interface RingOutput {
     fun startVibration()
     fun stopVibration()
@@ -252,15 +265,11 @@ class RingService : Service() {
 
     private fun notification(a:Alarm, fullScreen: Boolean): Notification {
         val nm=getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("ring","闹钟响铃",NotificationManager.IMPORTANCE_HIGH).apply {
-            setBypassDnd(true)
-            enableVibration(false)
-            setSound(null,null); lockscreenVisibility=Notification.VISIBILITY_PUBLIC
-        })
+        nm.ensureRingChannel()
         val show=PendingIntent.getActivity(this,0,Intent(this,RingActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this,"ring").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        return Notification.Builder(this,RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(a.label.ifBlank { "跟唱闹钟" }).setContentText(if(a.singing) "滑动开始跟唱" else "滑动关闭闹钟")
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

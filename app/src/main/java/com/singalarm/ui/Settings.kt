@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
+import com.singalarm.system.RING_CHANNEL_ID
+import com.singalarm.system.ensureRingChannel
 
 internal const val BRAND_LAUNCH_ANIMATION_KEY = "brandLaunchAnimation"
 
@@ -133,13 +135,14 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     }
 }
 
-private val Map<String,Boolean>.pendingLabel get() = "${values.count { !it }} 项待处理"
+private data class PermissionStatus(val ready: Boolean, val label: String = if (ready) "已允许" else "待处理")
+private val Map<String,PermissionStatus>.pendingLabel get() = "${values.count { !it.ready }} 项待处理"
 
 private val audioReadPermission get() =
     if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 @Composable
-private fun permissionStatuses(refresh: Int = 0): Map<String,Boolean> {
+private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
     val ctx = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var resumed by remember { mutableIntStateOf(0) }
@@ -150,13 +153,24 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,Boolean> {
     }
     return remember(ctx,resumed,refresh) {
         val access = com.singalarm.system.AlarmAccess.read(ctx)
+        val notifications = ctx.getSystemService(NotificationManager::class.java)
+        val importance = notifications.ensureRingChannel().importance
         buildMap {
-            put("麦克风",access.microphone)
-            put("通知",access.notifications)
-            put("精确闹钟",access.exact)
-            if(Build.VERSION.SDK_INT>=34) put("全屏响铃",ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent())
-            put("忽略电池优化",ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
-            put("读取音频",ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED)
+            put("通知", PermissionStatus(notifications.areNotificationsEnabled()))
+            put("闹钟响铃", PermissionStatus(importance >= NotificationManager.IMPORTANCE_HIGH, when (importance) {
+                NotificationManager.IMPORTANCE_NONE -> "已关闭"
+                NotificationManager.IMPORTANCE_MIN -> "最低"
+                NotificationManager.IMPORTANCE_LOW -> "低"
+                NotificationManager.IMPORTANCE_DEFAULT -> "默认"
+                NotificationManager.IMPORTANCE_HIGH -> "高"
+                NotificationManager.IMPORTANCE_MAX -> "最高"
+                else -> "查看设置"
+            }))
+            if(Build.VERSION.SDK_INT>=34) put("全屏响铃", PermissionStatus(access.fullScreenIntent))
+            put("精确闹钟", PermissionStatus(access.exact))
+            put("麦克风", PermissionStatus(access.microphone))
+            put("忽略电池优化", PermissionStatus(ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)))
+            put("读取音频", PermissionStatus(ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED))
         }
     }
 }
@@ -168,7 +182,6 @@ internal fun Permissions(){
     val activity = ctx as com.singalarm.MainActivity
     val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     val statuses = permissionStatuses(revision)
-    val notifications=ctx.getSystemService(NotificationManager::class.java)
     val uri=Uri.parse("package:${ctx.packageName}")
     fun details(){activity.openPermissionSettings(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,uri))}
     fun request(permission: String) {
@@ -186,21 +199,22 @@ internal fun Permissions(){
     }
     Text(statuses.pendingLabel,Modifier.padding(12.dp))
     val purposes = mapOf("麦克风" to "采集跟唱声音以识别旋律", "通知" to "显示响铃通知和操作",
-        "精确闹钟" to "按设定时间触发闹钟", "全屏响铃" to "锁屏时显示响铃界面",
+        "闹钟响铃" to "建议开启锁屏通知和横幅通知，关闭静默通知",
+        "精确闹钟" to "按设定时间触发闹钟", "全屏响铃" to "允许闹钟到点时在锁屏上自动打开响铃页",
         "忽略电池优化" to "减少省电策略对后台响铃的影响", "读取音频" to "从设备音乐库导入铃声")
-    statuses.forEach { (name, granted) ->
-        Choice(name+"\n"+purposes.getValue(name), if(granted) "已允许" else "待处理") {
+    statuses.forEach { (name, status) ->
+        val granted = status.ready
+        Choice(name+"\n"+purposes.getValue(name), status.label) {
             when(name) {
                 "麦克风" -> if(granted) details() else request(Manifest.permission.RECORD_AUDIO)
                 "读取音频" -> if(granted) details() else request(audioReadPermission)
                 "通知" -> if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
                     request(Manifest.permission.POST_NOTIFICATIONS)
-                else {
-                    val blocked = notifications.getNotificationChannel("ring")?.importance == NotificationManager.IMPORTANCE_NONE
-                    val action = if(blocked) AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS
-                    systemPage(Intent(action).putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName)
-                        .putExtra(AndroidSettings.EXTRA_CHANNEL_ID,"ring"))
-                }
+                else systemPage(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName))
+                "闹钟响铃" -> systemPage(Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName)
+                    .putExtra(AndroidSettings.EXTRA_CHANNEL_ID,RING_CHANNEL_ID))
                 "精确闹钟" -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))
                 "全屏响铃" -> if(Build.VERSION.SDK_INT>=34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri)) else details()
                 "忽略电池优化" -> systemPage(if(granted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
