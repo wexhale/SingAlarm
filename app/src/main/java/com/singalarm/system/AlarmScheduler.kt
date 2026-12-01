@@ -50,10 +50,13 @@ internal fun plan(alarm: Alarm, old: ScheduleRecord?, now: Long, zone: ZoneId): 
     val consumed = old?.consumedRevision
     val at = if (current.enabled && !(current.repeat == "仅一次" && consumed == current.revision))
         AlarmScheduler.nextInZone(current, now, zone, date?.toString()) else null
-    val nap = old?.napTriggerAtMillis?.takeIf { it > now }
+    val nap = old?.napTriggerAtMillis?.takeIf { !alarm.pendingPermission && it > now }
     return ScheduleRecord.fromAlarm(current, at, nap, if (nap != null) requireNotNull(old).napCount else 0,
         consumed, date?.toString(), date?.let { zone.id })
 }
+
+internal fun ScheduleRecord.matchesTrigger(nap: Boolean, at: Long, requestedRevision: Long): Boolean =
+    revision == requestedRevision && at == (if (nap) napTriggerAtMillis else nextTriggerAtMillis)
 
 internal fun migrateLegacyIndex(values: Map<String, *>): List<ScheduleRecord> {
     val migrated = values.mapNotNull { (key, value) ->
@@ -146,7 +149,12 @@ object AlarmScheduler {
 
     @Synchronized fun sync(c: Context, alarm: Alarm): Boolean {
         if (c.index().contains("deleting:${alarm.id}")) return false
+        if (alarm.pendingPermission) {
+            cancelAll(c, alarm.id)
+            return true
+        }
         val old = records(c)[alarm.id]
+        if (!AlarmAccess.read(c).canRestore(alarm, old?.napTriggerAtMillis != null)) return false
         if (old != null && old.revision > alarm.revision) return false
         val row = plan(alarm, old, System.currentTimeMillis(), ZoneId.systemDefault())
         write(c, row)
@@ -156,16 +164,29 @@ object AlarmScheduler {
         return regular && nap
     }
 
+    private fun revoke(c: Context, alarm: Alarm) {
+        check(c.index().edit().putLong("revoked:${alarm.id}", alarm.revision).commit())
+        cancelAll(c, alarm.id)
+        c.sendBroadcast(Intent(c, AlarmReceiver::class.java).setAction("com.singalarm.RECONCILE"))
+    }
+
+    @Synchronized internal fun mayRing(c: Context, alarm: Alarm): Boolean =
+        records(c)[alarm.id]?.revision == alarm.revision && AlarmAccess.read(c).missing(alarm.singing).isEmpty()
+
     @Synchronized internal fun schedule(c: Context, a: Alarm, at: Long, s: Boolean, count: Int): Boolean {
         val row = records(c)[a.id] ?: return false
-        if (a.revision != row.revision || !arm(c, row, at, s, count)) return false
+        if (a.revision != row.revision) return false
+        if (!arm(c, row, at, s, count)) {
+            revoke(c, a)
+            return false
+        }
         write(c, if (s) row.copy(napTriggerAtMillis = at, napCount = count) else row.copy(nextTriggerAtMillis = at))
         return true
     }
 
     private fun arm(c: Context, row: ScheduleRecord, at: Long, nap: Boolean, count: Int): Boolean {
         val manager = c.getSystemService(AlarmManager::class.java)
-        if (!manager.canScheduleExactAlarms()) return false
+        if (AlarmAccess.read(c).missing(row.singing).isNotEmpty()) return false
         val home = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return false
         val show = PendingIntent.getActivity(c, 0, home, PendingIntent.FLAG_IMMUTABLE)
         return try {
@@ -187,13 +208,26 @@ object AlarmScheduler {
         val alarms = dao?.alarms() ?: cached.values.map { it.alarm() }
         if (dao != null) (cached.keys - alarms.map { it.id }.toSet()).forEach { cancelAll(c, it) }
         for (alarm in alarms) {
+            val revokedKey = "revoked:${alarm.id}"
+            if (dao != null && c.index().contains(revokedKey)) {
+                if (c.index().getLong(revokedKey, -1) == alarm.revision) {
+                    dao.putAlarm(alarm.copy(enabled = false, pendingPermission = true, revision = alarm.revision + 1))
+                    cancelAll(c, alarm.id)
+                    check(c.index().edit().remove(revokedKey).commit())
+                    continue
+                }
+                check(c.index().edit().remove(revokedKey).commit())
+            }
             val old = cached[alarm.id]
             if (old != null && old.revision > alarm.revision) continue
             val planned = plan(alarm, old, System.currentTimeMillis(), ZoneId.systemDefault())
             val consumed = alarm.repeat == "仅一次" && planned.consumedRevision == alarm.revision
             val current = alarm.copy(enabled = alarm.enabled && !consumed, skipAt = planned.skipAt)
             if (current != alarm) dao?.putAlarm(current)
-            sync(c, current)
+            if (unlocked) repository.synchronize(current) else if (!sync(c, current)) {
+                check(c.index().edit().putLong("revoked:${alarm.id}", alarm.revision).commit())
+                cancelAll(c, alarm.id)
+            }
         }
     }
 
@@ -201,14 +235,20 @@ object AlarmScheduler {
         val row = records(c)[i.getLongExtra("id", -1)] ?: return null
         val nap = i.getBooleanExtra("snooze", false)
         val at = i.getLongExtra("at", -1)
-        val expected = if (nap) row.napTriggerAtMillis else row.nextTriggerAtMillis
-        if (row.revision != i.getLongExtra("rev", -1) || expected != at) return null
+        if (!row.matchesTrigger(nap, at, i.getLongExtra("rev", -1))) return null
         val a = row.alarm()
+        if (AlarmAccess.read(c).missing(a.singing).isNotEmpty()) {
+            revoke(c, a)
+            return null
+        }
         val next = if (!nap && a.repeat != "仅一次") next(a, maxOf(at, System.currentTimeMillis())) else null
         val updated = if (nap) row.copy(napTriggerAtMillis = null) else row.copy(
             nextTriggerAtMillis = next, consumedRevision = if (a.repeat == "仅一次") a.revision else row.consumedRevision)
         write(c, updated)
-        next?.let { arm(c, updated, it, false, 0) }
+        if (next != null && !arm(c, updated, next, false, 0)) {
+            revoke(c, a)
+            return null
+        }
         return a
     }
 }

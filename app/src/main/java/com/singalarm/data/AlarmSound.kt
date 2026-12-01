@@ -22,3 +22,7 @@ fun ringtoneDisplayName(ringUri: String, tracks: List<Track>): String = when (re
     AlarmSoundType.SILENT -> SILENT_RING_LABEL
     AlarmSoundType.CUSTOM_AUDIO -> tracks.find { it.uri == ringUri }?.name ?: "自定义铃声"
 }
+
+/** 铃声时长口径：读得到时显示 mm:ss，读不到才显示 —:—。 */
+fun formatDuration(durationMs: Long): String =
+    if (durationMs > 0) "%02d:%02d".format(durationMs / 60000, durationMs / 1000 % 60) else "—:—"

@@ -5,6 +5,7 @@ import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
+import android.graphics.drawable.ColorDrawable
 import android.os.*
 import android.view.*
 import android.widget.*
@@ -42,7 +43,7 @@ class RingActivity : Activity() {
     @Volatile private var challenge = false
     private val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loop: CaptureLoop? = null
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
     private var permissionSession: String? = null
     private var capturing = false
     private var started = false
@@ -117,9 +118,9 @@ class RingActivity : Activity() {
         clock=ringingLayout.clock; status=ringingLayout.status; total=ringingLayout.total
         progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
         renderProgress()
-        status.text=sound.status.ifBlank { if(a.singing) "请跟随音乐一起唱" else "正在响铃" }
+        status.text=sound.status
         val boundSound = sound
-        if (a.singing && a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
+        if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
             val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
             runOnUiThread {
                 if (!isDestroyed && !isFinishing && sound === boundSound) {
@@ -200,32 +201,54 @@ class RingActivity : Activity() {
     }
     private fun askQuestion() {
         val a=(11..99).random(); val b=(11..99).random()
-        fun rounded(rgb:Int,radius:Int)=android.graphics.drawable.GradientDrawable().apply {
+        fun card(rgb:Int,radius:Int)=android.graphics.drawable.GradientDrawable().apply {
             setColor(rgb);cornerRadius=dp(radius).toFloat()
         }
+        val dialog=Dialog(this)
+        this.dialog = dialog
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            background=card(0xff212426.toInt(),24)
+        }
+        root.addView(TextView(this).apply {
+            text="强制关闭";textSize=22f;setTextColor(Color.WHITE);gravity=Gravity.CENTER
+            typeface=Typeface.DEFAULT_BOLD;includeFontPadding=false
+        },LinearLayout.LayoutParams(-1,dp(78)))
+        val equation=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(24),0,dp(24),dp(24))
+        }
+        equation.addView(TextView(this).apply {
+            text="$a × $b =";textSize=30f;setTextColor(Color.WHITE);includeFontPadding=false
+        })
         val input=EditText(this).apply {
-            inputType=android.text.InputType.TYPE_CLASS_NUMBER; isSingleLine=true;hint="输入答案"
-            gravity=Gravity.CENTER;setTextColor(Color.WHITE);setHintTextColor(0xff949a9f.toInt())
-            background=rounded(0xff303339.toInt(),12);setPadding(dp(12),dp(10),dp(12),dp(10))
+            inputType=android.text.InputType.TYPE_CLASS_NUMBER;isSingleLine=true
+            setTextColor(Color.WHITE);setHintTextColor(0xff949a9f.toInt())
+            background=card(0xff2c3033.toInt(),10)
+            setPadding(dp(12),dp(10),dp(12),dp(10))
         }
-        val panel=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),0)
-            addView(TextView(context).apply {
-                text="$a × $b = ?";textSize=26f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-            },-1,dp(56))
-            addView(input,-1,dp(50))
+        equation.addView(input,LinearLayout.LayoutParams(dp(146),dp(56)).apply { leftMargin=dp(14) })
+        root.addView(equation)
+        fun action(label:String, click:()->Unit) {
+            root.addView(View(this).apply { setBackgroundColor(0x33ffffff.toInt()) },
+                LinearLayout.LayoutParams(-1,maxOf(1,dp(1))))
+            root.addView(TextView(this).apply {
+                text=label;textSize=18f;setTextColor(0xffa2f5da.toInt());gravity=Gravity.CENTER
+                isClickable=true;isFocusable=true;setOnClickListener { click() }
+            },LinearLayout.LayoutParams(-1,dp(58)))
         }
-        challenge=true
-        val d=AlertDialog.Builder(this).setTitle("强制关闭")
-            .setView(panel).setNegativeButton("取消",null).setPositiveButton("确认",null).create()
-        dialog = d
-        d.setOnDismissListener { challenge=false }
-        d.show(); d.window?.setBackgroundDrawable(rounded(0xff212427.toInt(),24))
-        d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffafbac0.toInt())
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xffa2f5da.toInt())
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if(input.text.toString().toIntOrNull()==a*b) { d.dismiss(); end() }
+        action("确认") {
+            if(input.text.toString().toIntOrNull()==a*b) { challenge=false; dialog.dismiss(); end() }
             else input.error="答案有误，闹钟仍在响铃"
+        }
+        action("取消") { dialog.dismiss() }
+        dialog.setOnDismissListener { if (this.dialog === dialog) { challenge=false; this.dialog=null } }
+        dialog.setContentView(root)
+        challenge=true
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout((resources.displayMetrics.widthPixels*.88f).toInt(),ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
     private fun end(message:String="闹钟已关闭") {
@@ -271,6 +294,7 @@ internal class Signal(c:Context,color:Int):View(c) {
     private val bands=FloatArray(48)
     var moving=false
         set(value){field=value;invalidate()}
+    var floor=.4f
     fun show(pcm:ShortArray,start:Int) {
         for(k in bands.indices){
             var sum=0.0
@@ -284,11 +308,12 @@ internal class Signal(c:Context,color:Int):View(c) {
     }
     override fun onDraw(canvas:Canvas) {
         val t=if(moving) (SystemClock.uptimeMillis()%16000)/1400.0 else 0.0
+        val idle=bands.all { it < .01f }
         for(x in 0..95){
             val u=x/95.0
             val envelope=sin(PI*u).pow(.72)
-            val band=bands[x/2]
-            val amplitude=height*.31*envelope*(.40+band.coerceAtMost(.6f))
+            val band=if(idle)(.16+.22*abs(sin(u*5.4+t*1.3))).toFloat() else bands[x/2]
+            val amplitude=height*.32*envelope*(floor+band.coerceAtMost(.6f))
             for(layer in 0..9){
                 val phase=u*PI*2.4+t+layer*.16
                 val y=height*.5+amplitude*(sin(phase)+.30*sin(u*PI*5.3-t*.63+layer*.23))

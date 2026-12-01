@@ -1,73 +1,214 @@
 package com.singalarm.ui
 
+import android.Manifest
 import android.content.*
+import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.room.withTransaction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.singalarm.analysis.TrackAnalysis
 import com.singalarm.system.RingSessionBus
+import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import com.singalarm.data.*
+import com.singalarm.system.AlarmScheduler
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** 读取本地音频的歌手与时长；读不到时返回空值，界面回退为「—:—」。 */
+internal fun readAudioMetadata(context: Context, uri: Uri): Pair<String, Long> {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()
+        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        artist to duration
+    } catch (_: Exception) {
+        "" to 0L
+    } finally {
+        retriever.release()
+    }
+}
+
+internal fun audioDuration(context: Context, uri: Uri?): Long {
+    if (uri == null) return 0L
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+    } catch (_: Exception) {
+        0L
+    } finally {
+        retriever.release()
+    }
+}
+
+/** 文件选择器与媒体库共用的展示名：优先文件名，去掉扩展名。 */
+private fun displayName(context: Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: "音频"
+
 internal val AnalysisJobs get() = TrackAnalysis
 
-private val imports=kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity=1)
+private val imports = MutableStateFlow(0)
 
 @Composable
-internal fun LibraryImportButton(dao:AlarmDao){
-    val ctx=LocalContext.current
-    val scope=rememberCoroutineScope()
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
-        if(uri!=null) scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO){
-                    ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    val name=ctx.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
-                        if(it.moveToFirst())it.getString(0) else null
-                    } ?: uri.lastPathSegment ?: "音频"
-                    dao.addTrack(Track(uri.toString(),name,"未分析"))
-                    imports.tryEmit(uri.toString())
-                }
-            }.onFailure{Toast.makeText(ctx,"无法读取所选音频",Toast.LENGTH_LONG).show()}
+internal fun LibraryImportButton(dao: AlarmDao, tracks: List<Track>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    importTrack(ctx, dao, tracks.map { it.uri }.toMutableSet(), uri, persist = false)
+                }.getOrDefault(false)
+            }
+            if (added) imports.value++
+            else Toast.makeText(ctx, "该音频已在铃声库中", Toast.LENGTH_LONG).show()
         }
     }
-    IconButton({picker.launch(arrayOf("audio/*"))}) {Icon(Icons.Default.FileUpload,"导入音频")}
+    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频") }
 }
+
+/** 导入单个音频；重复（同 URI 或同名）时返回 false。 */
+private suspend fun importTrack(
+    ctx: Context,
+    dao: AlarmDao,
+    existing: MutableSet<String>,
+    uri: Uri,
+    persist: Boolean,
+    knownName: String? = null,
+    knownArtist: String? = null,
+    knownDuration: Long = 0L
+): Boolean = withContext(Dispatchers.IO) {
+    val uriText = uri.toString()
+    val name = knownName?.takeIf { it.isNotBlank() } ?: displayName(ctx, uri)
+    if (uriText in existing || existing.any { it.equals(name, ignoreCase = true) }) return@withContext false
+    if (persist) runCatching {
+        ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val metadata = if (knownDuration > 0 && !knownArtist.isNullOrBlank()) {
+        (knownArtist to knownDuration)
+    } else {
+        readAudioMetadata(ctx, uri)
+    }
+    val rowId = dao.addTrack(
+        Track(
+            uriText, name, "未分析",
+            artist = knownArtist?.takeIf { it.isNotBlank() } ?: metadata.first,
+            durationMs = if (knownDuration > 0) knownDuration else metadata.second
+        )
+    )
+    if (rowId != -1L) {
+        existing += uriText
+        existing += name
+        true
+    } else false
+}
+
+/** 扫描全机音频并批量导入未分析列表，返回（新增数，跳过数）。 */
+private suspend fun scanDeviceAudio(ctx: Context, dao: AlarmDao, tracks: List<Track>): Pair<Int, Int> =
+    withContext(Dispatchers.IO) {
+        var added = 0
+        var skipped = 0
+        val existing = tracks.flatMap { listOf(it.uri, it.name) }.toMutableSet()
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DURATION
+        )
+        runCatching {
+            ctx.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
+                "${MediaStore.Audio.Media.DURATION}>0", null, null
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                while (cursor.moveToNext()) {
+                    val uri = ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn)
+                    )
+                    val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() }
+                        ?: cursor.getString(nameColumn)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                        ?: "音频"
+                    val artist = cursor.getString(artistColumn)
+                        ?.takeUnless { it.isBlank() || it == MediaStore.UNKNOWN_STRING }.orEmpty()
+                    val duration = cursor.getLong(durationColumn)
+                    if (importTrack(ctx, dao, existing, uri, persist = false, title, artist, duration)) added++ else skipped++
+                }
+            }
+        }
+        added to skipped
+    }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun Library(dao:AlarmDao,tracks:List<Track>,alarms:List<Alarm>,defaultUri:String){
-    val ctx=LocalContext.current
-    val scope=rememberCoroutineScope()
-    var query by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf("")}
-    LaunchedEffect(Unit){imports.collect { query="" }}
-    var player by remember{mutableStateOf<MediaPlayer?>(null)}
-    var playing by remember{mutableStateOf("")}
-    var elapsed by remember{mutableIntStateOf(0)}
-    var options by remember{mutableStateOf<Track?>(null)}
+internal fun Library(
+    dao: AlarmDao,
+    tracks: List<Track>,
+    defaultUri: String,
+    defaultChanged: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember { mutableStateOf("") }
+    var elapsed by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf<Track?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { imports.collect { query = "" } }
     val progress by AnalysisJobs.progress.collectAsState()
+
     val audio = remember(ctx) { ctx.getSystemService(AudioManager::class.java) }
     var focus by remember { mutableStateOf<AudioFocusRequest?>(null) }
     fun stop() {
@@ -110,95 +251,320 @@ internal fun Library(dao:AlarmDao,tracks:List<Track>,alarms:List<Alarm>,defaultU
             playing=track.uri;p.prepareAsync()
         }.onFailure{stop();Toast.makeText(ctx,"无法播放，请重新导入",Toast.LENGTH_LONG).show()}
     }
-    val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    fun startAnalysis(track: Track) {
+        if (track.status == "分析中" || track.status == "等待分析") return
+        AnalysisJobs.start(ctx.applicationContext, dao, track, replace = track.status == "就绪")
+    }
+
+    fun removeAnalysis(track: Track) {
+        scope.launch {
+            if (playing == track.uri) stop()
+            withContext(Dispatchers.IO) {
+                dao.putTrack(track.copy(status = "未分析", detail = ""))
+                Prefs.template(ctx, track.uri).delete()
+            }
+        }
+    }
+
+    fun removeTrack(track: Track) {
+        scope.launch {
+            if (playing == track.uri) stop()
+            val referenced = ScheduleCoordinator.serial {
+                val updated = Store.get(ctx).withTransaction {
+                    dao.alarms().filter { it.ringUri == track.uri }.map {
+                        it.copy(ringUri = "", singing = false, revision = it.revision + 1)
+                    }.also { rows -> rows.forEach { dao.putAlarm(it) } }
+                }
+                updated.forEach { AlarmScheduler.sync(ctx, it) }
+                AnalysisJobs.delete(ctx, dao, track.uri)
+                runCatching {
+                    ctx.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(track.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                updated
+            }
+            val clearsDefault = defaultUri == track.uri
+            if (clearsDefault) defaultChanged("")
+            val message = buildString {
+                append("已从铃声库删除")
+                when {
+                    referenced.isNotEmpty() -> append("，${referenced.size} 个闹钟已改用系统铃声")
+                    clearsDefault -> append("，默认铃声已改用系统铃声")
+                }
+            }
+            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            importing = true
+            var added = 0
+            var skipped = 0
+            try {
+                val existing = tracks.flatMap { listOf(it.uri, it.name) }.toMutableSet()
+                for (uri in uris) {
+                    if (importTrack(ctx, dao, existing, uri, persist = true)) added++ else skipped++
+                }
+            } finally {
+                importing = false
+            }
+            if (added > 0) imports.value++
+            val message = "已导入 $added 首" + if (skipped > 0) "，跳过 $skipped 首重复" else ""
+            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    suspend fun importDeviceAudio() {
+        importing = true
+        try {
+            val (added, skipped) = scanDeviceAudio(ctx, dao, tracks)
+            if (added > 0) imports.value++
+            val message = "已导入 $added 首" + if (skipped > 0) "，跳过 $skipped 首重复" else ""
+            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(ctx, "读取本机音频失败，请改用文件选择器", Toast.LENGTH_LONG).show()
+        } finally {
+            importing = false
+        }
+    }
+
+    val audioPermission =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { importDeviceAudio() }
+        else {
+            Toast.makeText(ctx, "未获得音频读取权限，请选择要导入的文件", Toast.LENGTH_LONG).show()
+            multiplePicker.launch(arrayOf("audio/*"))
+        }
+    }
+
+    fun oneClickImport() {
+        if (importing) return
+        if (ctx.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
+            scope.launch { importDeviceAudio() }
+        } else {
+            permissionRequest.launch(audioPermission)
+        }
+    }
+
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)stop()
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stop()
         }
         owner.lifecycle.addObserver(observer)
-        onDispose {owner.lifecycle.removeObserver(observer);stop()}
+        onDispose { owner.lifecycle.removeObserver(observer); stop() }
     }
     LaunchedEffect(playing) {
-        while(playing.isNotEmpty()){
-            elapsed=runCatching{player?.currentPosition?:0}.getOrDefault(0);delay(500)
+        while (playing.isNotEmpty()) {
+            elapsed = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0); delay(500)
         }
     }
-    val muted=Color(0xffabc0b9)
-    val shape=RoundedCornerShape(10.dp)
-    androidx.compose.foundation.text.BasicTextField(query,{query=it},Modifier.fillMaxWidth()
-        .background(Color(0x08ffffff),shape).border(1.dp,Color(0xff303638),shape)
-        .padding(horizontal=12.dp,vertical=10.dp),singleLine=true,
-        textStyle=androidx.compose.ui.text.TextStyle(color=Color(0xffecf4f0),fontSize=16.sp),
-        cursorBrush=androidx.compose.ui.graphics.SolidColor(Color(0xffa2f5da)),
-        decorationBox={inner->Row(verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.weight(1f)){if(query.isEmpty())Text("输入关键词",color=Color(0xff9ba5a1),fontSize=16.sp);inner()}
-            Icon(Icons.Default.Search,"搜索歌曲或歌手",Modifier.size(20.dp),tint=muted)
-        }})
-    val matches=tracks.filter{it.name.contains(query.trim(),true)||it.artist.contains(query.trim(),true)}
-    for(ready in listOf(true,false)){
-        Text(if(ready)"已分析" else "未分析",Modifier.padding(top=12.dp,bottom=3.dp),color=muted,fontSize=14.sp)
-        val section=matches.filter{(it.status=="就绪")==ready}
-        if(section.isEmpty())Text(if(ready)"没有匹配的歌曲" else "暂无匹配的待分析音频",color=muted,fontSize=14.sp)
-        section.forEach { t->
-            val active=playing==t.uri
-            val card=RoundedCornerShape(16.dp)
-            val busy=t.status=="分析中"||t.status=="等待分析"
-            val start={if(!busy)AnalysisJobs.start(ctx.applicationContext,dao,t)}
-            Row(Modifier.fillMaxWidth().heightIn(min=74.dp).clip(card)
-                .background(Brush.linearGradient(if(active)listOf(Color(0x1981e6c7),Color(0x12979bea)) else listOf(Color(0x0de3fffa),Color(0x098799ce))))
-                .border(1.dp,if(active)Color(0x5593efd3) else Color(0x22b5d2cd),card)
-                .combinedClickable(onClick={if(ready)play(t) else start()},onLongClick={options=t},onLongClickLabel="歌曲管理")
-                .padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-                if(ready)LibrarySpectrum(t.name,active)
-                Column(Modifier.weight(1f).padding(start=if(ready)8.dp else 0.dp)) {
-                    Text(if(ready)t.name else t.name+" · "+when(t.status){"分析失败"->"重试";"分析中","等待分析"->t.status;else->"分析"},
-                        fontSize=16.sp,color=Color(0xffecf4f0))
-                    val detail=if(ready)(t.artist.ifBlank{"本地音频"}+" · "+if(t.durationMs>0)"%02d:%02d".format(t.durationMs/60000,t.durationMs/1000%60) else "—:—")
-                        else progress[t.uri]?.let{"分析进度 $it%"} ?: t.detail
-                    if(detail.isNotBlank()) Text(detail,fontSize=12.sp,color=muted)
+
+    val muted = Color(0xffabc0b9)
+    val shape = RoundedCornerShape(10.dp)
+    val matches = tracks.filter { it.name.contains(query.trim(), true) || it.artist.contains(query.trim(), true) }
+    val ready = matches.filter { it.status == "就绪" }
+    val pending = matches.filter { it.status != "就绪" }
+
+    Column(Modifier.fillMaxSize()) {
+        BasicTextField(
+            query, { query = it },
+            Modifier.fillMaxWidth()
+                .background(Color(0x08ffffff), shape)
+                .border(1.dp, Color(0xff303638), shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            singleLine = true,
+            textStyle = TextStyle(color = Color(0xffecf4f0), fontSize = 16.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xffa2f5da)),
+            decorationBox = { inner ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("输入关键词", color = Color(0xff9ba5a1), fontSize = 16.sp)
+                        inner()
+                    }
+                    Icon(Icons.Default.Search, "搜索歌曲或歌手", Modifier.size(20.dp), tint = muted)
                 }
-                IconButton({play(t)}){Icon(if(active)Icons.Default.Pause else Icons.Default.PlayArrow,
-                    (if(active)"暂停" else "试听")+t.name,tint=Color(0xffa2f5da))}
+            }
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(shape)
+                .background(Color(0x0dffffff), shape)
+                .border(1.dp, Color(0xff303638), shape)
+                .clickable(enabled = !importing) { oneClickImport() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(Icons.Default.FileUpload, null, Modifier.size(20.dp), tint = ProtoAccent)
+            Text("一键导入本地音频", Modifier.weight(1f), color = Color(0xffecf4f0), fontSize = 15.sp)
+            if (importing) CircularProgressIndicator(Modifier.size(18.dp), color = ProtoAccent, strokeWidth = 2.dp)
+            else Text("导入", color = ProtoAccent, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(4.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewport = maxHeight
+            val density = LocalDensity.current
+            var used by remember { mutableStateOf(0.dp) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Column(Modifier.onSizeChanged { used = with(density) { it.height.toDp() } }) {
+                    Text(
+                        "已分析", Modifier.padding(top = 14.dp, bottom = 8.dp),
+                        color = Color(0xffecf4f0), fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    ready.forEach { track ->
+                        val active = playing == track.uri
+                        val card = RoundedCornerShape(16.dp)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
+                                .background(
+                                    Brush.linearGradient(
+                                        if (active) listOf(Color(0x1981e6c7), Color(0x12979bea))
+                                        else listOf(Color(0x0de3fffa), Color(0x098799ce))
+                                    )
+                                )
+                                .border(1.dp, if (active) Color(0x5593efd3) else Color(0x22b5d2cd), card)
+                                .combinedClickable(
+                                    onClick = { play(track) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        menu = track
+                                    },
+                                    onLongClickLabel = "歌曲管理"
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LibrarySpectrum(track.name, active)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(
+                                    track.name, fontSize = 16.sp, color = Color(0xffecf4f0),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    track.artist.ifBlank { "本地音频" } + " · " + formatDuration(track.durationMs),
+                                    fontSize = 12.sp, color = muted
+                                )
+                            }
+                            IconButton({ play(track) }) {
+                                Icon(
+                                    if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    (if (active) "暂停" else "试听") + track.name,
+                                    tint = Color(0xffa2f5da)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text(
+                        "未分析", Modifier.padding(top = 8.dp, bottom = 8.dp),
+                        color = Color(0xffecf4f0), fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    pending.forEach { track ->
+                        val busy = track.status == "分析中" || track.status == "等待分析"
+                        val card = RoundedCornerShape(16.dp)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
+                                .background(Brush.linearGradient(listOf(Color(0x0de3fffa), Color(0x098799ce))))
+                                .border(1.dp, Color(0x22b5d2cd), card)
+                                .combinedClickable(
+                                    onClick = { startAnalysis(track) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        menu = track
+                                    },
+                                    onLongClickLabel = "歌曲管理"
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LibrarySpectrum(track.name, false)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(
+                                    track.name, fontSize = 16.sp, color = Color(0xffecf4f0),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text("本地音频 · " + formatDuration(track.durationMs), fontSize = 12.sp, color = muted)
+                                if (busy) {
+                                    val percent = progress[track.uri]
+                                    Text(
+                                        if (percent != null) "分析进度 $percent%" else "正在分析…",
+                                        fontSize = 11.sp, color = ProtoAccent
+                                    )
+                                }
+                            }
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    Modifier.size(22.dp).padding(end = 6.dp),
+                                    color = ProtoAccent, strokeWidth = 2.dp
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = { startAnalysis(track) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) { Text("分析", color = ProtoAccent, fontSize = 14.sp) }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                if (pending.isEmpty()) {
+                    val remaining = (viewport - used).coerceAtLeast(120.dp)
+                    Box(Modifier.fillMaxWidth().height(remaining), contentAlignment = Alignment.Center) {
+                        Text("暂无匹配的待分析音频", color = muted, fontSize = 14.sp)
+                    }
+                }
+                tracks.find { it.uri == playing }?.let {
+                    Text(
+                        "试听 · " + it.name + "　%d:%02d".format(elapsed / 60000, elapsed / 1000 % 60),
+                        color = muted, fontSize = 13.sp
+                    )
+                }
             }
         }
     }
-    tracks.find{it.uri==playing}?.let { Text("试听 · "+it.name+"　%d:%02d".format(elapsed/60000,elapsed/1000%60),color=muted,fontSize=13.sp) }
-    options?.let{t->
-        AlertDialog(onDismissRequest={options=null},title={Text(t.name)},text={
-            Column {
-                TextButton(onClick={AnalysisJobs.start(ctx.applicationContext,dao,t,replace=true);options=null}){Text("重新分析")}
-                if (t.status == "分析中" || t.status == "等待分析") {
-                    TextButton(onClick={scope.launch { AnalysisJobs.cancel(t.uri) };options=null}){Text("取消分析")}
-                }
+
+    menu?.let { track ->
+        val readyTrack = track.status == "就绪"
+        val actions = if (readyTrack) listOf(
+            DialogAction("重新分析") { menu = null; startAnalysis(track) },
+            DialogAction("删除已分析") { menu = null; removeAnalysis(track) },
+            DialogAction("取消") { menu = null }
+        ) else buildList {
+            if (track.status == "分析中" || track.status == "等待分析") {
+                add(DialogAction("取消分析") { menu = null; scope.launch { AnalysisJobs.cancel(track.uri) } })
             }
-        },dismissButton={TextButton({options=null}){Text("取消")}},confirmButton={
-            TextButton(onClick={
-                options=null
-                if(alarms.any{it.ringUri==t.uri} || defaultUri==t.uri)
-                    Toast.makeText(ctx,"请先替换使用此曲的闹钟和默认铃声",Toast.LENGTH_LONG).show()
-                else scope.launch {
-                    if(playing==t.uri)stop()
-                    AnalysisJobs.delete(ctx,dao,t.uri)
-                    runCatching{ctx.contentResolver.releasePersistableUriPermission(Uri.parse(t.uri),Intent.FLAG_GRANT_READ_URI_PERMISSION)}
-                }
-            }){Text("删除歌曲")}
-        })
+            add(DialogAction("从列表中删除") { menu = null; removeTrack(track) })
+            add(DialogAction("取消") { menu = null })
+        }
+        SingAlarmDialog(track.name, actions) { menu = null }
     }
 }
 
 @Composable
-private fun LibrarySpectrum(name:String,playing:Boolean){
-    val phase=if(playing){
-        val animation=rememberInfiniteTransition(label="试听频谱")
-        animation.animateFloat(initialValue=0f,targetValue=6.283f,animationSpec=infiniteRepeatable(tween(1400,easing=LinearEasing)),label="频谱幅度").value
-    }else 0f
-    androidx.compose.foundation.Canvas(Modifier.size(42.dp,32.dp)){
-        for(i in 0..8){
-            val scale=if(playing).62+.38*kotlin.math.cos(phase+i*.7) else 1.0
-            val height=(size.height*(.2+.7*kotlin.math.abs(kotlin.math.sin((i+1)*(name.length+.8))))*scale).toFloat()
-            drawRoundRect(Brush.verticalGradient(listOf(Color(0xff9cebd4),Color(0xff8a98c3))),
-                androidx.compose.ui.geometry.Offset(i*4.8.dp.toPx(),(size.height-height)/2),
-                androidx.compose.ui.geometry.Size(3.dp.toPx(),height),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+private fun LibrarySpectrum(name: String, playing: Boolean) {
+    val phase = if (playing) {
+        val animation = rememberInfiniteTransition(label = "试听频谱")
+        animation.animateFloat(
+            initialValue = 0f, targetValue = 6.283f,
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "频谱幅度"
+        ).value
+    } else 0f
+    androidx.compose.foundation.Canvas(Modifier.size(42.dp, 32.dp)) {
+        for (i in 0..8) {
+            val scale = if (playing) .62 + .38 * kotlin.math.cos(phase + i * .7) else 1.0
+            val height = (size.height * (.2 + .7 * kotlin.math.abs(kotlin.math.sin((i + 1) * (name.length + .8)))) * scale).toFloat()
+            drawRoundRect(
+                Brush.verticalGradient(listOf(Color(0xff9cebd4), Color(0xff8a98c3))),
+                androidx.compose.ui.geometry.Offset(i * 4.8.dp.toPx(), (size.height - height) / 2),
+                androidx.compose.ui.geometry.Size(3.dp.toPx(), height),
+                androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+            )
         }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -21,10 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
+
+internal const val BRAND_LAUNCH_ANIMATION_KEY = "brandLaunchAnimation"
 
 internal object SettingsRanges {
     val durationSeconds = 5..60
@@ -33,11 +38,11 @@ internal object SettingsRanges {
 }
 
 @Composable
-internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,open:(String)->Unit,vibrate:(Boolean)->Unit){
+internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,open:(String)->Unit,vibrate:(Boolean)->Unit){
     val ctx=LocalContext.current
     val prefs=Prefs.shared(ctx)
     var expanded by remember{ mutableStateOf("") }
-    var confirm by remember {mutableStateOf(false)}
+    var confirm by remember { mutableStateOf<Boolean?>(null) }
     @Composable fun row(label:String,value:String,enabled:Boolean=true,click:()->Unit){
         Row(Modifier.fillMaxWidth().clickable(enabled=enabled,onClick=click).heightIn(min=56.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
             Text(label,Modifier.weight(1f))
@@ -47,9 +52,11 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
     @Composable fun divider()=HorizontalDivider(color=Color(0xff303634))
     @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String,bounds:Boolean=false){
         var value by remember{mutableIntStateOf(prefs.getInt(key,default))}
-        var visible by rememberSaveable { mutableStateOf(false) }
-        row(label,"$value$suffix"){visible=!visible}
-        if(visible) Column(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)){
+        Row(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(label, Modifier.weight(1f))
+            Text("$value$suffix")
+        }
+        Column(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)){
             PrototypeSlider(value.toFloat(), {
                 value = it.roundToInt()
                 prefs.edit().putInt(key, value).apply()
@@ -64,62 +71,188 @@ internal fun Settings(alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,o
         if(title.isNotBlank()) Text(title,Modifier.padding(top=16.dp,bottom=8.dp),style=MaterialTheme.typography.titleMedium)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),content=content)
     }
-    group {
-    Text("端侧跟唱自动解锁：原型实现（T-001 V4 标定前）", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-    level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true);divider()
-    level("音高容差","pitch",10,SettingsRanges.pitchPercent,"%",true);divider()
-    level("最低音量","minimum",20,SettingsRanges.percent,"%",true);divider()
-    row("默认铃声",ringtoneDisplayName(defaultUri, tracks)){open("默认铃声")};divider()
-    row("铃声库","›"){open("铃声库")}
+    if (recognition) {
+        group("基础识别规则") {
+            level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true)
+            level("音高容差","pitch",10,SettingsRanges.pitchPercent,"%",true)
+        }
+        group("声音识别参数") {
+            level("最低音量","minimum",20,SettingsRanges.percent,"%",true)
+            level("人声灵敏度 · 待标定","sensitivity",60,SettingsRanges.percent,"%")
+        }
+        group("旋律匹配") {
+            level("匹配阈值 · 待标定","match",75,SettingsRanges.percent,"%")
+        }
+        return
     }
-    group("声音与反馈"){
-    level("人声灵敏度 · 待 T-001 标定（当前预留）","sensitivity",60,SettingsRanges.percent,"%")
-    level("旋律匹配 · 待 T-001 标定（当前预留）","match",75,SettingsRanges.percent,"%")
-    level("闹钟音量","volume",80,SettingsRanges.percent,"%")
+    group("跟唱识别") {
+        row("识别参数", "${prefs.getInt("duration",10)} 秒 · 音高容差 ${prefs.getInt("pitch",10)}%"){open("识别参数")}
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+        Text("声音",style=MaterialTheme.typography.titleMedium)
+        TextButton({open("铃声库")}){Text("铃声库")}
+    }
+    group {
+    row("默认铃声",ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
+    SystemAlarmVolume()
     val allOn=alarms.isNotEmpty() && alarms.all{it.vibration}
-    row("所有闹钟震动",if(allOn)"开启" else "关闭",alarms.isNotEmpty()){if(allOn)vibrate(false) else confirm=true}
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
+        Text("所有闹钟振动", Modifier.weight(1f))
+        Switch(if(alarms.isEmpty()) prefs.getBoolean("vibration",true) else allOn,
+            onCheckedChange={confirm=it}, enabled=alarms.isNotEmpty())
+    }
     }
     group("体验与系统"){
-    Choice("预览","进入"){open("预览")}
+        var animationEnabled by remember(prefs) {
+            mutableStateOf(prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true))
+        }
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
+                prefs.edit().putBoolean(BRAND_LAUNCH_ANIMATION_KEY, enabled).apply()
+                animationEnabled = enabled
+            }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("开屏动画", Modifier.weight(1f))
+            Switch(checked = animationEnabled, onCheckedChange = null)
+        }
+    Choice("设置预览","进入"){open("预览")}
+    Choice("权限管理", permissionStatuses().pendingLabel){open("权限管理")}
     Choice("检查更新"){expanded="update"}
     if(expanded=="update")Text("当前安装版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}，尚未配置更新来源。")
-    Choice("权限管理"){open("权限管理")};Choice("关于","SingAlarm"){open("关于")}
+    Choice("关于 SingAlarm"){open("关于")}
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("开启所有闹钟铃声震动？")},
-        confirmButton={TextButton({confirm=false;vibrate(true)}){Text("确认开启")}},dismissButton={TextButton({confirm=false}){Text("取消")}})
+    confirm?.let { enabling ->
+        SingAlarmDialog(
+            if(enabling) "开启所有闹钟铃声震动？" else "关闭所有闹钟铃声震动？",
+            listOf(
+                DialogAction(if(enabling) "确认开启" else "确认关闭") { confirm=null; vibrate(enabling) },
+                DialogAction("取消") { confirm=null }
+            )
+        ) { confirm=null }
+    }
+}
+
+private val Map<String,Boolean>.pendingLabel get() = "${values.count { !it }} 项待处理"
+
+private val audioReadPermission get() =
+    if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+@Composable
+private fun permissionStatuses(refresh: Int = 0): Map<String,Boolean> {
+    val ctx = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumed by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event -> if(event == Lifecycle.Event.ON_RESUME) resumed++ }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return remember(ctx,resumed,refresh) {
+        val access = com.singalarm.system.AlarmAccess.read(ctx)
+        buildMap {
+            put("麦克风",access.microphone)
+            put("通知",access.notifications)
+            put("精确闹钟",access.exact)
+            if(Build.VERSION.SDK_INT>=34) put("全屏响铃",ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent())
+            put("忽略电池优化",ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
+            put("读取音频",ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED)
+        }
+    }
 }
 
 @Composable
 internal fun Permissions(){
     val ctx=LocalContext.current
     var revision by remember {mutableIntStateOf(0)}
-    val lifecycle=(ctx as androidx.activity.ComponentActivity).lifecycle
-    DisposableEffect(lifecycle){
-        val obs=LifecycleEventObserver{_,e->if(e==Lifecycle.Event.ON_RESUME)revision++}
-        lifecycle.addObserver(obs);onDispose{lifecycle.removeObserver(obs)}
-    }
+    val activity = ctx as com.singalarm.MainActivity
     val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
-    val alarm=ctx.getSystemService(AlarmManager::class.java)
+    val statuses = permissionStatuses(revision)
     val notifications=ctx.getSystemService(NotificationManager::class.java)
     val uri=Uri.parse("package:${ctx.packageName}")
-    fun details(){ctx.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,uri))}
-    key(revision){
-        val mic=ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
-        Choice("麦克风",if(mic)"已允许" else "未允许"){if(!mic)ask.launch(Manifest.permission.RECORD_AUDIO) else details()}
-        Choice("通知",if(notifications.areNotificationsEnabled())"已允许" else "未允许"){
-            if(Build.VERSION.SDK_INT>=33 && !notifications.areNotificationsEnabled())ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName))
+    fun details(){activity.openPermissionSettings(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,uri))}
+    fun request(permission: String) {
+        val prefs = Prefs.shared(ctx)
+        val asked = "requested:$permission"
+        if (prefs.getBoolean(asked,false) && !activity.shouldShowRequestPermissionRationale(permission)) {
+            details()
+        } else {
+            prefs.edit().putBoolean(asked,true).apply()
+            ask.launch(permission)
         }
-        Choice("精确闹钟",if(alarm.canScheduleExactAlarms())"已允许" else "未允许"){runCatching{ctx.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))}.onFailure{details()}}
-        if(Build.VERSION.SDK_INT>=34)Choice("全屏响铃",if(notifications.canUseFullScreenIntent())"已允许" else "未允许"){
-            runCatching{ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri))}.onFailure{details()}
-        }
-        val unrestricted=ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-        Choice("忽略电池优化",if(unrestricted)"已允许" else "未允许"){
-            val intent=if(unrestricted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,uri)
-            runCatching{ctx.startActivity(intent)}.onFailure{details()}
-        }
-        Choice("应用权限设置"){details()}
     }
+    fun systemPage(intent: Intent) {
+        runCatching { activity.openPermissionSettings(intent) }.onFailure { details() }
+    }
+    Text(statuses.pendingLabel,Modifier.padding(12.dp))
+    val purposes = mapOf("麦克风" to "采集跟唱声音以识别旋律", "通知" to "显示响铃通知和操作",
+        "精确闹钟" to "按设定时间触发闹钟", "全屏响铃" to "锁屏时显示响铃界面",
+        "忽略电池优化" to "减少省电策略对后台响铃的影响", "读取音频" to "从设备音乐库导入铃声")
+    statuses.forEach { (name, granted) ->
+        Choice(name+"\n"+purposes.getValue(name), if(granted) "已允许" else "待处理") {
+            when(name) {
+                "麦克风" -> if(granted) details() else request(Manifest.permission.RECORD_AUDIO)
+                "读取音频" -> if(granted) details() else request(audioReadPermission)
+                "通知" -> if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    request(Manifest.permission.POST_NOTIFICATIONS)
+                else {
+                    val blocked = notifications.getNotificationChannel("ring")?.importance == NotificationManager.IMPORTANCE_NONE
+                    val action = if(blocked) AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS
+                    systemPage(Intent(action).putExtra(AndroidSettings.EXTRA_APP_PACKAGE,ctx.packageName)
+                        .putExtra(AndroidSettings.EXTRA_CHANNEL_ID,"ring"))
+                }
+                "精确闹钟" -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,uri))
+                "全屏响铃" -> if(Build.VERSION.SDK_INT>=34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,uri)) else details()
+                "忽略电池优化" -> systemPage(if(granted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,uri))
+            }
+        }
+    }
+    Choice("应用权限设置"){details()}
+}
+
+@Composable
+private fun SystemAlarmVolume() {
+    val ctx = LocalContext.current
+    val manager = remember(ctx) { ctx.getSystemService(android.media.AudioManager::class.java) }
+    val stream = android.media.AudioManager.STREAM_ALARM
+    var current by remember { mutableIntStateOf(manager.getStreamVolume(stream)) }
+    val minimum = manager.getStreamMinVolume(stream)
+    val maximum = manager.getStreamMaxVolume(stream)
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) current = manager.getStreamVolume(stream)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val fixed = manager.isVolumeFixed || minimum == maximum
+    Row(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("系统闹钟音量", Modifier.weight(1f))
+        Text(if (fixed) "系统固定 · $current / $maximum" else "$current / $maximum")
+    }
+    if (fixed) {
+        Slider(value = current.toFloat(), onValueChange = {}, enabled = false,
+            valueRange = minimum.toFloat()..maximum.toFloat())
+        return
+    }
+    PrototypeSlider(current.toFloat(), { value ->
+        val requested = value.roundToInt().coerceIn(minimum, maximum)
+        val result = writeAlarmVolume(requested, { manager.setStreamVolume(stream, it, 0) }, { manager.getStreamVolume(stream) })
+        current = result.first
+        if(!result.second)
+            android.widget.Toast.makeText(ctx,"系统未允许此音量",android.widget.Toast.LENGTH_SHORT).show()
+    }, minimum.toFloat()..maximum.toFloat())
+}
+
+internal fun writeAlarmVolume(requested: Int, write: (Int) -> Unit, read: () -> Int): Pair<Int, Boolean> {
+    val accepted = try {
+        write(requested)
+        true
+    } catch (_: SecurityException) {
+        false
+    }
+    val actual = read()
+    return actual to (accepted && actual == requested)
 }
