@@ -11,7 +11,7 @@ import org.junit.Test
 class AlarmSoundAndRingTest {
     private val song = "content://music/42"
 
-    private class RecordingOutput(val result: AudioFocusResult = AudioFocusResult.GRANTED) : RingOutput {
+    private class RecordingOutput(var result: AudioFocusResult = AudioFocusResult.GRANTED) : RingOutput {
         val calls = mutableListOf<String>()
         override fun startVibration() { calls += "vibrate" }
         override fun stopVibration() { calls += "cancel" }
@@ -55,21 +55,41 @@ class AlarmSoundAndRingTest {
         assertEquals(listOf("cancel"), output.calls)
     }
 
-    @Test fun deniedFocusIsReleasedOnlyOnce() {
+    @Test fun deniedFocusPlaysAndReleasesOnlyAudio() {
         val output = RecordingOutput(AudioFocusResult.FAILED)
         RingSoundController(output).apply {
-            assertEquals(RingSoundStatus.FAILED, start(Alarm(vibration = false)))
+            assertEquals(RingSoundStatus.PLAYING, start(Alarm(vibration = false)))
             release()
             release()
         }
-        assertEquals(listOf("focus", "cancel", "stop", "abandon", "cancel"), output.calls)
+        assertEquals(listOf("focus", "audio/SYSTEM_DEFAULT/", "cancel", "stop"), output.calls)
+    }
+
+    @Test fun foregroundRetryAcquiresFocusOnce() {
+        val output = RecordingOutput(AudioFocusResult.FAILED)
+        RingSoundController(output).apply {
+            start(Alarm(vibration = false))
+            output.result = AudioFocusResult.GRANTED
+            assertEquals(RingSoundStatus.PLAYING, retryFocusIfNeeded())
+            assertNull(retryFocusIfNeeded())
+            focusChanged(false)
+            assertNull(retryFocusIfNeeded())
+            release()
+            assertNull(retryFocusIfNeeded())
+        }
+        assertEquals(2, output.calls.count { it == "focus" })
+        assertEquals(1, output.calls.count { it == "abandon" })
     }
 
     @Test fun delayedFocusDoesNotOpenAudio() {
         val output = RecordingOutput(AudioFocusResult.DELAYED)
-        assertEquals(RingSoundStatus.WAITING_DELAYED_FOCUS,
-            RingSoundController(output).start(Alarm(vibration = false)))
-        assertEquals(listOf("focus"), output.calls)
+        RingSoundController(output).apply {
+            assertEquals(RingSoundStatus.WAITING_DELAYED_FOCUS, start(Alarm(vibration = false)))
+            assertNull(retryFocusIfNeeded())
+            release()
+            release()
+        }
+        assertEquals(listOf("focus", "cancel", "abandon"), output.calls)
     }
 
     @Test fun badHeadAndDuplicateDoNotHideSimultaneousAlarms() {

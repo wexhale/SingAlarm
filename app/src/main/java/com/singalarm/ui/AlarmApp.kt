@@ -99,7 +99,8 @@ fun AlarmApp(foregroundEntry: Int) {
         if (page == "首次授权") prefs.edit().putBoolean("permissionGuideShown",true).apply()
         else if (foregroundEntry > 0) {
             val needsMic = dao.alarms().any { it.singing && (it.enabled || it.pendingPermission) }
-            val absent = AlarmAccess.read(ctx).missing(needsMic)
+            val access = AlarmAccess.read(ctx)
+            val absent = (access.missing(needsMic) + access.recommendedMissing()).distinct()
             if (absent.isNotEmpty()) {
                 hint = "待授权：" + absent.joinToString("、")
                 kotlinx.coroutines.delay(1000)
@@ -244,7 +245,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
                     }
                     "首次授权" -> {
-                        Text("通知和精确闹钟用于按时响铃，跟唱解锁还需要麦克风。")
+                        Text("通知和精确闹钟用于按时响铃，全屏响铃用于锁屏时自动弹出响铃页面，跟唱解锁还需要麦克风。")
                         Permissions()
                         TextButton({back()}){Text("返回闹钟")}
                     }
