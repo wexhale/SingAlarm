@@ -8,6 +8,7 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
+import com.singalarm.R
 import com.singalarm.data.Alarm
 import com.singalarm.data.SILENT_RING_URI
 import java.time.LocalDate
@@ -67,10 +68,15 @@ internal class RingLayout(
             insets
         }
 
+        val heartbeat = ImageView(context).apply {
+            setImageResource(R.drawable.ic_heartbeat)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         if (preview) {
             val toolbar = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(16), 0, dp(20), 0)
+                addView(heartbeat, dp(24), dp(24))
                 addView(text("‹", 32f).apply {
                     contentDescription = "返回"
                     isFocusable = true
@@ -91,9 +97,14 @@ internal class RingLayout(
                     true
                 }
             }
+        } else {
+            addView(heartbeat, LayoutParams(dp(24), dp(24)).apply {
+                marginStart = dp(16)
+                topMargin = dp(8)
+            })
         }
 
-        val body = column().apply { setPadding(dp(28), dp(if (preview) 10 else 30), dp(28), dp(22)) }
+        val body = column().apply { setPadding(dp(28), dp(if (preview) 10 else 0), dp(28), dp(22)) }
         val scroll = ScrollView(context).apply {
             isFillViewport = true
             overScrollMode = OVER_SCROLL_NEVER

@@ -16,10 +16,12 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.singalarm.R
 import com.singalarm.data.*
 import com.singalarm.system.OccurrenceCalculator
 import kotlinx.coroutines.delay
@@ -39,11 +41,11 @@ private val line=Color(0xff303638)
 internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave:()->Unit,saveEnabled:Boolean=true,action:@Composable ()->Unit={}){
     val root=page=="闹钟" || page=="设置"
     val editor=page=="新增闹钟" || page=="编辑闹钟"
-    if(root) Column(Modifier.fillMaxWidth().padding(start=side,end=side,top=8.dp,bottom=16.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Icon(Icons.Outlined.GraphicEq,null,Modifier.size(18.dp),tint=ProtoAccent)
-            Text("SingAlarm",fontSize=14.sp,lineHeight=21.sp,color=ProtoAccent,fontWeight=FontWeight.Bold)
-        }
+    Row(Modifier.padding(start=side,top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Icon(painterResource(R.drawable.ic_heartbeat),null,Modifier.size(24.dp),tint=Color.Unspecified)
+        Text("SingAlarm",fontSize=14.sp,lineHeight=21.sp,color=ProtoAccent,fontWeight=FontWeight.Bold)
+    }
+    if(root) Column(Modifier.fillMaxWidth().padding(start=side,end=side,bottom=16.dp)){
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             Text(page,color=foreground,fontSize=28.sp,lineHeight=35.sp,fontWeight=FontWeight.Medium)
