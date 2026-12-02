@@ -352,10 +352,8 @@ internal fun Permissions(management: Boolean = false){
             PermissionItem(name, purposes.getValue(name), status, activate)
         } else Choice(name+"\n"+purposes.getValue(name), status.label, activate)
     }
-    }
-    if (management) Spacer(Modifier.height(14.dp))
-    Column(if (management) panel else Modifier) {
     if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
+        if (management) HorizontalDivider(color = Color(0xff343c3b))
         var showManualPath by rememberSaveable { mutableStateOf(false) }
         Choice("应用启动管理（荣耀）", "去设置") {
             val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
@@ -373,7 +371,10 @@ internal fun Permissions(management: Boolean = false){
         Text("找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。",
             Modifier.padding(12.dp))
     }
-    Choice("应用权限设置"){details()}
+    }
+    if (management) Spacer(Modifier.height(14.dp))
+    Column(if (management) panel else Modifier) {
+        Choice("应用权限设置"){details()}
     }
 }
 
