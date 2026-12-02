@@ -36,6 +36,29 @@ class SingingMatcherTest {
         }
     }
 
+    @Test fun isolatedHitsNeverAccumulateAndDiscontinuitiesResetConfirmation() {
+        fun runTrial(reset: String): Long {
+            val matcher = SingingMatcher(model, 5000, -38.0)
+            var total = 0L
+            for (frame in 0 until 10) {
+                val pos = frame * 40L + if (reset == "seek" && frame >= 5) 1200 else 0
+                val start = pos.toInt() * 8
+                val sing = reset != "isolated" || frame % 3 == 0
+                val pcm = ShortArray(320) { i ->
+                    val voice = if (sing) 5500 * sin(2 * PI * 225 * i / 8000) else 0.0
+                    (reference[start+i] + voice).toInt().toShort()
+                }
+                total = matcher.process(pcm, 8000, frame * 40L, pos,
+                    paused = reset == "pause" && frame == 5).totalMs
+            }
+            return total
+        }
+        assertEquals(400L, runTrial("continuous"))
+        for (condition in listOf("seek", "pause", "isolated")) {
+            assertEquals(condition, 0L, runTrial(condition))
+        }
+    }
+
     @Test fun validIntervalsSurvivePauseAndUnlockOnce() {
         val matcher = SingingMatcher(model, 10000, -38.0)
         var events = 0
@@ -46,7 +69,12 @@ class SingingMatcherTest {
                 (reference[start+i] + 5500 * sin(2*PI*225*(start+i)/8000)).toInt().toShort()
             }
             val frame = matcher.process(pcm, 8000, clock, position)
-            assertEquals(position + 40, frame.totalMs)
+            val expected = when (position) {
+                in 0L until 200L -> 0L
+                in 6000L until 6200L -> 6000L
+                else -> position + 40
+            }
+            assertEquals(expected, frame.totalMs)
             if (frame.unlocked) events++
             assertFalse(matcher.process(pcm, 8000, clock, position).unlocked)
         }
