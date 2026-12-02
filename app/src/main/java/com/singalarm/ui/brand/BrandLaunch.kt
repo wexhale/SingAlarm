@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -26,21 +27,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
-    const val duration = 2340
+    const val duration = 2220
 
     private fun phase(time: Float, from: Int, to: Int) =
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
-    fun reveal(time: Float) = phase(time, 0, 1200)
-    fun tip(time: Float) = 1f - phase(time, 1160, 1200)
-    fun scan(time: Float) = phase(time, 1200, 1380)
-    fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, 1620, 1940))
-    fun entrance(time: Float) = phase(time, 2240, duration)
+    private fun decelerate(p: Float) = p + .8f * p * (1f - p)
+    fun reveal(time: Float) = decelerate(phase(time, 0, 760)).coerceIn(0f, 1f)
+    fun tip(time: Float) = 1f - phase(time, 724, 760)
+    fun scan(time: Float) = decelerate(phase(time, 760, 1240)).coerceIn(0f, 1f)
+    fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, 1500, 1820))
+    fun entrance(time: Float) = phase(time, 2120, duration)
 
     fun brightness(time: Float): Float {
         fun smooth(p: Float) = p * p * (3f - 2f * p)
-        return .78f + .08f * smooth(scan(time)) +
-            .14f * smooth(phase(time, 1380, 1440)) - .22f * smooth(phase(time, 1440, 1620))
+        return .52f + .12f * smooth(scan(time)) +
+            .36f * smooth(phase(time, 1240, 1280)) - .17f * smooth(phase(time, 1280, 1400))
     }
 }
 
@@ -93,6 +95,7 @@ private fun LaunchWave(time: Float) {
     }
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
     val segment = remember { Path() }
+    val trail = remember { Path() }
     Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth(.9f).aspectRatio(4f)) {
         val progress = BrandTiming.reveal(time)
         val distance = measure.length * progress
@@ -113,18 +116,30 @@ private fun LaunchWave(time: Float) {
             val tip = BrandTiming.tip(time)
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
-                drawCircle(BrandMint, 4f, center, alpha = .23f * tip)
-                drawCircle(BrandMint, .85f + 1.7f * tip, center, alpha = tip)
-                drawCircle(Color(0xffecfffa), .85f + .6f * tip, center, alpha = tip)
+                trail.reset()
+                measure.getSegment(measure.length * BrandTiming.reveal(time - 55f), distance, trail, true)
+                drawPath(trail, BrandMint, alpha = .48f * tip, style = stroke(1.7f))
+                val glow = Brush.radialGradient(
+                    0f to Color.White, .13f to Color.White, .25f to BrandMint,
+                    .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
+                    center = center, radius = 9f
+                )
+                drawCircle(glow, 9f, center, alpha = tip)
             }
             val scan = BrandTiming.scan(time)
             if (scan > 0f && scan < 1f) {
-                val head = 8f + 336f * scan
-                val from = Offset(head - 32f, 40f)
+                val head = 8f + 416f * scan
+                val from = Offset(head - 112f, 40f)
                 val to = Offset(head, 40f)
                 clipRect(8f, 0f, 312f, 80f) {
-                    drawLine(BrandMint, from, to, strokeWidth = 3f, alpha = .22f)
-                    drawLine(BrandMint, from, to, strokeWidth = 1.25f)
+                    val streak = Brush.linearGradient(
+                        0f to BrandMint.copy(alpha = 0f), .46f to BrandMint,
+                        .91f to Color(0xffdcfff7), 1f to Color.White,
+                        start = from, end = to
+                    )
+                    drawLine(streak, from, to, strokeWidth = 7f, alpha = .12f)
+                    drawLine(streak, from, to, strokeWidth = 3.5f, alpha = .4f)
+                    drawLine(streak, from, to, strokeWidth = 1.65f)
                 }
             }
         }
