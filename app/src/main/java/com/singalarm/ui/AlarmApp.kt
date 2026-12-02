@@ -154,8 +154,8 @@ fun AlarmApp(foregroundEntry: Int) {
     BackHandler(page != "闹钟") { back() }
     val root = page == "闹钟" || page == "设置"
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
-    val side = if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
-    Column(Modifier.fillMaxSize().background(ProtoBackground).systemBarsPadding()) {
+    val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
+    Column(Modifier.fillMaxSize().background(if (page == "设置") Color(0xff080b0e) else ProtoBackground).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         AppHeader(page, side, onBack={back()}, onAdd={
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},

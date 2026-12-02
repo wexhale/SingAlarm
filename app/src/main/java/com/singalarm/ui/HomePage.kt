@@ -53,6 +53,8 @@ internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave
                 Icon(Icons.Outlined.Add,"新增闹钟",Modifier.size(20.dp),tint=Color(0xff14271d))
             }
         }
+        if (page == "设置") Text("个性化你的唤醒体验", Modifier.padding(top = 4.dp),
+            fontSize = 13.sp, lineHeight = 19.sp, color = Color(0xff9aa8ad))
     } else {
         Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=if(editor)side else 20.dp)){
             IconButton(onClick=onBack,Modifier.align(Alignment.CenterStart).size(44.dp)){
