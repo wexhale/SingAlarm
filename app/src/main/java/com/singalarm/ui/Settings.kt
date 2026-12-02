@@ -14,8 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -55,13 +56,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     val prefs=Prefs.shared(ctx)
     var expanded by remember{ mutableStateOf("") }
     var confirm by remember { mutableStateOf<Boolean?>(null) }
-    @Composable fun row(label:String,value:String,enabled:Boolean=true,click:()->Unit){
-        Row(Modifier.fillMaxWidth().clickable(enabled=enabled,onClick=click).heightIn(min=56.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
-            Text(label,Modifier.weight(1f))
-            Text(value,color=Color(0xffaab5ae))
-        }
-    }
-    @Composable fun divider()=HorizontalDivider(color=Color(0xff303634))
+    @Composable fun divider() = HorizontalDivider(color = Color(0xff232c32))
     @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String,bounds:Boolean=false){
         var value by remember{mutableIntStateOf(prefs.getInt(key,default))}
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -97,44 +92,97 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         }
         return
     }
-    Text("跟唱识别", Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+    val compact = LocalConfiguration.current.screenWidthDp <= 375
+    val sectionGap = if (compact) 22.dp else 26.dp
+    val muted = Color(0xff9aa8ad)
+    val accent = Color(0xff45e0b5)
+    @Composable fun heading(title: String) {
+        Text(title, color = muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+    }
+    @Composable fun card(content: @Composable ColumnScope.() -> Unit) {
+        val shape = RoundedCornerShape(20.dp)
+        Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff11161a))
+            .border(1.dp, Color(0xff232c32), shape), content = content)
+    }
+    @Composable fun item(label: String, subtitle: String, icon: ImageVector?, interaction: Modifier,
+                         trailing: @Composable () -> Unit) {
+        Row(Modifier.fillMaxWidth().then(interaction).heightIn(min = 60.dp)
+            .padding(horizontal = if (compact) 13.dp else 15.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Box(Modifier.size(32.dp).background(Color(0xff1c252b), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(17.dp), tint = Color(0xffb9c7c4))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Color(0xfff2f7f5))
+                Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = muted)
+            }
+            trailing()
+        }
+    }
+    @Composable fun link(label: String, subtitle: String, icon: ImageVector, value: String = "",
+                         badge: Color? = null, click: () -> Unit) {
+        item(label, subtitle, icon, Modifier.clickable(onClick = click)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 112.dp).then(
+                    if (badge == null) Modifier else Modifier.background(badge.copy(alpha = .12f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = badge ?: muted, fontSize = if (badge == null) 13.5.sp else 11.5.sp)
+                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = Color(0xff6d7b80))
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    heading("跟唱识别")
+    Spacer(Modifier.height(10.dp))
     RecognitionCard(prefs.getInt("duration", 10), prefs.getInt("pitch", 10)) {
         open("识别参数")
     }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-        Text("声音",style=MaterialTheme.typography.titleMedium)
-        TextButton({open("铃声库")}){Text("铃声库")}
+    Spacer(Modifier.height(sectionGap))
+    Row(Modifier.fillMaxWidth().height(32.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+        heading("声音")
+        IconButton(onClick = { open("铃声库") }) { Icon(Icons.Outlined.ChevronRight, "铃声库", Modifier.size(16.dp), tint = accent) }
     }
-    group {
-    row("默认铃声",ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
-    SystemAlarmVolume()
+    Spacer(Modifier.height(10.dp))
+    card {
+    link("默认铃声","新闹钟将使用该铃声", Icons.Outlined.MusicNote, ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
+    divider()
+    Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) { SystemAlarmVolume() }
+    divider()
     val allOn=alarms.isNotEmpty() && alarms.all{it.vibration}
-    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
-        Text("所有闹钟振动", Modifier.weight(1f))
-        Switch(if(alarms.isEmpty()) prefs.getBoolean("vibration",true) else allOn,
-            onCheckedChange={confirm=it}, enabled=alarms.isNotEmpty())
+    val vibration = if(alarms.isEmpty()) prefs.getBoolean("vibration",true) else allOn
+    item("所有闹钟振动", "响铃时同步振动", null, Modifier.toggleable(vibration, enabled = alarms.isNotEmpty(),
+        role = Role.Switch, onValueChange = { confirm = it })) {
+        Switch(vibration, null, enabled = alarms.isNotEmpty())
     }
     }
-    group("体验与系统"){
+    Spacer(Modifier.height(sectionGap))
+    heading("体验与系统")
+    Spacer(Modifier.height(10.dp))
+    card {
         var animationEnabled by remember(prefs) {
             mutableStateOf(prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true))
         }
-        Row(
-            Modifier.fillMaxWidth().toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
+        item("开屏动画", "启动时播放品牌动画", Icons.Outlined.Animation,
+            Modifier.toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
                 prefs.edit().putBoolean(BRAND_LAUNCH_ANIMATION_KEY, enabled).apply()
                 animationEnabled = enabled
-            }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("开屏动画", Modifier.weight(1f))
+            }) {
             Switch(checked = animationEnabled, onCheckedChange = null)
         }
-    Choice("设置预览","进入"){open("预览")}
-    Choice("权限管理", permissionStatuses().pendingLabel){open("权限管理")}
-    Choice("检查更新"){expanded="update"}
-    if(expanded=="update")Text("当前安装版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}，尚未配置更新来源。")
-    Choice("关于 SingAlarm"){open("关于")}
+    divider()
+    link("设置预览","以锁屏样式查看响铃配置", Icons.Outlined.GpsFixed){open("预览")}
+    divider()
+    val pending = permissionStatuses().values.count { !it.ready }
+    link("权限管理","麦克风、通知与系统限制", Icons.Outlined.Shield,
+        if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(0xfff0b45a)){open("权限管理")}
+    divider()
+    val version = remember(ctx) { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName.orEmpty() }
+    link("检查更新", if (expanded == "update") "尚未配置更新来源" else "轻触检查是否有新版本", Icons.Outlined.Refresh, version){expanded="update"}
+    divider()
+    link("关于 SingAlarm","版本、帮助与隐私说明", Icons.Outlined.Info){open("关于")}
     }
+    Spacer(Modifier.height(22.dp))
     confirm?.let { enabling ->
         SingAlarmDialog(
             if(enabling) "开启所有闹钟铃声震动？" else "关闭所有闹钟铃声震动？",
@@ -148,32 +196,32 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
 
 @Composable
 private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
-    val accent = Color(0xff38ddba)
-    val foreground = Color(0xffeff7f5)
-    val shape = RoundedCornerShape(23.dp)
+    val accent = Color(0xff45e0b5)
+    val foreground = Color(0xfff2f7f5)
+    val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xff142d29), Color(0xff0c1214))))
+            .background(Brush.linearGradient(listOf(Color(0xff0d2420), Color(0xff101a1d), Color(0xff0b1114))))
             .drawBehind {
                 val center = Offset(size.width * .86f, size.height * .83f)
                 drawCircle(Color(0x16193b35), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
                 drawCircle(Color(0x42193b35), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
                 drawCircle(Color(0x7529564e), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
             }
-            .border(1.dp, Color(0xff24594e), shape).clickable(role = Role.Button, onClick = open)
-            .padding(18.dp),
+            .border(1.dp, Color(0xff1d4139), shape).clickable(role = Role.Button, onClick = open)
+            .padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 15.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val iconShape = RoundedCornerShape(15.dp)
-            Box(Modifier.size(48.dp).background(Color(0xff153a32), iconShape)
+            Box(Modifier.size(46.dp).background(Color(0xff153a32), iconShape)
                 .border(1.dp, Color(0xff227661), iconShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Mic, null, tint = accent)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("跟唱识别", color = foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = Color(0xffb0c3be),
-                    fontSize = 14.sp, lineHeight = 21.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("跟唱识别", color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = Color(0xffa3b7b0),
+                    fontSize = 12.5.sp, lineHeight = 18.sp)
             }
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = accent)
         }
@@ -183,10 +231,10 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             @Composable fun metric(label: String, value: Int, unit: String) {
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(label, color = Color(0xffa2b6b0), fontSize = 12.sp)
+                    Text(label, color = Color(0xff8da39b), fontSize = 11.sp, lineHeight = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(value.toString(), Modifier.alignByBaseline(), color = accent,
-                            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text(unit, Modifier.alignByBaseline(), color = foreground, fontSize = 13.sp)
                     }
                 }
@@ -325,9 +373,10 @@ private fun SystemAlarmVolume() {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val fixed = manager.isVolumeFixed || minimum == maximum
-    Row(Modifier.fillMaxWidth().padding(16.dp)) {
-        Text("系统闹钟音量", Modifier.weight(1f))
-        Text(if (fixed) "系统固定 · $current / $maximum" else "$current / $maximum")
+    Row(Modifier.fillMaxWidth()) {
+        Text("闹钟音量", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        val percent = if (maximum > minimum) ((current - minimum) * 100f / (maximum - minimum)).roundToInt() else 100
+        Text(if (fixed) "系统固定 · $percent%" else "$percent%", color = Color(0xff45e0b5), fontSize = 14.sp)
     }
     if (fixed) {
         Slider(value = current.toFloat(), onValueChange = {}, enabled = false,
