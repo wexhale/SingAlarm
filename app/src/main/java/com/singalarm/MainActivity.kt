@@ -58,7 +58,11 @@ class MainActivity : ComponentActivity() {
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
         firstMainEntry = false
-        if (showBrand) splashScreen.setOnExitAnimationListener { it.remove() }
+        var splashGone by mutableStateOf(false)
+        if (showBrand) splashScreen.setOnExitAnimationListener {
+            it.remove()
+            splashGone = true
+        }
         if (savedInstanceState == null) foregroundEntry++
         setContent {
             val palette=darkColorScheme(primary=Color(0xffa2f5da),onPrimary=Color(0xff14271d),
@@ -67,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 outline=Color(0xff737e77),outlineVariant=Color(0xff303638),error=Color(0xffffaaa5))
             MaterialTheme(colorScheme=palette) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides palette.onBackground) {
-                    BrandLaunch(showBrand, { showBrand = false }) { AlarmApp(foregroundEntry) }
+                    BrandLaunch(showBrand, splashGone, { showBrand = false }) { AlarmApp(foregroundEntry) }
                 }
             }
         }

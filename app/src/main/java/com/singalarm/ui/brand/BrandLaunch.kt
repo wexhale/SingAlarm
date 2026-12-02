@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
@@ -27,18 +28,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
-    private const val drawEnd = 1000
+    private const val drawStart = 160
+    private const val drawEnd = drawStart + 1200
     private const val scanEnd = drawEnd + 480
     private const val titleStart = scanEnd + 260
     private const val titleEnd = titleStart + 320
-    private const val holdEnd = titleEnd + 500
+    private const val holdEnd = titleEnd + 800
     const val duration = holdEnd + 100
 
     private fun phase(time: Float, from: Int, to: Int) =
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
     private fun decelerate(p: Float) = p + .8f * p * (1f - p)
-    fun reveal(time: Float) = decelerate(phase(time, 0, drawEnd))
+    fun reveal(time: Float): Float {
+        val p = phase(time, drawStart, drawEnd)
+        return p + .25f * p * (1f - p)
+    }
     fun tip(time: Float) = 1f - phase(time, drawEnd - 36, drawEnd)
     fun scan(time: Float) = decelerate(phase(time, drawEnd, scanEnd))
     fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, titleStart, titleEnd))
@@ -52,11 +57,11 @@ internal object BrandTiming {
 }
 
 @Composable
-internal fun BrandLaunch(active: Boolean, finish: () -> Unit, content: @Composable () -> Unit) {
+internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Unit, content: @Composable () -> Unit) {
     val clock = remember { Animatable(0f) }
     val onFinish by rememberUpdatedState(finish)
-    LaunchedEffect(active) {
-        if (active) {
+    LaunchedEffect(active, splashGone) {
+        if (active && splashGone) {
             clock.animateTo(BrandTiming.duration.toFloat(), tween(BrandTiming.duration, easing = LinearEasing))
             onFinish()
         }
@@ -66,15 +71,30 @@ internal fun BrandLaunch(active: Boolean, finish: () -> Unit, content: @Composab
         if (active) {
             Column(Modifier.align(Alignment.Center).graphicsLayer { alpha = 1f - entrance },
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                LaunchWave(clock.value)
-                Spacer(Modifier.height(12.dp))
-                Text("SingAlarm", fontSize = 28.sp, color = BrandMint,
-                    modifier = Modifier.graphicsLayer {
+                val logoReveal = Modifier.graphicsLayer {
                         val progress = BrandTiming.title(clock.value)
                         alpha = progress
                         scaleX = .95f + .05f * progress
                         scaleY = scaleX
-                    })
+                    }
+                Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth(.58f).aspectRatio(1f).then(logoReveal)) {
+                    val radius = size.minDimension * .48f
+                    drawCircle(BrandMint, radius, alpha = .46f, style = Stroke(1.dp.toPx()))
+                    fun hand(angle: Float, length: Float, width: Float, color: Color) {
+                        rotate(angle, center) {
+                            drawLine(color, center, center - Offset(0f, radius * length),
+                                width.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
+                    hand(247.5f, .52f, 3.5f, BrandMint)
+                    hand(90f, .76f, 2.4f, BrandMint)
+                    hand(0f, .88f, 1f, Color(0xffcffff4))
+                    drawCircle(BrandMint, 2.6.dp.toPx(), center)
+                }
+                Spacer(Modifier.height(8.dp))
+                LaunchWave(clock.value)
+                Spacer(Modifier.height(12.dp))
+                Text("SingAlarm", fontSize = 28.sp, color = BrandMint, modifier = logoReveal)
             }
         }
         if (entrance > 0f) {

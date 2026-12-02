@@ -6,28 +6,30 @@ import org.junit.Test
 
 class BrandTimingTest {
     @Test fun scanStartsAfterDrawingAndPrecedesPulse() {
-        assertEquals(.7f, BrandTiming.reveal(500f), .0001f)
-        assertEquals(0f, BrandTiming.scan(1000f), 0f)
-        assertEquals(1f, BrandTiming.reveal(1000f), 0f)
-        assertEquals(0f, BrandTiming.tip(1000f), 0f)
-        assertEquals(.7f, BrandTiming.scan(1240f), .0001f)
-        assertEquals(1f, BrandTiming.scan(1480f), 0f)
-        for (time in 0..1480) {
+        assertEquals(0f, BrandTiming.reveal(160f), 0f)
+        assertEquals(1f, BrandTiming.tip(160f), 0f)
+        assertEquals(.5625f, BrandTiming.reveal(760f), .0001f)
+        assertEquals(0f, BrandTiming.scan(1360f), 0f)
+        assertEquals(1f, BrandTiming.reveal(1360f), 0f)
+        assertEquals(0f, BrandTiming.tip(1360f), 0f)
+        assertEquals(.7f, BrandTiming.scan(1600f), .0001f)
+        assertEquals(1f, BrandTiming.scan(1840f), 0f)
+        for (time in 0..1840) {
             assertEquals(.34f, BrandTiming.brightness(time.toFloat()), .0001f)
         }
-        assertEquals(1f, BrandTiming.brightness(1520f), .0001f)
-        assertEquals(.83f, BrandTiming.brightness(1640f), .0001f)
+        assertEquals(1f, BrandTiming.brightness(1880f), .0001f)
+        assertEquals(.83f, BrandTiming.brightness(2000f), .0001f)
     }
 
-    @Test fun titleEasesOutThenHoldsFor500Milliseconds() {
-        assertEquals(0f, BrandTiming.title(1740f), 0f)
-        assertTrue(BrandTiming.title(1900f) in .51f.. .99f)
-        for (time in 2060..2560) {
+    @Test fun titleEasesOutThenHoldsFor800Milliseconds() {
+        assertEquals(0f, BrandTiming.title(2100f), 0f)
+        assertTrue(BrandTiming.title(2260f) in .51f.. .99f)
+        for (time in 2420..3220) {
             assertEquals(1f, BrandTiming.title(time.toFloat()), 0f)
             assertEquals(.83f, BrandTiming.brightness(time.toFloat()), .0001f)
             assertEquals(0f, BrandTiming.entrance(time.toFloat()), 0f)
         }
-        assertTrue(BrandTiming.entrance(2561f) > 0f)
-        assertEquals(1f, BrandTiming.entrance(2660f), 0f)
+        assertTrue(BrandTiming.entrance(3221f) > 0f)
+        assertEquals(1f, BrandTiming.entrance(3320f), 0f)
     }
 }
