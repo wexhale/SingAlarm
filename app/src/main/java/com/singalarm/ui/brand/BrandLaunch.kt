@@ -27,22 +27,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
-    const val duration = 2220
+    private const val drawEnd = 1000
+    private const val scanEnd = drawEnd + 480
+    private const val titleStart = scanEnd + 260
+    private const val titleEnd = titleStart + 320
+    private const val holdEnd = titleEnd + 500
+    const val duration = holdEnd + 100
 
     private fun phase(time: Float, from: Int, to: Int) =
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
     private fun decelerate(p: Float) = p + .8f * p * (1f - p)
-    fun reveal(time: Float) = decelerate(phase(time, 0, 760)).coerceIn(0f, 1f)
-    fun tip(time: Float) = 1f - phase(time, 724, 760)
-    fun scan(time: Float) = decelerate(phase(time, 760, 1240)).coerceIn(0f, 1f)
-    fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, 1500, 1820))
-    fun entrance(time: Float) = phase(time, 2120, duration)
+    fun reveal(time: Float) = decelerate(phase(time, 0, drawEnd))
+    fun tip(time: Float) = 1f - phase(time, drawEnd - 36, drawEnd)
+    fun scan(time: Float) = decelerate(phase(time, drawEnd, scanEnd))
+    fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, titleStart, titleEnd))
+    fun entrance(time: Float) = phase(time, holdEnd, duration)
 
     fun brightness(time: Float): Float {
         fun smooth(p: Float) = p * p * (3f - 2f * p)
-        return .52f + .12f * smooth(scan(time)) +
-            .36f * smooth(phase(time, 1240, 1280)) - .17f * smooth(phase(time, 1280, 1400))
+        return .34f + .66f * smooth(phase(time, scanEnd, scanEnd + 40)) -
+            .17f * smooth(phase(time, scanEnd + 40, scanEnd + 160))
     }
 }
 
@@ -106,7 +111,6 @@ private fun LaunchWave(time: Float) {
         val light = BrandTiming.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(path, BrandMint, alpha = .14f, style = stroke(1.7f))
             drawPath(lit, BrandMint, alpha = .04f * light, style = stroke(14f))
             drawPath(lit, BrandMint, alpha = .09f * light, style = stroke(8f))
             drawPath(lit, BrandMint, alpha = .28f * light, style = stroke(4f))
@@ -117,8 +121,11 @@ private fun LaunchWave(time: Float) {
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
                 trail.reset()
-                measure.getSegment(measure.length * BrandTiming.reveal(time - 55f), distance, trail, true)
-                drawPath(trail, BrandMint, alpha = .48f * tip, style = stroke(1.7f))
+                measure.getSegment(measure.length * BrandTiming.reveal(time - 145f), distance, trail, true)
+                val shimmer = (.48f + .24f * kotlin.math.sin(time * .035f) +
+                    .11f * kotlin.math.sin(time * .059f)) * tip
+                drawPath(trail, BrandMint, alpha = .24f * shimmer, style = stroke(4f))
+                drawPath(trail, BrandMint, alpha = shimmer, style = stroke(1.7f))
                 val glow = Brush.radialGradient(
                     0f to Color.White, .13f to Color.White, .25f to BrandMint,
                     .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
