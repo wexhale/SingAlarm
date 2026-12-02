@@ -39,6 +39,20 @@ private val line=Color(0xff303638)
 
 @Composable
 internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave:()->Unit,saveEnabled:Boolean=true,action:@Composable ()->Unit={}){
+    if (page == "权限管理") {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 16.dp, top = 24.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Outlined.ChevronLeft, "返回", tint = foreground)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("SingAlarm", color = muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text(page, color = foreground, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+            }
+        }
+        HorizontalDivider(color = Color(0xff343c3b))
+        return
+    }
     val root=page=="闹钟" || page=="设置"
     val editor=page=="新增闹钟" || page=="编辑闹钟"
     Row(Modifier.padding(start=side,top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

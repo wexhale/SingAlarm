@@ -139,10 +139,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         open("识别参数")
     }
     Spacer(Modifier.height(sectionGap))
-    Row(Modifier.fillMaxWidth().height(32.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-        heading("声音")
-        IconButton(onClick = { open("铃声库") }) { Icon(Icons.Outlined.ChevronRight, "铃声库", Modifier.size(16.dp), tint = accent) }
-    }
+    heading("声音")
     Spacer(Modifier.height(10.dp))
     card {
     link("默认铃声","新闹钟将使用该铃声", Icons.Outlined.MusicNote, ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
@@ -155,6 +152,8 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         role = Role.Switch, onValueChange = { confirm = it })) {
         Switch(vibration, null, enabled = alarms.isNotEmpty())
     }
+    divider()
+    link("铃声库", "管理闹钟铃声", Icons.Outlined.LibraryMusic) { open("铃声库") }
     }
     Spacer(Modifier.height(sectionGap))
     heading("体验与系统")
@@ -289,7 +288,7 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
 }
 
 @Composable
-internal fun Permissions(){
+internal fun Permissions(management: Boolean = false){
     val ctx=LocalContext.current
     var revision by remember {mutableIntStateOf(0)}
     val activity = ctx as com.singalarm.MainActivity
@@ -310,14 +309,28 @@ internal fun Permissions(){
     fun systemPage(intent: Intent) {
         runCatching { activity.openPermissionSettings(intent) }.onFailure { details() }
     }
-    Text(statuses.pendingLabel,Modifier.padding(12.dp))
+    val shape = RoundedCornerShape(18.dp)
+    val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xff1e2424))
+        .border(1.dp, Color(0xff343c3b), shape)
+    if (management) {
+        Column(panel.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(statuses.pendingLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xfff2f7f5))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                statuses.values.forEach { status ->
+                    Spacer(Modifier.weight(1f).height(4.dp).background(permissionTint(status), RoundedCornerShape(50)))
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    } else Text(statuses.pendingLabel,Modifier.padding(12.dp))
     val purposes = mapOf("麦克风" to "跟唱解锁时录音", "允许通知" to "应用通知总开关",
         "闹钟响铃" to "荣耀手机要让响铃页覆盖锁屏，必须开启「横幅通知」。点此进入「提醒方式」，同时开启「锁屏通知」，并关闭「静默通知」。",
         "闹钟和提醒" to "允许设置精确闹钟，按设定时间响铃", "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
         "忽略电池优化" to "允许应用在后台运行时忽略电池优化", audioPermissionName to "从设备音乐库导入铃声")
-    statuses.forEach { (name, status) ->
+    Column(if (management) panel else Modifier) {
+    statuses.entries.forEachIndexed { index, (name, status) ->
         val granted = status.ready
-        Choice(name+"\n"+purposes.getValue(name), status.label) {
+        val activate: () -> Unit = {
             when(name) {
                 "麦克风" -> if(granted) details() else request(Manifest.permission.RECORD_AUDIO)
                 audioPermissionName -> if(granted) details() else request(audioReadPermission)
@@ -334,7 +347,14 @@ internal fun Permissions(){
                     else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,uri))
             }
         }
+        if (management) {
+            if (index > 0) HorizontalDivider(color = Color(0xff343c3b))
+            PermissionItem(name, purposes.getValue(name), status, activate)
+        } else Choice(name+"\n"+purposes.getValue(name), status.label, activate)
     }
+    }
+    if (management) Spacer(Modifier.height(14.dp))
+    Column(if (management) panel else Modifier) {
     if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
         var showManualPath by rememberSaveable { mutableStateOf(false) }
         Choice("应用启动管理（荣耀）", "去设置") {
@@ -354,6 +374,38 @@ internal fun Permissions(){
             Modifier.padding(12.dp))
     }
     Choice("应用权限设置"){details()}
+    }
+}
+
+private fun permissionTint(status: PermissionStatus) =
+    if (status.ready) Color(0xffaff1df) else Color(0xffff938a)
+
+@Composable
+private fun PermissionItem(name: String, purpose: String, status: PermissionStatus, activate: () -> Unit) {
+    val icon = when (name) {
+        "允许通知", "闹钟响铃" -> Icons.Outlined.Notifications
+        "闹钟和提醒" -> Icons.Outlined.Alarm
+        "麦克风" -> Icons.Outlined.Mic
+        "忽略电池优化" -> Icons.Outlined.BatteryChargingFull
+        "允许全屏通知" -> Icons.Outlined.Fullscreen
+        else -> Icons.Outlined.LibraryMusic
+    }
+    val muted = Color(0xffaebbb8)
+    val tint = permissionTint(status)
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = activate).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, Modifier.size(18.dp), tint = muted)
+            Text(name, Modifier.weight(1f), color = Color(0xfff2f7f5), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.background(tint.copy(alpha = .08f), RoundedCornerShape(50))
+                .border(1.dp, tint.copy(alpha = .24f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Spacer(Modifier.size(5.dp).background(tint, RoundedCornerShape(50)))
+                Text(status.label, color = tint, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text(purpose, color = muted, fontSize = 13.sp, lineHeight = 20.sp)
+    }
 }
 
 @Composable
