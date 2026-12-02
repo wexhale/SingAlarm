@@ -349,13 +349,13 @@ internal fun Permissions(management: Boolean = false){
         }
         if (management) {
             if (index > 0) HorizontalDivider(color = Color(0xff343c3b))
-            PermissionItem(name, purposes.getValue(name), status, activate)
+            PermissionItem(name, purposes.getValue(name), status.label, permissionTint(status), activate)
         } else Choice(name+"\n"+purposes.getValue(name), status.label, activate)
     }
     if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
         if (management) HorizontalDivider(color = Color(0xff343c3b))
         var showManualPath by rememberSaveable { mutableStateOf(false) }
-        Choice("应用启动管理（荣耀）", "去设置") {
+        val openStartupSettings = {
             val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
                 .setPackage("com.hihonor.systemmanager")
             try {
@@ -367,9 +367,17 @@ internal fun Permissions(management: Boolean = false){
                 showManualPath = true
             }
         }
-        if (showManualPath) Text("请在手机设置中搜索「应用启动管理」。", Modifier.padding(horizontal = 12.dp))
-        Text("找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。",
-            Modifier.padding(12.dp))
+        val name = "应用启动管理（荣耀）"
+        val manualPath = "请在手机设置中搜索「应用启动管理」。"
+        val guidance = "找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。"
+        if (management) {
+            val description = if (showManualPath) "$manualPath\n$guidance" else guidance
+            PermissionItem(name, description, "去设置", Color(0xffaff1df), openStartupSettings)
+        } else {
+            Choice(name, "去设置", openStartupSettings)
+            if (showManualPath) Text(manualPath, Modifier.padding(horizontal = 12.dp))
+            Text(guidance, Modifier.padding(12.dp))
+        }
     }
     }
     if (management) Spacer(Modifier.height(14.dp))
@@ -382,17 +390,17 @@ private fun permissionTint(status: PermissionStatus) =
     if (status.ready) Color(0xffaff1df) else Color(0xffff938a)
 
 @Composable
-private fun PermissionItem(name: String, purpose: String, status: PermissionStatus, activate: () -> Unit) {
+private fun PermissionItem(name: String, purpose: String, badge: String, tint: Color, activate: () -> Unit) {
     val icon = when (name) {
         "允许通知", "闹钟响铃" -> Icons.Outlined.Notifications
         "闹钟和提醒" -> Icons.Outlined.Alarm
         "麦克风" -> Icons.Outlined.Mic
         "忽略电池优化" -> Icons.Outlined.BatteryChargingFull
         "允许全屏通知" -> Icons.Outlined.Fullscreen
+        "应用启动管理（荣耀）" -> Icons.Outlined.Settings
         else -> Icons.Outlined.LibraryMusic
     }
     val muted = Color(0xffaebbb8)
-    val tint = permissionTint(status)
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = activate).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -402,7 +410,7 @@ private fun PermissionItem(name: String, purpose: String, status: PermissionStat
                 .border(1.dp, tint.copy(alpha = .24f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Spacer(Modifier.size(5.dp).background(tint, RoundedCornerShape(50)))
-                Text(status.label, color = tint, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(badge, color = tint, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         Text(purpose, color = muted, fontSize = 13.sp, lineHeight = 20.sp)
