@@ -1,5 +1,9 @@
 # SingAlarm 项目看板
 
+| 工作项 | 阶段与状态 | 集成版本 | 下一步 |
+|---|---|---|---|
+| [BUG-006 外放误计](work/BUG-006/任务台账.md) | 08 测试与修复 · TESTING | develop · b75c63f | 真机覆盖安装、同条件复测与负责人确认 |
+
 > 状态机：`BACKLOG` | `READY` | `IN_PROGRESS` | `BLOCKED` | `REVIEW` | `TESTING` | `DONE` | `REJECTED`（定义见 [AI 协作流程](../AI协作流程.md)）。
 
 | 工作项 | 优先级 | 场景 | 阶段与状态 | 主控 / 执行主笔 | 依赖 | 分支 / Worktree | 阻塞项 | 下一步 |
