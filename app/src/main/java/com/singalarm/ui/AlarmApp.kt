@@ -155,7 +155,12 @@ fun AlarmApp(foregroundEntry: Int) {
     val root = page == "闹钟" || page == "设置"
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
-    Column(Modifier.fillMaxSize().background(if (page == "设置") Color(0xff080b0e) else ProtoBackground).systemBarsPadding()) {
+    val background = when (page) {
+        "设置" -> Color(0xff080b0e)
+        "权限管理" -> Color(0xff0e1414)
+        else -> ProtoBackground
+    }
+    Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         AppHeader(page, side, onBack={back()}, onAdd={
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
@@ -177,7 +182,7 @@ fun AlarmApp(foregroundEntry: Int) {
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff1d2829),Color(0xff171b20),Color(0xff101313)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff232729),Color(0xff101213)))) else Modifier)
                 .then(if(page=="铃声库") Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else 24.dp)
+                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(page=="权限管理") 15.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
                 when(page) {
                     "闹钟" -> {
@@ -258,7 +263,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         Permissions()
                         TextButton({back()}){Text("返回闹钟")}
                     }
-                    "权限管理" -> Permissions()
+                    "权限管理" -> Permissions(management = true)
                     "关于" -> Text("SingAlarm · 跟唱闹钟\n版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}")
                 }
                 if(page!="铃声库") Spacer(Modifier.height(16.dp))
