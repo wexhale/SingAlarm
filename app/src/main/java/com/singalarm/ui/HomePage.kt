@@ -213,7 +213,14 @@ internal fun RingtoneRow(track:Track,selected:Boolean,choose:()->Unit){
 }
 
 @Composable
-internal fun PreviewCards(viewportHeight:Dp,track:String,open:(Boolean)->Unit){
+internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolean)->Unit){
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val reference by produceState<ShortArray?>(null,uri) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.singalarm.audio.MelodyTemplate.load(Prefs.template(context,uri)).reference }.getOrNull()
+        }
+    }
     val now by produceState(LocalDateTime.now()){while(true){value=LocalDateTime.now();delay(1000)}}
     val pager= rememberPagerState(pageCount={2})
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).padding(vertical=16.dp),contentAlignment=Alignment.Center){
@@ -234,17 +241,11 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,open:(Boolean)->Unit){
                 Text(track,color=muted,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.Center){
                     Text("铃声",color=Color(0xffabc0b9),fontSize=13.sp)
+                    val bars = remember(reference,singing) {
+                        com.singalarm.system.PreviewBars(mixed=!singing).apply { overview(reference) }
+                    }
                     Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
-                        val scaleX=size.width/360;val scaleY=size.height/106
-                        for(j in 0 until 24){
-                            val path=Path()
-                            for(x in 0..360 step 2){
-                                val env=sin(Math.PI*x/360).coerceAtLeast(0.0).pow(.7)
-                                val y=53+env*(sin(x/37.0+j*.115)*24+sin(x/18.0+j*.09)*10+(j-12)*1.28)
-                                if(x==0)path.moveTo(0f,y.toFloat()*scaleY) else path.lineTo(x*scaleX,y.toFloat()*scaleY)
-                            }
-                            drawPath(path,if(j<12)Color(0xff74dce4) else Color(0xffaaadff),alpha=.76f,style=Stroke(.8f*scaleX))
-                        }
+                        bars.draw(drawContext.canvas.nativeCanvas,size.width,size.height)
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0x77101a1b),CircleShape).border(1.dp,Color(0x38799b95),CircleShape).padding(6.dp),

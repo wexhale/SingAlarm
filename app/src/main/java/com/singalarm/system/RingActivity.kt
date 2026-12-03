@@ -19,7 +19,7 @@ import kotlin.math.*
 
 class RingActivity : Activity() {
     companion object {
-        fun preview(context: Context, alarm: Alarm) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm))
+        fun preview(context: Context, alarm: Alarm, settingsBars: Boolean = false) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm).putExtra("settingsBars",settingsBars))
         fun openActive(context: Context): Boolean {
             if(RingSessionBus.activeSession.value == null) return false
             context.startActivity(Intent(context,RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -56,8 +56,14 @@ class RingActivity : Activity() {
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
-            if(ref!=null && p!=null && sound.original) music.show(ref,(p.toLong()*8).coerceAtMost(ref.size.toLong()).toInt())
-            handler.postDelayed(this,120)
+            if (music.bars != null) {
+                if (!completed && p != null) {
+                    val offset = (p.toLong() * 8).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    music.bars?.reference(ref.takeIf { sound.original }, offset)
+                    music.invalidate()
+                }
+            } else if(ref!=null && p!=null && sound.original) music.show(ref,(p.toLong()*8).coerceAtMost(ref.size.toLong()).toInt())
+            handler.postDelayed(this,if (music.bars == null) 120 else 40)
         }
     }
     override fun onCreate(state:Bundle?) {
@@ -122,6 +128,10 @@ class RingActivity : Activity() {
         setContentView(ringingLayout)
         clock=ringingLayout.clock; status=ringingLayout.status; total=ringingLayout.total
         progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
+        if (preview && intent.getBooleanExtra("settingsBars",false)) {
+            music.bars=PreviewBars(mixed=!a.singing)
+            voice.bars=PreviewBars(mixed=false,voice=true)
+        }
         renderProgress()
         status.text=sound.status
         val boundSound = sound
@@ -295,12 +305,18 @@ class RingActivity : Activity() {
 }
 
 internal class Signal(c:Context,color:Int):View(c) {
+    var bars: PreviewBars? = null
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color }
     private val bands=FloatArray(48)
     var moving=false
         set(value){field=value;invalidate()}
     var floor=.4f
     fun show(pcm:ShortArray,start:Int) {
+        bars?.let {
+            if (pcm.isEmpty()) bars=PreviewBars(it.mixed,it.voice) else it.recording(pcm)
+            invalidate()
+            return
+        }
         for(k in bands.indices){
             var sum=0.0
             for(j in 0 until 5){
@@ -312,6 +328,7 @@ internal class Signal(c:Context,color:Int):View(c) {
         invalidate()
     }
     override fun onDraw(canvas:Canvas) {
+        bars?.let { it.draw(canvas,width.toFloat(),height.toFloat()); return }
         val t=if(moving) (SystemClock.uptimeMillis()%16000)/1400.0 else 0.0
         val idle=bands.all { it < .01f }
         for(x in 0..95){

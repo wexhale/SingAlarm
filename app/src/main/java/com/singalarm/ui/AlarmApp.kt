@@ -255,8 +255,8 @@ fun AlarmApp(foregroundEntry: Int) {
                     "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{page=it},{ enabled ->
                         scope.launch { repository.updateAllVibration(enabled);prefs.edit().putBoolean("vibration",enabled).apply() }
                     })
-                    "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks)){ singing ->
-                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)))
+                    "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks),defaultUri){ singing ->
+                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)),settingsBars=true)
                     }
                     "首次授权" -> {
                         Text("请开启「允许通知」和「闹钟和提醒」。要在锁屏上显示响铃页，请检查下方的「闹钟响铃」设置。跟唱解锁还需允许使用麦克风。")
