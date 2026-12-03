@@ -3,6 +3,7 @@ package com.singalarm.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -87,13 +88,17 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
             Property("再响",if(a.snoozeCount==0)"关闭" else "${title(a.snoozeSeconds)} · ${a.snoozeCount} 次"){panel="小睡"}
         }
         Column(Modifier.fillMaxWidth().background(Color(theme.card),RoundedCornerShape(14.dp)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Box(Modifier.fillMaxWidth().height(44.dp).background(Color(theme.card),RoundedCornerShape(12.dp))
-                .clickable{
-                    if(!a.singing && a.soundType==AlarmSoundType.SILENT)
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
+                .background(Color(theme.border).copy(alpha=.35f))
+                .toggleable(a.singing, role=Role.Switch){ enabled ->
+                    if(enabled && a.soundType==AlarmSoundType.SILENT)
                         Toast.makeText(ctx,"静音铃声无法跟唱，请先选择铃声",Toast.LENGTH_LONG).show()
-                    else update(a.copy(singing=!a.singing))
-                },contentAlignment=Alignment.Center){
-                Text("跟唱关闭闹钟　"+if(a.singing)"开启" else "关闭")
+                    else update(a.copy(singing=enabled))
+                }.padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically){
+                Text("跟唱闹钟",Modifier.weight(1f),color=Color(theme.foreground))
+                Switch(checked=a.singing,onCheckedChange=null,colors=SwitchDefaults.colors(
+                    checkedTrackColor=Mint,checkedThumbColor=Color(theme.background),
+                    uncheckedTrackColor=Edge,uncheckedThumbColor=Secondary,uncheckedBorderColor=Edge))
             }
             if(a.singing){
                 Text("有效跟唱　${a.targetSeconds} 秒",fontWeight=FontWeight.SemiBold)
