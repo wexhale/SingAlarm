@@ -168,9 +168,9 @@ private fun LaunchWave(elapsed: () -> Float) {
     }
     val tailSection = remember { Path() }
     val glow = remember {
-        Brush.radialGradient(0f to Color.White, .13f to Color.White, .25f to BrandMint,
+        Brush.radialGradient(0f to Color.White, .15f to Color.White, .30f to BrandMint,
             .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
-            center = Offset.Zero, radius = 9f)
+            center = Offset.Zero, radius = 6.5f)
     }
     val segment = remember { Path() }
     val neon = remember {
@@ -210,22 +210,21 @@ private fun LaunchWave(elapsed: () -> Float) {
             val tip = BrandTiming.tip(time)
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
-                val tail = Brush.horizontalGradient(
-                    0f to BrandMint.copy(alpha = 0f), .5f to BrandMint.copy(alpha = .24f),
-                    .84f to BrandMint.copy(alpha = .75f), 1f to Color(0xffc6fff6),
-                    startX = headX - 42f, endX = headX
-                )
-                drawPath(lit, tail, alpha = .32f * tip, style = stroke(4f))
-                var from = distanceAt(headX - 42f)
-                for (i in 1..8) {
-                    val to = distanceAt(headX - 42f + i * 5.25f)
+                // Measure the fade along the ECG so it follows both sides of each peak.
+                var from = (distance - 42f).coerceAtLeast(0f)
+                for (i in 1..16) {
+                    val level = i / 16f
+                    val to = (distance - 42f * (1f - level)).coerceAtLeast(0f)
                     tailSection.reset()
                     if (measure.getSegment(from, to, tailSection, true)) {
-                        drawPath(tailSection, tail, alpha = .91f * tip, style = stroke(1.7f + .45f * i))
+                        val color = androidx.compose.ui.graphics.lerp(BrandMint, Color(0xffc6fff6),
+                            ((level - .80f) * 5f).coerceIn(0f, 1f))
+                        drawPath(tailSection, color, alpha = level * level * .95f * tip,
+                            style = stroke(1.7f + 1.4f * level))
                     }
                     from = to
                 }
-                translate(center.x, center.y) { drawCircle(glow, 9f, Offset.Zero, alpha = tip) }
+                translate(center.x, center.y) { drawCircle(glow, 6.5f, Offset.Zero, alpha = tip) }
             }
             val scan = BrandTiming.scan(time)
             if (scan > 0f && scan < 1f) {
