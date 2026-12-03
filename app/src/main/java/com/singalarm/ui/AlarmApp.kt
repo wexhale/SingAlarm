@@ -217,12 +217,14 @@ fun AlarmApp(foregroundEntry: Int) {
                             restoreSinging=false
                         }
                         if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
-                        val list=listOf(Track("", SYSTEM_DEFAULT_RING_LABEL, "", durationMs=systemDuration),
-                            Track(SILENT_RING_URI, SILENT_RING_LABEL, ""))+tracks
-                        list.forEach { track ->
-                            RingtoneRow(track, track.uri==(if(edit) draft.ringUri else defaultUri).ifBlank { "" }){ choose(track) }
+                        val selectedUri = if (edit) draft.ringUri else defaultUri
+                        val row: @Composable (Track) -> Unit = { track ->
+                            RingtoneRow(track, track.uri == selectedUri) { choose(track) }
                             Spacer(Modifier.height(14.dp))
                         }
+                        row(Track("", SYSTEM_DEFAULT_RING_LABEL, "", durationMs = systemDuration))
+                        row(Track(SILENT_RING_URI, SILENT_RING_LABEL, ""))
+                        RingtoneGroups(tracks, row)
                         if(silentConfirm) SingAlarmDialog(
                             "开启静音后无法使用跟唱模式闹钟，确认开启？",
                             listOf(
