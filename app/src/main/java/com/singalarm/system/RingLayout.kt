@@ -1,5 +1,6 @@
 package com.singalarm.system
 
+import com.singalarm.ui.AppTheme
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -17,20 +18,21 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal class RingLayout(
-    activity: Activity, alarm: Alarm, preview: Boolean, back: () -> Unit,
+    activity: Activity, private var colors: AppTheme, alarm: Alarm, preview: Boolean, back: () -> Unit,
     slideAction: () -> Unit, challenge: () -> Unit, trial: (Boolean) -> Unit,
     canSnooze: Boolean, snooze: () -> Unit
 ) : LinearLayout(activity) {
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
-    private fun color(hex: String) = Color.parseColor(hex)
-    private val white = color("#ecf4f0")
-    private val muted = color("#a6b4ae")
-    private val mint = color("#a2f5da")
+    private val labels = mutableMapOf<TextView, AppTheme.() -> Int>()
+    private val heartbeat = ImageView(context)
+    private val slide = RingSlide(context, if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟", slideAction, colors)
+    private val surface = GradientDrawable()
 
-    private fun text(value: String, size: Float, tint: Int = white) = TextView(context).apply {
+    private fun text(value: String, size: Float, tint: AppTheme.() -> Int = AppTheme::foreground) = TextView(context).apply {
         text = value
         textSize = size
-        setTextColor(tint)
+        labels[this] = tint
+        setTextColor(tint(colors))
         gravity = Gravity.CENTER
         includeFontPadding = false
     }
@@ -40,8 +42,6 @@ internal class RingLayout(
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    private fun surface(vararg colors: String) =
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, colors.map(::color).toIntArray())
 
     private val voiceGroup = column()
     private val progressGroup = column()
@@ -51,24 +51,23 @@ internal class RingLayout(
     private val singingMode = alarm.singing
 
     val clock = text("", 76f)
-    val status = text("", 14f, muted)
-    val total = text("", 12f, muted)
-    val music = Signal(context, color("#74dce4"))
-    val voice = Signal(context, color("#bda9ff"))
+    val status = text("", 14f, AppTheme::muted)
+    val total = text("", 12f, AppTheme::muted)
+    val music = Signal(context, colors, false)
+    val voice = Signal(context, colors, true)
     val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
 
     init {
         orientation = VERTICAL
-        background = if (alarm.singing)
-            surface("#2b2e3f", "#1c1f28", "#111318")
-        else surface("#263832", "#172021", "#101617")
+        surface.orientation = GradientDrawable.Orientation.TL_BR
+        background = surface
         setOnApplyWindowInsetsListener { view, insets ->
             val sides = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             view.setPadding(sides.left, sides.top, sides.right, sides.bottom)
             insets
         }
 
-        val heartbeat = ImageView(context).apply {
+        heartbeat.apply {
             setImageResource(R.drawable.ic_heartbeat)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -112,7 +111,7 @@ internal class RingLayout(
         }
         addView(scroll, LayoutParams(-1, 0, 1f))
 
-        body.addView(text(LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)), 14f, muted))
+        body.addView(text(LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)), 14f, AppTheme::muted))
         clock.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         body.addView(clock, -1, dp(92))
 
@@ -122,7 +121,7 @@ internal class RingLayout(
         if (canSnooze) {
             val seconds = alarm.snoozeSeconds.coerceAtLeast(1)
             val amount = if (seconds % 60 == 0) "${seconds / 60} 分钟" else "$seconds 秒"
-            body.addView(text("${amount}后提醒", 15f, muted).apply {
+            body.addView(text("${amount}后提醒", 15f, AppTheme::muted).apply {
                 isFocusable = true
                 setOnClickListener { snooze() }
                 setPadding(0, dp(10), 0, 0)
@@ -132,20 +131,20 @@ internal class RingLayout(
         body.addView(Space(context), LayoutParams(1, 0, 0.65f))
 
         val waves = column()
-        val ringtoneLabel = text("铃声", 13f, muted).apply { gravity = Gravity.START }
-        if (alarm.singing) waves.addView(text("原型实现（T-001 V4 标定前）", 13f, muted), -1, -2)
+        val ringtoneLabel = text("铃声", 13f, AppTheme::muted).apply { gravity = Gravity.START }
+        if (alarm.singing) waves.addView(text("原型实现（T-001 V4 标定前）", 13f, AppTheme::muted), -1, -2)
         waves.addView(ringtoneLabel, -1, -2)
         music.moving = alarm.ringUri != SILENT_RING_URI
         waves.addView(music, LayoutParams(-1, dp(86)))
 
         voice.floor = .16f
-        voiceGroup.addView(text("我的声音", 13f, muted).apply { gravity = Gravity.START }, -1, -2)
+        voiceGroup.addView(text("我的声音", 13f, AppTheme::muted).apply { gravity = Gravity.START }, -1, -2)
         voiceGroup.addView(voice, LayoutParams(-1, dp(78)))
         voiceGroup.visibility = if (alarm.singing) VISIBLE else GONE
         waves.addView(voiceGroup, -1, -2)
 
         progress.max = (alarm.targetSeconds * 1000).coerceAtLeast(1)
-        progress.progressTintList = ColorStateList.valueOf(mint)
+
         progressGroup.addView(progress, -1, dp(10))
         progressGroup.addView(total, -1, -2)
         progressGroup.visibility = GONE
@@ -157,16 +156,30 @@ internal class RingLayout(
 
         val hint = if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟"
         gesture.setPadding(0, dp(14), 0, 0)
-        gesture.addView(RingSlide(context, hint, slideAction).apply { contentDescription = hint }, -1, dp(56))
+        gesture.addView(slide.apply { contentDescription = hint }, -1, dp(56))
         body.addView(gesture, -1, -2)
 
-        if (alarm.singing) footer.addView(text("强制关闭", 14f, muted).apply {
+        if (alarm.singing) footer.addView(text("强制关闭", 14f, AppTheme::muted).apply {
             isFocusable = true
             setOnClickListener { challenge() }
         }, -1, dp(44))
         body.addView(footer, -1, -2)
 
+        applyColors(colors)
         showCapture(false)
+    }
+
+    fun applyColors(theme: AppTheme) {
+        colors = theme
+        surface.colors = intArrayOf(theme.gradientStart, theme.gradientMiddle, theme.gradientEnd)
+        labels.forEach { (label, tint) -> label.setTextColor(tint(theme)) }
+        heartbeat.setColorFilter(theme.accent)
+        progress.progressTintList = ColorStateList.valueOf(theme.accent)
+        progress.progressBackgroundTintList = ColorStateList.valueOf(theme.border)
+        music.applyColors(theme)
+        voice.applyColors(theme)
+        slide.colors = theme
+        slide.invalidate()
     }
 
     fun showCapture(active: Boolean) {
@@ -185,16 +198,17 @@ internal class RingLayout(
         music.show(ShortArray(0), 0)
         voice.show(ShortArray(0), 0)
         status.text = message
-        status.setTextColor(mint)
+        labels[status] = AppTheme::accent
+        status.setTextColor(colors.accent)
         footer.removeAllViews()
-        footer.addView(text("返回预览", 14f, muted).apply {
+        footer.addView(text("返回预览", 14f, AppTheme::muted).apply {
             isFocusable = true
             setOnClickListener { back() }
         }, -1, dp(44))
     }
 }
 
-private class RingSlide(c: Context, private val label: String, private val activate: () -> Unit) : View(c) {
+private class RingSlide(c: Context, private val label: String, private val activate: () -> Unit, var colors: AppTheme) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
     private var fraction = 0f
@@ -211,17 +225,17 @@ private class RingSlide(c: Context, private val label: String, private val activ
         val radius = (height - margin * 2) / 2
         paint.shader = LinearGradient(
             0f, 0f, width.toFloat(), 0f,
-            0xff354a46.toInt(), 0xff172526.toInt(), Shader.TileMode.CLAMP
+            colors.gradientStart, colors.gradientEnd, Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
-        paint.color = 0x55809d91
+        paint.color = (colors.border and 0xffffff) or 0x55000000
         canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
         paint.style = Paint.Style.FILL
 
-        paint.color = 0xffbed8d1.toInt()
+        paint.color = colors.muted
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 14 * density
         val baseline = y - (paint.descent() + paint.ascent()) / 2
@@ -233,7 +247,7 @@ private class RingSlide(c: Context, private val label: String, private val activ
         val x = y + (width - height) * fraction
         paint.shader = RadialGradient(
             x - .3f * radius, y - .4f * radius, radius * 1.65f,
-            intArrayOf(0xfff1fff6.toInt(), 0xff96e6d2.toInt(), 0xff4f9297.toInt()),
+            intArrayOf(colors.foreground, colors.accent, colors.gradientStart),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(x, y, radius, paint)

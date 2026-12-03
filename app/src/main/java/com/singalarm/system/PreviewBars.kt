@@ -42,11 +42,12 @@ internal class PreviewBars(val mixed: Boolean, val voice: Boolean = false) {
         for (i in levels.indices.reversed()) reference(pcm, ((pcm?.size ?: 0).toLong() * i / levels.size).toInt())
     }
 
-    fun draw(canvas: Canvas, width: Float, height: Float) {
+    fun draw(canvas: Canvas, width: Float, height: Float,
+             musicColor: Int = 0xff79dfc9.toInt(), voiceColor: Int = 0xffb4a4ee.toInt()) {
         val step = width / levels.size
         for (i in levels.indices) {
             val blend = if (mixed) (1f - cos(i * PI / 36).toFloat()) / 2 else if (voice) 1f else 0f
-            paint.color = Color.rgb((121+59*blend).roundToInt(),(223-59*blend).roundToInt(),(201+37*blend).roundToInt())
+            paint.color = androidx.core.graphics.ColorUtils.blendARGB(musicColor, voiceColor, blend)
             val x = (i + .5f) * step
             val half = max(step * .12f, height * .46f * levelAt(i).coerceIn(0f,1f))
             paint.strokeWidth = step * .60f

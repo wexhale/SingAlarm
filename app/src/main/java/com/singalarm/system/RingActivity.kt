@@ -1,5 +1,6 @@
 package com.singalarm.system
 
+import com.singalarm.ui.AppTheme
 import android.Manifest
 import android.app.*
 import android.content.*
@@ -44,6 +45,27 @@ class RingActivity : Activity() {
     private val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loop: CaptureLoop? = null
     private var dialog: Dialog? = null
+    private val themePrefs by lazy { Prefs.dpSettings(this) }
+    private lateinit var colors: AppTheme
+    private val windowBackground = ColorDrawable()
+    private var recolorDialog: ((AppTheme) -> Unit)? = null
+    private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == AppTheme.KEY) refreshTheme()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun refreshTheme() {
+        colors = AppTheme.read(themePrefs)
+        val decor = window.decorView
+        windowBackground.color = colors.background
+        window.statusBarColor = colors.background
+        window.navigationBarColor = colors.background
+        decor.windowInsetsController?.setSystemBarsAppearance(0,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        if (::ringingLayout.isInitialized) ringingLayout.applyColors(colors)
+        recolorDialog?.invoke(colors)
+    }
+
     private var permissionSession: String? = null
     private var capturing = false
     private var started = false
@@ -68,6 +90,8 @@ class RingActivity : Activity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        refreshTheme()
+        window.setBackgroundDrawable(windowBackground)
         @Suppress("DEPRECATION")
         val sample = (if (Build.VERSION.SDK_INT >= 33) intent.getSerializableExtra("preview", Alarm::class.java)
             else intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
@@ -119,7 +143,7 @@ class RingActivity : Activity() {
         recordTrial = false
         started = resumeCapture
         val a=sound.alarm
-        ringingLayout=RingLayout(this,a,preview,{finish()},{if(a.singing) requestCapture() else end()},
+        ringingLayout=RingLayout(this,colors,a,preview,{finish()},{if(a.singing) requestCapture() else end()},
             {askQuestion()},{recordTrial=it},if(preview)a.snoozeCount>0 else service?.canSnooze()==true,{
                 if(preview) end("再响预览已结束")
                 else if(RingService.current?.snooze(session)==true){completed=true;stopCapture()}
@@ -221,34 +245,39 @@ class RingActivity : Activity() {
         }
         val dialog=Dialog(this)
         this.dialog = dialog
+        val cardBackground = card(colors.card, 24)
+        val fieldBackground = card(colors.background, 10)
+        val actions = mutableListOf<TextView>()
+        val dividers = mutableListOf<View>()
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            background=card(0xff212426.toInt(),24)
+            background=cardBackground
         }
-        root.addView(TextView(this).apply {
-            text="强制关闭";textSize=22f;setTextColor(Color.WHITE);gravity=Gravity.CENTER
+        val title = TextView(this).apply {
+            text="强制关闭";textSize=22f;gravity=Gravity.CENTER
             typeface=Typeface.DEFAULT_BOLD;includeFontPadding=false
-        },LinearLayout.LayoutParams(-1,dp(78)))
+        }
+        root.addView(title,LinearLayout.LayoutParams(-1,dp(78)))
         val equation=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
             setPadding(dp(24),0,dp(24),dp(24))
         }
-        equation.addView(TextView(this).apply {
-            text="$a × $b =";textSize=30f;setTextColor(Color.WHITE);includeFontPadding=false
-        })
+        val question = TextView(this).apply {
+            text="$a × $b =";textSize=30f;includeFontPadding=false
+        }
+        equation.addView(question)
         val input=EditText(this).apply {
             inputType=android.text.InputType.TYPE_CLASS_NUMBER;isSingleLine=true
-            setTextColor(Color.WHITE);setHintTextColor(0xff949a9f.toInt())
-            background=card(0xff2c3033.toInt(),10)
+            background=fieldBackground
             setPadding(dp(12),dp(10),dp(12),dp(10))
         }
         equation.addView(input,LinearLayout.LayoutParams(dp(146),dp(56)).apply { leftMargin=dp(14) })
         root.addView(equation)
         fun action(label:String, click:()->Unit) {
-            root.addView(View(this).apply { setBackgroundColor(0x33ffffff.toInt()) },
+            root.addView(View(this).also { dividers.add(it) },
                 LinearLayout.LayoutParams(-1,maxOf(1,dp(1))))
             root.addView(TextView(this).apply {
-                text=label;textSize=18f;setTextColor(0xffa2f5da.toInt());gravity=Gravity.CENTER
+                text=label;textSize=18f;actions.add(this);gravity=Gravity.CENTER
                 isClickable=true;isFocusable=true;setOnClickListener { click() }
             },LinearLayout.LayoutParams(-1,dp(58)))
         }
@@ -257,7 +286,18 @@ class RingActivity : Activity() {
             else input.error="答案有误，闹钟仍在响铃"
         }
         action("取消") { dialog.dismiss() }
-        dialog.setOnDismissListener { if (this.dialog === dialog) { challenge=false; this.dialog=null } }
+        dialog.setOnDismissListener { if (this.dialog === dialog) { challenge=false; this.dialog=null; recolorDialog=null } }
+        recolorDialog = { theme ->
+            cardBackground.setColor(theme.card)
+            fieldBackground.setColor(theme.background)
+            title.setTextColor(theme.foreground)
+            question.setTextColor(theme.foreground)
+            input.setTextColor(theme.foreground)
+            input.setHintTextColor(theme.muted)
+            actions.forEach { it.setTextColor(theme.accent) }
+            dividers.forEach { it.setBackgroundColor((theme.border and 0xffffff) or 0x33000000) }
+        }
+        recolorDialog?.invoke(colors)
         dialog.setContentView(root)
         challenge=true
         dialog.show()
@@ -277,7 +317,13 @@ class RingActivity : Activity() {
             if (RingSessionBus.activeSession.value == null) finish()
         }
     }
-    override fun onStart() { super.onStart(); visible=true; if(::sound.isInitialized && started) capture() }
+    override fun onStart() {
+        super.onStart()
+        themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
+        refreshTheme()
+        visible=true
+        if(::sound.isInitialized && started) capture()
+    }
     private fun stopCapture() {
         generation++
         loop?.requestStop()
@@ -286,6 +332,7 @@ class RingActivity : Activity() {
         if (::ringingLayout.isInitialized) ringingLayout.showCapture(false)
     }
     override fun onStop() {
+        themePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)
         visible=false
         stopCapture()
         AudioCaptureCoordinator.awaitRelease(300L)
@@ -304,9 +351,14 @@ class RingActivity : Activity() {
     }
 }
 
-internal class Signal(c:Context,color:Int):View(c) {
+internal class Signal(c:Context,private var colors: AppTheme,private val isVoice: Boolean):View(c) {
     var bars: PreviewBars? = null
-    private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color }
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (isVoice) colors.muted else colors.accent }
+    fun applyColors(theme: AppTheme) {
+        colors = theme
+        paint.color = if (isVoice) theme.muted else theme.accent
+        invalidate()
+    }
     private val bands=FloatArray(48)
     var moving=false
         set(value){field=value;invalidate()}
@@ -328,7 +380,7 @@ internal class Signal(c:Context,color:Int):View(c) {
         invalidate()
     }
     override fun onDraw(canvas:Canvas) {
-        bars?.let { it.draw(canvas,width.toFloat(),height.toFloat()); return }
+        bars?.let { it.draw(canvas,width.toFloat(),height.toFloat(),colors.accent,colors.muted); return }
         val t=if(moving) (SystemClock.uptimeMillis()%16000)/1400.0 else 0.0
         val idle=bands.all { it < .01f }
         for(x in 0..95){
