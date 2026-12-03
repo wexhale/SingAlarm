@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
-    private const val drawStart = 160
-    private const val drawEnd = drawStart + 1200
+    const val drawStart = 1200
+    private const val drawEnd = drawStart + 1600
     private const val scanEnd = drawEnd + 480
     private const val titleStart = scanEnd + 260
     private const val titleEnd = titleStart + 320
@@ -40,6 +40,8 @@ internal object BrandTiming {
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
     private fun decelerate(p: Float) = p + .8f * p * (1f - p)
+    fun clockFade(time: Float) = 1f - phase(time, 1000, drawStart)
+    fun uniform(time: Float) = phase(time, scanEnd, scanEnd + 40)
     fun reveal(time: Float): Float {
         val p = phase(time, drawStart, drawEnd)
         return p + .25f * p * (1f - p)
@@ -66,10 +68,11 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
             onFinish()
         }
     }
-    val entrance = if (active) BrandTiming.entrance(clock.value) else 1f
+    val homepage by remember(active) { derivedStateOf { !active || BrandTiming.entrance(clock.value) > 0f } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (active) {
-            Column(Modifier.align(Alignment.Center).graphicsLayer { alpha = 1f - entrance },
+            IntroClock(Modifier.align(Alignment.Center)) { clock.value }
+            Column(Modifier.align(Alignment.Center).graphicsLayer { alpha = 1f - BrandTiming.entrance(clock.value) },
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 val logoReveal = Modifier.graphicsLayer {
                         val progress = BrandTiming.title(clock.value)
@@ -77,28 +80,13 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
                         scaleX = .95f + .05f * progress
                         scaleY = scaleX
                     }
-                Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth(.58f).aspectRatio(1f).then(logoReveal)) {
-                    val radius = size.minDimension * .48f
-                    drawCircle(BrandMint, radius, alpha = .46f, style = Stroke(1.dp.toPx()))
-                    fun hand(angle: Float, length: Float, width: Float, color: Color) {
-                        rotate(angle, center) {
-                            drawLine(color, center, center - Offset(0f, radius * length),
-                                width.dp.toPx(), StrokeCap.Round)
-                        }
-                    }
-                    hand(247.5f, .52f, 3.5f, BrandMint)
-                    hand(90f, .76f, 2.4f, BrandMint)
-                    hand(0f, .88f, 1f, Color(0xffcffff4))
-                    drawCircle(BrandMint, 2.6.dp.toPx(), center)
-                }
-                Spacer(Modifier.height(8.dp))
-                LaunchWave(clock.value)
+                LaunchWave { clock.value }
                 Spacer(Modifier.height(12.dp))
                 Text("SingAlarm", fontSize = 28.sp, color = BrandMint, modifier = logoReveal)
             }
         }
-        if (entrance > 0f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance }) { content() }
+        if (homepage) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (active) BrandTiming.entrance(clock.value) else 1f }) { content() }
         }
     }
 }
@@ -106,7 +94,36 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
 private val BrandMint = Color(0xff32efd6)
 
 @Composable
-private fun LaunchWave(time: Float) {
+private fun IntroClock(modifier: Modifier, elapsed: () -> Float) {
+    Canvas(modifier.widthIn(max = 420.dp).fillMaxWidth(.58f).aspectRatio(1f)) {
+        val time = elapsed()
+        val fade = BrandTiming.clockFade(time)
+        if (fade <= 0f) return@Canvas
+        val seconds = (time / 1000f).coerceIn(0f, 1f)
+        val light = fade * (.91f + .07f * kotlin.math.sin(time * .005f))
+        val radius = size.minDimension * .48f
+        fun hand(angle: Float, length: Float, width: Float, color: Color, strength: Float = 1f) {
+            rotate(angle, center) {
+                val end = center - Offset(0f, radius * length)
+                val alpha = light * strength
+                drawLine(color, center, end, (width + 4f).dp.toPx(), StrokeCap.Round, alpha = alpha * .09f)
+                drawLine(color, center, end, width.dp.toPx(), StrokeCap.Round, alpha = alpha)
+            }
+        }
+        hand(247.5f + (seconds - 1f) / 120f, .52f, 3.5f, BrandMint)
+        hand(90f + (seconds - 1f) / 10f, .76f, 2.4f, Color(0xff41ccff))
+        for (i in 4 downTo 1) {
+            val delayed = (seconds - i * .075f).coerceAtLeast(0f)
+            hand(354f + delayed * 6f, .89f, 1f, BrandMint, (5 - i) * .055f)
+        }
+        hand(354f + seconds * 6f, .89f, 1.15f, Color(0xff86fffa))
+        drawCircle(BrandMint, 5.dp.toPx(), center, alpha = light * .19f)
+        drawCircle(Color(0xffd7fffa), 2.5.dp.toPx(), center, alpha = light)
+    }
+}
+
+@Composable
+private fun LaunchWave(elapsed: () -> Float) {
     // Three packets with progressively taller, irregular peaks in a 320 x 80 viewport.
     val path = remember {
         val wave = "M8,40 H26 L29,39 31,42 34,32 37,43 40,23 41,55 44,39 46,36 49,44 " +
@@ -121,7 +138,13 @@ private fun LaunchWave(time: Float) {
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
     val segment = remember { Path() }
     val trail = remember { Path() }
+    val neon = remember {
+        Brush.horizontalGradient(listOf(Color(0xff5668fa), Color(0xff00d8fc), BrandMint,
+            Color(0xff478ef9), Color(0xff51ffd8)), startX = 8f, endX = 312f)
+    }
     Canvas(Modifier.widthIn(max = 420.dp).fillMaxWidth(.9f).aspectRatio(4f)) {
+        val time = elapsed()
+        if (time < BrandTiming.drawStart) return@Canvas
         val progress = BrandTiming.reveal(time)
         val distance = measure.length * progress
         val lit = if (progress == 1f) path else segment.apply {
@@ -134,8 +157,14 @@ private fun LaunchWave(time: Float) {
             drawPath(lit, BrandMint, alpha = .04f * light, style = stroke(14f))
             drawPath(lit, BrandMint, alpha = .09f * light, style = stroke(8f))
             drawPath(lit, BrandMint, alpha = .28f * light, style = stroke(4f))
-            drawPath(lit, BrandMint, alpha = light, style = stroke(1.7f))
-            drawPath(lit, Color(0xffbefff1), alpha = light * .8f, style = stroke(.75f))
+            val uniform = BrandTiming.uniform(time)
+            if (uniform < 1f) {
+                drawPath(lit, neon, alpha = (.62f + .38f * light) * (1f - uniform), style = stroke(1.7f))
+            }
+            if (uniform > 0f) {
+                drawPath(lit, BrandMint, alpha = light * uniform, style = stroke(1.7f))
+                drawPath(lit, Color(0xffbefff1), alpha = light * .8f * uniform, style = stroke(.75f))
+            }
 
             val tip = BrandTiming.tip(time)
             if (tip > 0f) {
