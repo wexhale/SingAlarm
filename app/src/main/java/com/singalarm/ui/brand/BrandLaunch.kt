@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
-    const val drawStart = 1200
+    const val drawStart = 1100
     private const val drawEnd = drawStart + 1600
     private const val scanEnd = drawEnd + 480
     private const val titleStart = scanEnd + 260
@@ -40,7 +40,7 @@ internal object BrandTiming {
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
     private fun decelerate(p: Float) = p + .8f * p * (1f - p)
-    fun clockFade(time: Float) = 1f - phase(time, 1000, drawStart)
+    fun clockFade(time: Float) = 1f - phase(time, 1000, 1200)
     fun uniform(time: Float) = phase(time, scanEnd, scanEnd + 40)
     fun reveal(time: Float): Float {
         val p = phase(time, drawStart, drawEnd)
@@ -137,7 +137,6 @@ private fun LaunchWave(elapsed: () -> Float) {
     }
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
     val segment = remember { Path() }
-    val trail = remember { Path() }
     val neon = remember {
         Brush.horizontalGradient(listOf(Color(0xff5668fa), Color(0xff00d8fc), BrandMint,
             Color(0xff478ef9), Color(0xff51ffd8)), startX = 8f, endX = 312f)
@@ -146,7 +145,17 @@ private fun LaunchWave(elapsed: () -> Float) {
         val time = elapsed()
         if (time < BrandTiming.drawStart) return@Canvas
         val progress = BrandTiming.reveal(time)
-        val distance = measure.length * progress
+        val headX = 8f + 304f * progress
+        // The original ECG advances monotonically in x, including its steep peaks.
+        var low = 0f
+        var high = measure.length
+        if (progress > 0f && progress < 1f) {
+            repeat(17) {
+                val mid = (low + high) * .5f
+                if (measure.getPosition(mid).x < headX) low = mid else high = mid
+            }
+        }
+        val distance = if (progress == 0f) 0f else high
         val lit = if (progress == 1f) path else segment.apply {
             reset()
             measure.getSegment(0f, distance, this, true)
@@ -159,7 +168,7 @@ private fun LaunchWave(elapsed: () -> Float) {
             drawPath(lit, BrandMint, alpha = .28f * light, style = stroke(4f))
             val uniform = BrandTiming.uniform(time)
             if (uniform < 1f) {
-                drawPath(lit, neon, alpha = (.62f + .38f * light) * (1f - uniform), style = stroke(1.7f))
+                drawPath(lit, neon, alpha = .50f * (1f - uniform), style = stroke(1.7f))
             }
             if (uniform > 0f) {
                 drawPath(lit, BrandMint, alpha = light * uniform, style = stroke(1.7f))
@@ -169,12 +178,13 @@ private fun LaunchWave(elapsed: () -> Float) {
             val tip = BrandTiming.tip(time)
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
-                trail.reset()
-                measure.getSegment(measure.length * BrandTiming.reveal(time - 145f), distance, trail, true)
-                val shimmer = (.48f + .24f * kotlin.math.sin(time * .035f) +
-                    .11f * kotlin.math.sin(time * .059f)) * tip
-                drawPath(trail, BrandMint, alpha = .24f * shimmer, style = stroke(4f))
-                drawPath(trail, BrandMint, alpha = shimmer, style = stroke(1.7f))
+                val tail = Brush.horizontalGradient(
+                    0f to BrandMint.copy(alpha = 0f), .5f to BrandMint.copy(alpha = .24f),
+                    .84f to BrandMint.copy(alpha = .75f), 1f to Color(0xffc6fff6),
+                    startX = headX - 42f, endX = headX
+                )
+                drawPath(lit, tail, alpha = .32f * tip, style = stroke(4f))
+                drawPath(lit, tail, alpha = .91f * tip, style = stroke(1.7f))
                 val glow = Brush.radialGradient(
                     0f to Color.White, .13f to Color.White, .25f to BrandMint,
                     .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
