@@ -10,6 +10,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CaptureLoopTest {
+    @Test fun playbackJitterKeepsGenerationAndOnlyLoopSettles() {
+        val clock = CaptureTimeline(1000)
+        val first = clock.block(920, 640)
+        val next = clock.block(958, 640)
+        assertEquals(first.generation, next.generation)
+        assertEquals(960.0, next.clipMs, 0.0)
+        val wrapped = clock.block(2, 640)
+        assertTrue(wrapped.endsPrevious)
+        assertEquals(0L, wrapped.firstSample)
+        val seek = clock.block(700, 640)
+        assertFalse(seek.endsPrevious)
+        assertTrue(seek.generation > wrapped.generation)
+    }
     @Test fun releaseTimeoutKeepsNextMicrophoneWaiting() {
         val reading = CountDownLatch(1)
         val stopped = CountDownLatch(1)

@@ -62,3 +62,98 @@ class SyntheticReplay(unittest.TestCase):
     def test_unusable_template(self):
         with self.assertRaisesRegex(ValueError, "no usable pitch"):
             template(np.zeros(RATE), "silence")
+
+
+class CandidateReplay(unittest.TestCase):
+    def test_phrase_volume_credit(self):
+        import runpy
+        from replay import replay_v2
+        vector = runpy.run_path(str(Path(__file__).parent / "fixtures/APP-007/generate.py"))["vector"]
+        ref, mic, model, settings, anchors = vector("speaker")
+        settings["singPitchV2"] = 1
+        mic[3200:4800] += .25 * np.sin(2*np.pi*400*np.arange(1600)/16000)
+        mic[4800:11200] += np.tile([.25, -.25], 3200)
+        for pitch, expected in [(400, 6400), (530, 0)]:
+            for frame in model["frames"]:
+                if frame["hz"]:
+                    frame["hz"] = pitch
+            result = replay_v2(ref, mic, model, settings, anchors)
+            self.assertEqual(result["totalSamples"], expected)
+
+        # The 2 s phrase limit splits this continuous template at 2200 ms.
+        ref, base, model, settings, anchors = vector("speaker")
+        recording = np.tile(base, 3)
+        recording[3200:9600] = mic[3200:9600]
+        recording[33600:35200] += np.tile([.25, -.25], 800)
+        recording[35200:41600] = mic[3200:9600]
+        model["frames"] = [dict(timeMs=t, hz=400 if 200 <= t < 2600 else None)
+                           for t in range(0, 3000, 10)]
+        settings["singPitchV2"] = 1
+        result = replay_v2(np.tile(ref, 3), recording, model, settings, anchors)
+        intervals = [i for row in result["trace"] for i in row["intervals"]]
+        self.assertEqual(intervals, [[s, s+160] for start, end in ((3200, 9600), (33600, 41600))
+                                     for s in range(start, end, 160)])
+
+    def test_low_octave(self):
+        import runpy
+        from replay import replay_v2
+        gen = runpy.run_path(str(Path(__file__).parent / "fixtures/APP-007/generate.py"))
+        ref, mic, model, settings, anchors = gen["vector"]("speaker")
+        t = np.arange(6400) / 16000
+        mic[3200:9600] += .25 * np.sin(2*np.pi*80*t)
+        for frame in model["frames"]:
+            if frame["hz"]:
+                frame["hz"] = 160
+        settings["singPitchV2"] = 60
+        self.assertGreater(replay_v2(ref, mic, model, settings, anchors)["totalSamples"], 5000)
+
+    def test_frozen_cli_vectors(self):
+        import tarfile
+        root = Path(__file__).parent / "fixtures" / "APP-007"
+        with tempfile.TemporaryDirectory() as tmp, tarfile.open(root / "open-vectors.tgz") as archive:
+            for entry in json.loads((root / "index.json").read_text()):
+                name = entry["trialId"]
+                directory = Path(tmp) / name
+                directory.mkdir()
+                for filename in ("input.json", "reference.wav", "recording.wav", "expected.json"):
+                    data = archive.extractfile(f"./{name}/{filename}").read()
+                    (directory / filename).write_bytes(data)
+                    if filename.endswith(".wav"):
+                        self.assertEqual(hashlib.sha256(data).hexdigest(), entry[Path(filename).stem])
+                output = directory / "result.json"
+                subprocess.run([sys.executable, "-B", Path(__file__).with_name("replay.py"),
+                                directory / "reference.wav", directory / "recording.wav",
+                                "--trial-id", name, "--output", output], check=True)
+                actual = json.loads(output.read_text())
+                expected = json.loads((directory / "expected.json").read_text())
+                self.assertEqual(actual["phrases"], expected["phrases"])
+                self.assertEqual(actual["totalSamples"], entry["totalSamples"])
+                self.assertEqual(len(actual["trace"]), len(expected["trace"]))
+                for row, golden in zip(actual["trace"], expected["trace"]):
+                    for key, value in golden.items():
+                        if isinstance(value, float):
+                            self.assertAlmostEqual(row[key], value, places=6)
+                        else:
+                            self.assertEqual(row[key], value)
+
+    def test_open_vectors(self):
+        from replay import replay_v2
+        import runpy
+        root = Path(__file__).parent / "fixtures" / "APP-007"
+        fixtures = runpy.run_path(str(root / "generate.py"))
+        for name, expected in {
+            "speaker": 0, "claps": 1280, "quiet": 0, "octave": 6400,
+            "mixed60": 0, "mixed61": 6400, "mixed80": 6400, "one80": 0,
+            "high100": 0, "vibrato": 6400, "slow": 6400, "late": 0,
+            "drop": 0, "delay": 6400,
+        }.items():
+            with self.subTest(name=name):
+                ref, mic, model, settings, anchors = fixtures["vector"](name)
+                baseline = replay_v2(ref, mic, model, settings, anchors)
+                self.assertEqual(baseline["totalSamples"], expected)
+                self.assertEqual(baseline, replay_v2(ref, mic, model, settings,
+                                                     anchors, chunk_size=73))
+                if name != "drop":
+                    split = [dict(anchors[0], naturalEnd=False),
+                             dict(anchors[0], fileSample=3408, firstSample=3408, clipMs=213)]
+                    self.assertEqual(baseline, replay_v2(ref, mic, model, settings, split))

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
+import com.singalarm.system.SingingSettings
 import com.singalarm.system.RING_CHANNEL_ID
 import com.singalarm.system.ensureRingChannel
 
@@ -48,7 +49,6 @@ internal const val BRAND_LAUNCH_ANIMATION_KEY = "brandLaunchAnimation"
 
 internal object SettingsRanges {
     val durationSeconds = 5..60
-    val pitchPercent = 1..30
     val percent = 0..100
 }
 
@@ -56,16 +56,17 @@ internal object SettingsRanges {
 internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,open:(String)->Unit,vibrate:(Boolean)->Unit){
     val ctx=LocalContext.current
     val prefs=Prefs.shared(ctx)
+    val snapshot = SingingSettings.read(prefs::getInt)
     var expanded by remember{ mutableStateOf("") }
     var choosingTheme by rememberSaveable { mutableStateOf(false) }
     val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
     @Composable fun divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String,bounds:Boolean=false){
-        var value by remember{mutableIntStateOf(prefs.getInt(key,default))}
+        var value by remember{mutableIntStateOf(prefs.getInt(key,default).coerceIn(range))}
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(label, Modifier.weight(1f))
-            Text("$value$suffix")
+            Text(if (key == SingingSettings.VOLUME && value == 0) "最低" else "$value$suffix")
         }
         Column(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)){
             PrototypeSlider(value.toFloat(), {
@@ -73,6 +74,16 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                 prefs.edit().putInt(key, value).apply()
                 Prefs.mirrorSettings(ctx)
             }, range.first.toFloat()..range.last.toFloat())
+            when (key) {
+                SingingSettings.VOLUME -> Text(if (value == 0) "声音略高于当前铃声即可。" else "档位越高，你的声音需要越响。")
+                SingingSettings.PITCH -> Text(when (value) {
+                    0 -> "只看音量。说话、拍手都可以累计达标时长。"
+                    in 1..59 -> "每句唱准部分音即可，可以整句高或低一个八度。"
+                    60 -> "跟上旋律即可，整句高或低一个八度都可以。"
+                    100 -> "按原曲实际音高唱，允许轻微偏差。"
+                    else -> "难度越高，每句需要唱在原曲实际八度上的音越多。"
+                })
+            }
             if(bounds)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                 listOf(range.first,range.last).forEach{Text("$it$suffix",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             }
@@ -85,14 +96,8 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     if (recognition) {
         group("基础识别规则") {
             level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true)
-            level("音高容差","pitch",10,SettingsRanges.pitchPercent,"%",true)
-        }
-        group("声音识别参数") {
-            level("最低音量","minimum",20,SettingsRanges.percent,"%",true)
-            level("人声灵敏度 · 待标定","sensitivity",60,SettingsRanges.percent,"%")
-        }
-        group("旋律匹配") {
-            level("匹配阈值 · 待标定","match",75,SettingsRanges.percent,"%")
+            level("音量",SingingSettings.VOLUME,snapshot.volume,SettingsRanges.percent,"%",true)
+            level("音调",SingingSettings.PITCH,snapshot.pitch,SettingsRanges.percent,"%",true)
         }
         return
     }
@@ -139,7 +144,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     Spacer(Modifier.height(6.dp))
     heading("跟唱识别")
     Spacer(Modifier.height(10.dp))
-    RecognitionCard(prefs.getInt("duration", 10), prefs.getInt("pitch", 10)) {
+    RecognitionCard(prefs.getInt("duration", 10), snapshot) {
         open("识别参数")
     }
     Spacer(Modifier.height(sectionGap))
@@ -217,7 +222,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
 }
 
 @Composable
-private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
+private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -> Unit) {
     val theme = LocalAppTheme.current
     val accent = MaterialTheme.colorScheme.primary
     val foreground = MaterialTheme.colorScheme.onSurface
@@ -252,7 +257,7 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
         Row(Modifier.fillMaxWidth().background(Color(theme.background).copy(alpha = 220 / 255f), statsShape)
             .border(1.dp, Color(theme.border), statsShape).padding(vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun metric(label: String, value: Int, unit: String) {
+            @Composable fun metric(label: String, value: String, unit: String) {
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -262,9 +267,10 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
                     }
                 }
             }
-            metric("跟唱时长", duration, "秒")
+            metric("跟唱时长", duration.toString(), "秒")
             Spacer(Modifier.width(1.dp).height(30.dp).background(Color(theme.border)))
-            metric("音高容差", pitch, "%")
+            metric("音量", if (settings.volume == 0) "最低" else "${settings.volume}%", "")
+            metric("音调", settings.pitch.toString(), "%")
         }
     }
 }

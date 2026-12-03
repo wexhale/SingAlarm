@@ -164,7 +164,7 @@ fun AlarmApp(foregroundEntry: Int) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         AppHeader(page, side, onBack={back()}, onAdd={
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
-                vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10))
+                vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
             page="新增闹钟"
         }, onSave={
             if(page=="重复"){ draft=repeatDraft;back() }
@@ -256,7 +256,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         scope.launch { repository.updateAllVibration(enabled);prefs.edit().putBoolean("vibration",enabled).apply() }
                     })
                     "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks),defaultUri){ singing ->
-                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10)),settingsBars=true)
+                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)),settingsBars=true)
                     }
                     "首次授权" -> {
                         Text("请开启「允许通知」和「闹钟和提醒」。要在锁屏上显示响铃页，请检查下方的「闹钟响铃」设置。跟唱解锁还需允许使用麦克风。")
@@ -273,7 +273,7 @@ fun AlarmApp(foregroundEntry: Int) {
             val track = tracks.firstOrNull { it.uri==defaultUri && it.status=="就绪" }
                 ?: tracks.firstOrNull { it.status=="就绪" }
             if(track == null) toast("请先在铃声库完成一首歌曲的旋律分析")
-            else RingActivity.preview(ctx,Alarm(ringUri=track.uri,singing=true,targetSeconds=prefs.getInt("duration",10)))
+            else RingActivity.preview(ctx,Alarm(ringUri=track.uri,singing=true,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)))
         },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp)){Text("测试识别效果")}
         if(root) AppNav(page,side){page=it}
     }
