@@ -265,19 +265,25 @@ fun AlarmApp(foregroundEntry: Int) {
         dismissButton={TextButton({dialog=""}){Text("取消")}})
     else if (dialog.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
-            Column(Modifier.padding(vertical = 16.dp)) {
-                Text(selected.timeText() + " 闹钟", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.headlineSmall)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(selected.timeText() + " 闹钟", Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleMedium)
                 AlarmActionRow(if (selected.skipAt > System.currentTimeMillis()) "恢复下次响铃" else "跳过下一次响铃") {
-                val skip=if(selected.skipAt>System.currentTimeMillis()) 0 else selected.nextOccurrence(System.currentTimeMillis())?:0
-                save(selected.copy(skipAt=skip,enabled=selected.repeat!="仅一次" || skip==0L));dialog=""
+                    val now = System.currentTimeMillis()
+                    val skip = if (selected.skipAt > now) 0L else selected.nextOccurrence(now) ?: 0L
+                    save(selected.copy(skipAt = skip, enabled = selected.repeat != "仅一次" || skip == 0L))
+                    dialog = ""
                 }
                 AlarmActionRow("完全关闭闹钟") {
                     save(selected.copy(enabled = false, skipAt = 0))
                     dialog = ""
                 }
-                TextButton(onClick = { dialog = "" }, modifier = Modifier.align(Alignment.End).padding(end = 16.dp)) {
-                    Text("取消")
+                TextButton(onClick = { dialog = "" }) {
+                    Text("取消", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -286,10 +292,16 @@ fun AlarmApp(foregroundEntry: Int) {
 
 @Composable
 private fun AlarmActionRow(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium)
     }
 }
 
