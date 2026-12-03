@@ -1,5 +1,6 @@
 package com.singalarm.ui.brand
 
+import com.singalarm.ui.LocalAppTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -46,6 +47,7 @@ internal object BrandTiming {
 
 @Composable
 internal fun BrandLaunch(active: Boolean, finish: () -> Unit, content: @Composable () -> Unit) {
+    val theme = LocalAppTheme.current
     val clock = remember { Animatable(0f) }
     val onFinish by rememberUpdatedState(finish)
     LaunchedEffect(active) {
@@ -55,13 +57,13 @@ internal fun BrandLaunch(active: Boolean, finish: () -> Unit, content: @Composab
         }
     }
     val entrance = if (active) BrandTiming.entrance(clock.value) else 1f
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color(theme.background))) {
         if (active) {
             Column(Modifier.align(Alignment.Center).graphicsLayer { alpha = 1f - entrance },
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 LaunchWave(clock.value)
                 Spacer(Modifier.height(12.dp))
-                Text("SingAlarm", fontSize = 28.sp, color = BrandMint,
+                Text("SingAlarm", fontSize = 28.sp, color = Color(theme.accent),
                     modifier = Modifier.graphicsLayer {
                         val progress = BrandTiming.title(clock.value)
                         alpha = progress
@@ -76,10 +78,11 @@ internal fun BrandLaunch(active: Boolean, finish: () -> Unit, content: @Composab
     }
 }
 
-private val BrandMint = Color(0xff32efd6)
+
 
 @Composable
 private fun LaunchWave(time: Float) {
+    val theme = LocalAppTheme.current
     // Three packets with progressively taller, irregular peaks in a 320 x 80 viewport.
     val path = remember {
         val wave = "M8,40 H26 L29,39 31,42 34,32 37,43 40,23 41,55 44,39 46,36 49,44 " +
@@ -103,19 +106,19 @@ private fun LaunchWave(time: Float) {
         val light = BrandTiming.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(path, BrandMint, alpha = .14f, style = stroke(1.7f))
-            drawPath(lit, BrandMint, alpha = .04f * light, style = stroke(14f))
-            drawPath(lit, BrandMint, alpha = .09f * light, style = stroke(8f))
-            drawPath(lit, BrandMint, alpha = .28f * light, style = stroke(4f))
-            drawPath(lit, BrandMint, alpha = light, style = stroke(1.7f))
-            drawPath(lit, Color(0xffbefff1), alpha = light * .8f, style = stroke(.75f))
+            drawPath(path, Color(theme.accent), alpha = .14f, style = stroke(1.7f))
+            drawPath(lit, Color(theme.accent), alpha = .04f * light, style = stroke(14f))
+            drawPath(lit, Color(theme.accent), alpha = .09f * light, style = stroke(8f))
+            drawPath(lit, Color(theme.accent), alpha = .28f * light, style = stroke(4f))
+            drawPath(lit, Color(theme.accent), alpha = light, style = stroke(1.7f))
+            drawPath(lit, Color(theme.foreground), alpha = light * .8f, style = stroke(.75f))
 
             val tip = BrandTiming.tip(time)
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
-                drawCircle(BrandMint, 4f, center, alpha = .23f * tip)
-                drawCircle(BrandMint, .85f + 1.7f * tip, center, alpha = tip)
-                drawCircle(Color(0xffecfffa), .85f + .6f * tip, center, alpha = tip)
+                drawCircle(Color(theme.accent), 4f, center, alpha = .23f * tip)
+                drawCircle(Color(theme.accent), .85f + 1.7f * tip, center, alpha = tip)
+                drawCircle(Color(theme.foreground), .85f + .6f * tip, center, alpha = tip)
             }
             val scan = BrandTiming.scan(time)
             if (scan > 0f && scan < 1f) {
@@ -123,8 +126,8 @@ private fun LaunchWave(time: Float) {
                 val from = Offset(head - 32f, 40f)
                 val to = Offset(head, 40f)
                 clipRect(8f, 0f, 312f, 80f) {
-                    drawLine(BrandMint, from, to, strokeWidth = 3f, alpha = .22f)
-                    drawLine(BrandMint, from, to, strokeWidth = 1.25f)
+                    drawLine(Color(theme.accent), from, to, strokeWidth = 3f, alpha = .22f)
+                    drawLine(Color(theme.accent), from, to, strokeWidth = 1.25f)
                 }
             }
         }

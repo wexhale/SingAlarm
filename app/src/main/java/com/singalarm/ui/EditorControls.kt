@@ -26,10 +26,11 @@ internal fun durationLabel(n:Int)=if(n%60==0)"${n/60} 分钟" else "$n 秒"
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PrototypeSlider(value:Float,onValueChange:(Float)->Unit,valueRange:ClosedFloatingPointRange<Float>,modifier:Modifier=Modifier){
+    val theme = LocalAppTheme.current
     Slider(value=value,onValueChange=onValueChange,valueRange=valueRange,modifier=modifier.fillMaxWidth().height(44.dp),
         thumb={Spacer(Modifier.size(16.dp).background(ProtoAccent,CircleShape))},
         track={state->
-            Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xff59625f),CircleShape)){
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Color(theme.border),CircleShape)){
                 Spacer(Modifier.fillMaxWidth(((state.value-valueRange.start)/(valueRange.endInclusive-valueRange.start)).coerceIn(0f,1f))
                     .fillMaxHeight().background(ProtoAccent,CircleShape))
             }
@@ -38,6 +39,7 @@ internal fun PrototypeSlider(value:Float,onValueChange:(Float)->Unit,valueRange:
 
 @Composable
 internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
+    val theme = LocalAppTheme.current
     val ctx=LocalContext.current
     val prefs=remember{Prefs.shared(ctx)}
     val repository = remember(ctx) { AlarmRepository(ctx) }
@@ -71,27 +73,27 @@ internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxSize().background(ProtoBackground)){
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
-                IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回")}
+                IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
                 Text("标签",Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-                IconButton({target="";input="";mode="新增"}){Icon(Icons.Outlined.Add,"新增标签")}
+                IconButton({target="";input="";mode="新增"}){Icon(Icons.Outlined.Add,"新增标签",tint=Color(theme.muted))}
             }
-            HorizontalDivider(color=Color(0xff303638))
+            HorizontalDivider(color=Color(theme.border))
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=20.dp)
                 .clip(RoundedCornerShape(14.dp)),verticalArrangement=Arrangement.spacedBy(1.dp)){
                 val rows:List<String?> = listOf("")+names+if(mode=="新增")listOf(null) else emptyList()
                 rows.forEach{ name->
                     val editing=(name==null && mode=="新增") || (name!=null && name.isNotEmpty() && name==target && (mode=="修改" || mode=="删除"))
-                    Row(Modifier.fillMaxWidth().background(Color(0xff1c2022)).heightIn(min=58.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Row(Modifier.fillMaxWidth().background(Color(theme.card)).heightIn(min=58.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
                         if(editing){
                             if(mode=="删除")Text("删除「$name」？",Modifier.weight(1f))
                             else OutlinedTextField(input,{input=it.take(60)},Modifier.weight(1f),singleLine=true,placeholder={Text("标签名称")})
-                            IconButton({commit()},enabled=!busy){Icon(Icons.Outlined.Check,"确认")}
-                            IconButton({mode=""}){Icon(Icons.Outlined.Close,"取消")}
+                            IconButton({commit()},enabled=!busy){Icon(Icons.Outlined.Check,"确认",tint=Color(theme.muted).copy(alpha=if(busy) .38f else 1f))}
+                            IconButton({mode=""}){Icon(Icons.Outlined.Close,"取消",tint=Color(theme.muted))}
                         } else if(name!=null){
                             Text(name.ifEmpty{"无标签"}+if(draft.label==name)"　✓" else "",Modifier.weight(1f).clickable{update(draft.copy(label=name));close()}.padding(vertical=15.dp))
                             if(name.isNotEmpty()){
-                                IconButton({target=name;input=name;mode="修改"}){Icon(Icons.Outlined.Edit,"重命名 $name")}
-                                IconButton({target=name;mode="删除"}){Icon(Icons.Outlined.Delete,"删除 $name")}
+                                IconButton({target=name;input=name;mode="修改"}){Icon(Icons.Outlined.Edit,"重命名 $name",tint=Color(theme.muted))}
+                                IconButton({target=name;mode="删除"}){Icon(Icons.Outlined.Delete,"删除 $name",tint=Color(theme.muted))}
                             }
                         }
                     }
@@ -103,6 +105,7 @@ internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
 
 @Composable
 internal fun TimingSheet(draft:Alarm,snooze:Boolean,apply:(Alarm)->Unit,close:()->Unit){
+    val theme = LocalAppTheme.current
     val initial=if(snooze)draft.snoozeSeconds else draft.durationSeconds
     val times=remember(initial){val base=(30..60).toList()+(1..30).map{it*60};if(initial in base)base else base+initial}
     var seconds by rememberSaveable{mutableIntStateOf(initial)}
@@ -110,13 +113,13 @@ internal fun TimingSheet(draft:Alarm,snooze:Boolean,apply:(Alarm)->Unit,close:()
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.BottomCenter){
             Spacer(Modifier.matchParentSize().clickable(onClick=close))
-            Column(Modifier.fillMaxWidth().background(Color(0xff1c2022),RoundedCornerShape(topStart=20.dp,topEnd=20.dp)).padding(bottom=20.dp)){
+            Column(Modifier.fillMaxWidth().background(Color(theme.card),RoundedCornerShape(topStart=20.dp,topEnd=20.dp)).padding(bottom=20.dp)){
                 Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回")}
+                    IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
                     Text(if(snooze)"再响" else "响铃时长",Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-                    IconButton({apply(if(snooze)draft.copy(snoozeSeconds=seconds,snoozeCount=count) else draft.copy(durationSeconds=seconds))}){Icon(Icons.Outlined.Check,"应用")}
+                    IconButton({apply(if(snooze)draft.copy(snoozeSeconds=seconds,snoozeCount=count) else draft.copy(durationSeconds=seconds))}){Icon(Icons.Outlined.Check,"应用",tint=Color(theme.muted))}
                 }
-                HorizontalDivider(color=Color(0xff303638))
+                HorizontalDivider(color=Color(theme.border))
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=20.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                     TimingWheel(if(snooze)"间隔" else "时长",times.indexOf(initial),times.size,Modifier.weight(1f),
                         {i->if(i<=30)"${times[i]} 秒" else durationLabel(times[i])},{seconds=times[it]})
@@ -129,13 +132,14 @@ internal fun TimingSheet(draft:Alarm,snooze:Boolean,apply:(Alarm)->Unit,close:()
 
 @Composable
 private fun TimingWheel(caption:String,initial:Int,count:Int,modifier:Modifier,label:(Int)->String,change:(Int)->Unit){
+    val theme = LocalAppTheme.current
     Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){
-        Text(caption,color=Color(0xffaab5ae))
+        Text(caption,color=Color(theme.muted))
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().height(220.dp),contentAlignment=Alignment.Center){
-            Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff30463f),RoundedCornerShape(12.dp)))
+            Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(theme.gradientStart),RoundedCornerShape(12.dp)))
             WheelPicker(initial, count, 44.dp, modifier = Modifier.fillMaxWidth(), change = change) { i, selected ->
-                Text(label(i), color = if (i == selected) ProtoAccent else Color(0xffa3aaa7),
+                Text(label(i), color = if (i == selected) ProtoAccent else Color(theme.muted),
                     fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal)
             }
         }

@@ -110,7 +110,7 @@ internal fun LibraryImportButton(dao: AlarmDao, tracks: List<Track>) {
             else Toast.makeText(ctx, "该音频已在铃声库中", Toast.LENGTH_LONG).show()
         }
     }
-    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频") }
+    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** 导入单个音频；重复（同 URI 或同名）时返回 false。 */
@@ -197,6 +197,7 @@ internal fun Library(
     defaultUri: String,
     defaultChanged: (String) -> Unit
 ) {
+    val theme = LocalAppTheme.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -365,7 +366,7 @@ internal fun Library(
         }
     }
 
-    val muted = Color(0xffabc0b9)
+    val muted = Color(theme.muted)
     val shape = RoundedCornerShape(10.dp)
     val matches = tracks.filter { it.name.contains(query.trim(), true) || it.artist.contains(query.trim(), true) }
     val ready = matches.filter { it.status == "就绪" }
@@ -375,16 +376,16 @@ internal fun Library(
         BasicTextField(
             query, { query = it },
             Modifier.fillMaxWidth()
-                .background(Color(0x08ffffff), shape)
-                .border(1.dp, Color(0xff303638), shape)
+                .background(Color(theme.foreground).copy(alpha = 8 / 255f), shape)
+                .border(1.dp, Color(theme.border), shape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             singleLine = true,
-            textStyle = TextStyle(color = Color(0xffecf4f0), fontSize = 16.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xffa2f5da)),
+            textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(theme.accent)),
             decorationBox = { inner ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("输入关键词", color = Color(0xff9ba5a1), fontSize = 16.sp)
+                        if (query.isEmpty()) Text("输入关键词", color = Color(theme.muted), fontSize = 16.sp)
                         inner()
                     }
                     Icon(Icons.Default.Search, "搜索歌曲或歌手", Modifier.size(20.dp), tint = muted)
@@ -394,15 +395,15 @@ internal fun Library(
         Spacer(Modifier.height(10.dp))
         Row(
             Modifier.fillMaxWidth().clip(shape)
-                .background(Color(0x0dffffff), shape)
-                .border(1.dp, Color(0xff303638), shape)
+                .background(Color(theme.foreground).copy(alpha = 13 / 255f), shape)
+                .border(1.dp, Color(theme.border), shape)
                 .clickable(enabled = !importing) { oneClickImport() }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Default.FileUpload, null, Modifier.size(20.dp), tint = ProtoAccent)
-            Text("一键导入本地音频", Modifier.weight(1f), color = Color(0xffecf4f0), fontSize = 15.sp)
+            Icon(Icons.Default.FileUpload, null, Modifier.size(20.dp), tint = muted)
+            Text("一键导入本地音频", Modifier.weight(1f), color = Color(theme.foreground), fontSize = 15.sp)
             if (importing) CircularProgressIndicator(Modifier.size(18.dp), color = ProtoAccent, strokeWidth = 2.dp)
             else Text("导入", color = ProtoAccent, fontSize = 14.sp)
         }
@@ -415,7 +416,7 @@ internal fun Library(
                 Column(Modifier.onSizeChanged { used = with(density) { it.height.toDp() } }) {
                     Text(
                         "已分析", Modifier.padding(top = 14.dp, bottom = 8.dp),
-                        color = Color(0xffecf4f0), fontSize = 16.sp, fontWeight = FontWeight.Bold
+                        color = Color(theme.foreground), fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                     ready.forEach { track ->
                         val active = playing == track.uri
@@ -424,11 +425,11 @@ internal fun Library(
                             Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
                                 .background(
                                     Brush.linearGradient(
-                                        if (active) listOf(Color(0x1981e6c7), Color(0x12979bea))
-                                        else listOf(Color(0x0de3fffa), Color(0x098799ce))
+                                        if (active) listOf(Color(theme.accent).copy(alpha = 25 / 255f), Color(theme.muted).copy(alpha = 18 / 255f))
+                                        else listOf(Color(theme.foreground).copy(alpha = 13 / 255f), Color(theme.muted).copy(alpha = 9 / 255f))
                                     )
                                 )
-                                .border(1.dp, if (active) Color(0x5593efd3) else Color(0x22b5d2cd), card)
+                                .border(1.dp, if (active) Color(theme.accent).copy(alpha = 85 / 255f) else Color(theme.border).copy(alpha = 34 / 255f), card)
                                 .combinedClickable(
                                     onClick = { play(track) },
                                     onLongClick = {
@@ -443,7 +444,7 @@ internal fun Library(
                             LibrarySpectrum(track.name, active)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
-                                    track.name, fontSize = 16.sp, color = Color(0xffecf4f0),
+                                    track.name, fontSize = 16.sp, color = Color(theme.foreground),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
@@ -455,7 +456,7 @@ internal fun Library(
                                 Icon(
                                     if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     (if (active) "暂停" else "试听") + track.name,
-                                    tint = Color(0xffa2f5da)
+                                    tint = Color(theme.accent)
                                 )
                             }
                         }
@@ -463,15 +464,15 @@ internal fun Library(
                     }
                     Text(
                         "未分析", Modifier.padding(top = 8.dp, bottom = 8.dp),
-                        color = Color(0xffecf4f0), fontSize = 16.sp, fontWeight = FontWeight.Bold
+                        color = Color(theme.foreground), fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                     pending.forEach { track ->
                         val busy = track.status == "分析中" || track.status == "等待分析"
                         val card = RoundedCornerShape(16.dp)
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
-                                .background(Brush.linearGradient(listOf(Color(0x0de3fffa), Color(0x098799ce))))
-                                .border(1.dp, Color(0x22b5d2cd), card)
+                                .background(Brush.linearGradient(listOf(Color(theme.foreground).copy(alpha = 13 / 255f), Color(theme.muted).copy(alpha = 9 / 255f))))
+                                .border(1.dp, Color(theme.border).copy(alpha = 34 / 255f), card)
                                 .combinedClickable(
                                     onClick = { startAnalysis(track) },
                                     onLongClick = {
@@ -486,7 +487,7 @@ internal fun Library(
                             LibrarySpectrum(track.name, false)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
-                                    track.name, fontSize = 16.sp, color = Color(0xffecf4f0),
+                                    track.name, fontSize = 16.sp, color = Color(theme.foreground),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text("本地音频 · " + formatDuration(track.durationMs), fontSize = 12.sp, color = muted)
@@ -494,14 +495,14 @@ internal fun Library(
                                     val percent = progress[track.uri]
                                     Text(
                                         if (percent != null) "分析进度 $percent%" else "正在分析…",
-                                        fontSize = 11.sp, color = ProtoAccent
+                                        fontSize = 11.sp, color = Color(theme.pending)
                                     )
                                 }
                             }
                             if (busy) {
                                 CircularProgressIndicator(
                                     Modifier.size(22.dp).padding(end = 6.dp),
-                                    color = ProtoAccent, strokeWidth = 2.dp
+                                    color = Color(theme.pending), strokeWidth = 2.dp
                                 )
                             } else {
                                 TextButton(
@@ -548,6 +549,7 @@ internal fun Library(
 
 @Composable
 private fun LibrarySpectrum(name: String, playing: Boolean) {
+    val theme = LocalAppTheme.current
     val phase = if (playing) {
         val animation = rememberInfiniteTransition(label = "试听频谱")
         animation.animateFloat(
@@ -560,7 +562,7 @@ private fun LibrarySpectrum(name: String, playing: Boolean) {
             val scale = if (playing) .62 + .38 * kotlin.math.cos(phase + i * .7) else 1.0
             val height = (size.height * (.2 + .7 * kotlin.math.abs(kotlin.math.sin((i + 1) * (name.length + .8)))) * scale).toFloat()
             drawRoundRect(
-                Brush.verticalGradient(listOf(Color(0xff9cebd4), Color(0xff8a98c3))),
+                Brush.verticalGradient(listOf(Color(theme.accent), Color(theme.muted))),
                 androidx.compose.ui.geometry.Offset(i * 4.8.dp.toPx(), (size.height - height) / 2),
                 androidx.compose.ui.geometry.Size(3.dp.toPx(), height),
                 androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())

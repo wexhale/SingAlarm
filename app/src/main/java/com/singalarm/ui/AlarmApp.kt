@@ -39,7 +39,7 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f)); Text(value, color = MaterialTheme.colorScheme.primary)
-        Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp))
+        Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -54,6 +54,7 @@ private fun List<String>.permissionLabels() = joinToString("、") {
 
 @Composable
 fun AlarmApp(foregroundEntry: Int) {
+    val theme = LocalAppTheme.current
     val ctx = LocalContext.current
     val dao = remember { Store.get(ctx).dao() }
     val repository = remember(ctx) { AlarmRepository(ctx) }
@@ -156,8 +157,7 @@ fun AlarmApp(foregroundEntry: Int) {
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置" -> Color(0xff080b0e)
-        "权限管理" -> Color(0xff0e1414)
+        "设置", "权限管理" -> MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
@@ -179,8 +179,8 @@ fun AlarmApp(foregroundEntry: Int) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportHeight=maxHeight
             key(page) { Column(Modifier.fillMaxSize()
-                .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff1d2829),Color(0xff171b20),Color(0xff101313)))) else Modifier)
-                .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xff232729),Color(0xff101213)))) else Modifier)
+                .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
+                .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(page=="铃声库") Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(page=="权限管理") 15.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
@@ -308,11 +308,12 @@ internal fun Toggle(label:String, value:Boolean, change:(Boolean)->Unit) {
 
 @Composable
 internal fun Spectrum(modifier:Modifier) {
+    val theme = LocalAppTheme.current
     Canvas(modifier) {
         for(i in 0..19) {
             val x=(i+0.5f)*size.width/20
             val h=(0.12f+0.75f*kotlin.math.abs(sin(i*1.9f))*sin((i+1)*Math.PI.toFloat()/21))*size.height/2
-            drawLine(Color(0xffa8f1cd),Offset(x,size.height/2-h),Offset(x,size.height/2+h),size.width/36)
+            drawLine(Color(theme.accent),Offset(x,size.height/2-h),Offset(x,size.height/2+h),size.width/36)
         }
     }
 }

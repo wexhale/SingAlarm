@@ -25,19 +25,20 @@ internal data class DialogAction(val label: String, val action: () -> Unit)
 
 @Composable
 internal fun SingAlarmDialog(title: String, actions: List<DialogAction>, onDismiss: () -> Unit) {
-    val card = Color(0xff212426)
+    val theme = LocalAppTheme.current
+    val card = Color(theme.card)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
         Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(22.dp))) {
             Text(
                 title,
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 24.dp),
-                color = Color(0xffecf4f0),
+                color = Color(theme.foreground),
                 fontSize = 18.sp,
                 lineHeight = 24.sp,
                 fontWeight = FontWeight.SemiBold
             )
             actions.forEach { item ->
-                HorizontalDivider(color = Color(0x33ffffff))
+                HorizontalDivider(color = Color(theme.foreground).copy(alpha = 51 / 255f))
                 Box(
                     Modifier.fillMaxWidth().height(56.dp).clickable { item.action() },
                     contentAlignment = Alignment.Center

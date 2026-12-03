@@ -25,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,8 +57,10 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     val ctx=LocalContext.current
     val prefs=Prefs.shared(ctx)
     var expanded by remember{ mutableStateOf("") }
+    var choosingTheme by rememberSaveable { mutableStateOf(false) }
+    val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
-    @Composable fun divider() = HorizontalDivider(color = Color(0xff232c32))
+    @Composable fun divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String,bounds:Boolean=false){
         var value by remember{mutableIntStateOf(prefs.getInt(key,default))}
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -70,7 +74,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                 Prefs.mirrorSettings(ctx)
             }, range.first.toFloat()..range.last.toFloat())
             if(bounds)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                listOf(range.first,range.last).forEach{Text("$it$suffix",style=MaterialTheme.typography.bodySmall,color=Color(0xffaab5ae))}
+                listOf(range.first,range.last).forEach{Text("$it$suffix",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             }
         }
     }
@@ -94,28 +98,28 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     }
     val compact = LocalConfiguration.current.screenWidthDp <= 375
     val sectionGap = if (compact) 22.dp else 26.dp
-    val muted = Color(0xff9aa8ad)
-    val accent = Color(0xff45e0b5)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
     @Composable fun heading(title: String) {
         Text(title, color = muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
     }
     @Composable fun card(content: @Composable ColumnScope.() -> Unit) {
         val shape = RoundedCornerShape(20.dp)
-        Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xff11161a))
-            .border(1.dp, Color(0xff232c32), shape), content = content)
+        Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape), content = content)
     }
     @Composable fun item(label: String, subtitle: String, icon: ImageVector?, interaction: Modifier,
                          trailing: @Composable () -> Unit) {
         Row(Modifier.fillMaxWidth().then(interaction).heightIn(min = 60.dp)
             .padding(horizontal = if (compact) 13.dp else 15.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) Box(Modifier.size(32.dp).background(Color(0xff1c252b), RoundedCornerShape(10.dp)),
+            if (icon != null) Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(17.dp), tint = Color(0xffb9c7c4))
+                Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Color(0xfff2f7f5))
-                Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = muted)
+                Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = muted)
             }
             trailing()
         }
@@ -128,7 +132,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                     if (badge == null) Modifier else Modifier.background(badge.copy(alpha = .12f), RoundedCornerShape(50))
                         .padding(horizontal = 8.dp, vertical = 2.dp)), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = badge ?: muted, fontSize = if (badge == null) 13.5.sp else 11.5.sp)
-                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = Color(0xff6d7b80))
+                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -174,12 +178,31 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     divider()
     val pending = permissionStatuses().values.count { !it.ready }
     link("权限管理","麦克风、通知与系统限制", Icons.Outlined.Shield,
-        if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(0xfff0b45a)){open("权限管理")}
+        if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(theme.pending)){open("权限管理")}
     divider()
     val version = remember(ctx) { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName.orEmpty() }
     link("检查更新", if (expanded == "update") "尚未配置更新来源" else "轻触检查是否有新版本", Icons.Outlined.Refresh, version){expanded="update"}
     divider()
     link("关于 SingAlarm","版本、帮助与隐私说明", Icons.Outlined.Info){open("关于")}
+    divider()
+    link("主题配色", "", Icons.Outlined.Palette, theme.label) { choosingTheme = true }
+    }
+    if (choosingTheme) {
+        AlertDialog(onDismissRequest = { choosingTheme = false }, title = { Text("主题配色") },
+            confirmButton = {}, text = {
+                Column(Modifier.selectableGroup()) {
+                    AppTheme.values().forEach { option ->
+                        val selected = option == theme
+                        Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
+                            Prefs.dpSettings(ctx).edit().putString(AppTheme.KEY, option.id).apply()
+                            choosingTheme = false
+                        }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected, onClick = null)
+                            Text(option.label, Modifier.padding(start = 12.dp))
+                        }
+                    }
+                }
+            })
     }
     Spacer(Modifier.height(22.dp))
     confirm?.let { enabling ->
@@ -195,42 +218,43 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
 
 @Composable
 private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
-    val accent = Color(0xff45e0b5)
-    val foreground = Color(0xfff2f7f5)
+    val theme = LocalAppTheme.current
+    val accent = MaterialTheme.colorScheme.primary
+    val foreground = MaterialTheme.colorScheme.onSurface
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xff0d2420), Color(0xff101a1d), Color(0xff0b1114))))
+            .background(Brush.linearGradient(listOf(Color(theme.gradientStart), Color(theme.gradientMiddle), Color(theme.gradientEnd))))
             .drawBehind {
                 val center = Offset(size.width * .86f, size.height * .83f)
-                drawCircle(Color(0x16193b35), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
-                drawCircle(Color(0x42193b35), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
-                drawCircle(Color(0x7529564e), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+                drawCircle(Color(theme.gradientStart).copy(alpha = 22 / 255f), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
+                drawCircle(Color(theme.gradientStart).copy(alpha = 66 / 255f), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
+                drawCircle(Color(theme.accent).copy(alpha = 117 / 255f), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
             }
-            .border(1.dp, Color(0xff1d4139), shape).clickable(role = Role.Button, onClick = open)
+            .border(1.dp, Color(theme.border), shape).clickable(role = Role.Button, onClick = open)
             .padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 15.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val iconShape = RoundedCornerShape(15.dp)
-            Box(Modifier.size(46.dp).background(Color(0xff153a32), iconShape)
-                .border(1.dp, Color(0xff227661), iconShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Mic, null, tint = accent)
+            Box(Modifier.size(46.dp).background(Color(theme.gradientStart), iconShape)
+                .border(1.dp, Color(theme.border), iconShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Mic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("跟唱识别", color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = Color(0xffa3b7b0),
+                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.5.sp, lineHeight = 18.sp)
             }
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = accent)
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val statsShape = RoundedCornerShape(15.dp)
-        Row(Modifier.fillMaxWidth().background(Color(0xdc091010), statsShape)
-            .border(1.dp, Color(0xff173730), statsShape).padding(vertical = 11.dp),
+        Row(Modifier.fillMaxWidth().background(Color(theme.background).copy(alpha = 220 / 255f), statsShape)
+            .border(1.dp, Color(theme.border), statsShape).padding(vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically) {
             @Composable fun metric(label: String, value: Int, unit: String) {
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(label, color = Color(0xff8da39b), fontSize = 11.sp, lineHeight = 15.sp)
+                    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(value.toString(), Modifier.alignByBaseline(), color = accent,
                             fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -239,7 +263,7 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
                 }
             }
             metric("跟唱时长", duration, "秒")
-            Spacer(Modifier.width(1.dp).height(30.dp).background(Color(0xff24453d)))
+            Spacer(Modifier.width(1.dp).height(30.dp).background(Color(theme.border)))
             metric("音高容差", pitch, "%")
         }
     }
@@ -310,11 +334,11 @@ internal fun Permissions(management: Boolean = false){
         runCatching { activity.openPermissionSettings(intent) }.onFailure { details() }
     }
     val shape = RoundedCornerShape(18.dp)
-    val panel = Modifier.fillMaxWidth().clip(shape).background(Color(0xff1e2424))
-        .border(1.dp, Color(0xff343c3b), shape)
+    val panel = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outline, shape)
     if (management) {
         Column(panel.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(statuses.pendingLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xfff2f7f5))
+            Text(statuses.pendingLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 statuses.values.forEach { status ->
                     Spacer(Modifier.weight(1f).height(4.dp).background(permissionTint(status), RoundedCornerShape(50)))
@@ -348,12 +372,12 @@ internal fun Permissions(management: Boolean = false){
             }
         }
         if (management) {
-            if (index > 0) HorizontalDivider(color = Color(0xff343c3b))
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             PermissionItem(name, purposes.getValue(name), status.label, permissionTint(status), activate)
         } else Choice(name+"\n"+purposes.getValue(name), status.label, activate)
     }
     if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
-        if (management) HorizontalDivider(color = Color(0xff343c3b))
+        if (management) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         var showManualPath by rememberSaveable { mutableStateOf(false) }
         val openStartupSettings = {
             val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
@@ -372,7 +396,7 @@ internal fun Permissions(management: Boolean = false){
         val guidance = "找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。"
         if (management) {
             val description = if (showManualPath) "$manualPath\n$guidance" else guidance
-            PermissionItem(name, description, "去设置", Color(0xffaff1df), openStartupSettings)
+            PermissionItem(name, description, "去设置", MaterialTheme.colorScheme.primary, openStartupSettings)
         } else {
             Choice(name, "去设置", openStartupSettings)
             if (showManualPath) Text(manualPath, Modifier.padding(horizontal = 12.dp))
@@ -386,8 +410,9 @@ internal fun Permissions(management: Boolean = false){
     }
 }
 
+@Composable
 private fun permissionTint(status: PermissionStatus) =
-    if (status.ready) Color(0xffaff1df) else Color(0xffff938a)
+    if (status.ready) MaterialTheme.colorScheme.primary else Color(LocalAppTheme.current.pending)
 
 @Composable
 private fun PermissionItem(name: String, purpose: String, badge: String, tint: Color, activate: () -> Unit) {
@@ -400,12 +425,12 @@ private fun PermissionItem(name: String, purpose: String, badge: String, tint: C
         "应用启动管理（荣耀）" -> Icons.Outlined.Settings
         else -> Icons.Outlined.LibraryMusic
     }
-    val muted = Color(0xffaebbb8)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = activate).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(icon, null, Modifier.size(18.dp), tint = muted)
-            Text(name, Modifier.weight(1f), color = Color(0xfff2f7f5), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Row(Modifier.background(tint.copy(alpha = .08f), RoundedCornerShape(50))
                 .border(1.dp, tint.copy(alpha = .24f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -437,7 +462,7 @@ private fun SystemAlarmVolume() {
     Row(Modifier.fillMaxWidth()) {
         Text("闹钟音量", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         val percent = if (maximum > minimum) ((current - minimum) * 100f / (maximum - minimum)).roundToInt() else 100
-        Text(if (fixed) "系统固定 · $percent%" else "$percent%", color = Color(0xff45e0b5), fontSize = 14.sp)
+        Text(if (fixed) "系统固定 · $percent%" else "$percent%", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
     }
     if (fixed) {
         Slider(value = current.toFloat(), onValueChange = {}, enabled = false,
