@@ -16,12 +16,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.font.*
+import com.singalarm.R
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
@@ -82,7 +89,15 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
                     }
                 LaunchWave { clock.value }
                 Spacer(Modifier.height(12.dp))
-                Text("SingAlarm", fontSize = 28.sp, color = BrandMint, modifier = logoReveal)
+                val originalStyle = LocalTextStyle.current.copy(fontSize = 28.sp)
+                val originalHeight = rememberTextMeasurer().measure("SingAlarm", originalStyle).size.height
+                Text("SingAlarm", style = originalStyle.copy(
+                    fontSize = 32.sp, fontFamily = WordmarkFont, fontWeight = FontWeight.SemiBold,
+                    brush = WordmarkBrush
+                ), modifier = Modifier.layout { measurable, constraints ->
+                    val label = measurable.measure(constraints)
+                    layout(label.width, originalHeight) { label.place(0, 6.dp.roundToPx()) }
+                }.then(logoReveal))
             }
         }
         if (homepage) {
@@ -92,6 +107,10 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
 }
 
 private val BrandMint = Color(0xff32efd6)
+private val WordmarkBrush = Brush.horizontalGradient(listOf(Color(0xfff5fffd), BrandMint))
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val WordmarkFont = FontFamily(Font(R.font.oxanium, weight = FontWeight.SemiBold,
+    variationSettings = FontVariation.Settings(FontVariation.weight(600))))
 
 @Composable
 private fun IntroClock(modifier: Modifier, elapsed: () -> Float) {
@@ -136,6 +155,23 @@ private fun LaunchWave(elapsed: () -> Float) {
         PathParser().parsePathString(wave).toPath()
     }
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
+    // All corners of this linear ECG have integer x coordinates.
+    val distances = remember(path) {
+        val points = path.asAndroidPath().approximate(.01f)
+        var i = 0
+        FloatArray(305) { column ->
+            val x = 8f + column
+            while (i + 6 < points.size && x > points[i + 4]) i += 3
+            val fraction = (x - points[i + 1]) / (points[i + 4] - points[i + 1])
+            measure.length * (points[i] + fraction * (points[i + 3] - points[i]))
+        }
+    }
+    val tailSection = remember { Path() }
+    val glow = remember {
+        Brush.radialGradient(0f to Color.White, .13f to Color.White, .25f to BrandMint,
+            .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
+            center = Offset.Zero, radius = 9f)
+    }
     val segment = remember { Path() }
     val neon = remember {
         Brush.horizontalGradient(listOf(Color(0xff5668fa), Color(0xff00d8fc), BrandMint,
@@ -146,16 +182,12 @@ private fun LaunchWave(elapsed: () -> Float) {
         if (time < BrandTiming.drawStart) return@Canvas
         val progress = BrandTiming.reveal(time)
         val headX = 8f + 304f * progress
-        // The original ECG advances monotonically in x, including its steep peaks.
-        var low = 0f
-        var high = measure.length
-        if (progress > 0f && progress < 1f) {
-            repeat(17) {
-                val mid = (low + high) * .5f
-                if (measure.getPosition(mid).x < headX) low = mid else high = mid
-            }
+        fun distanceAt(x: Float): Float {
+            val index = (x - 8f).coerceIn(0f, 304f)
+            val left = index.toInt().coerceAtMost(303)
+            return distances[left] + (index - left) * (distances[left + 1] - distances[left])
         }
-        val distance = if (progress == 0f) 0f else high
+        val distance = distanceAt(headX)
         val lit = if (progress == 1f) path else segment.apply {
             reset()
             measure.getSegment(0f, distance, this, true)
@@ -184,13 +216,16 @@ private fun LaunchWave(elapsed: () -> Float) {
                     startX = headX - 42f, endX = headX
                 )
                 drawPath(lit, tail, alpha = .32f * tip, style = stroke(4f))
-                drawPath(lit, tail, alpha = .91f * tip, style = stroke(1.7f))
-                val glow = Brush.radialGradient(
-                    0f to Color.White, .13f to Color.White, .25f to BrandMint,
-                    .52f to BrandMint.copy(alpha = .34f), 1f to BrandMint.copy(alpha = 0f),
-                    center = center, radius = 9f
-                )
-                drawCircle(glow, 9f, center, alpha = tip)
+                var from = distanceAt(headX - 42f)
+                for (i in 1..8) {
+                    val to = distanceAt(headX - 42f + i * 5.25f)
+                    tailSection.reset()
+                    if (measure.getSegment(from, to, tailSection, true)) {
+                        drawPath(tailSection, tail, alpha = .91f * tip, style = stroke(1.7f + .45f * i))
+                    }
+                    from = to
+                }
+                translate(center.x, center.y) { drawCircle(glow, 9f, Offset.Zero, alpha = tip) }
             }
             val scan = BrandTiming.scan(time)
             if (scan > 0f && scan < 1f) {
