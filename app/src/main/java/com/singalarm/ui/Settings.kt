@@ -62,7 +62,6 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     val ctx=LocalContext.current
     val prefs=Prefs.shared(ctx)
     val snapshot = SingingSettings.read(prefs::getInt)
-    var expanded by remember{ mutableStateOf("") }
     var choosingTheme by rememberSaveable { mutableStateOf(false) }
     val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
@@ -118,7 +117,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape), content = content)
     }
-    @Composable fun item(label: String, subtitle: String, icon: ImageVector?, interaction: Modifier,
+    @Composable fun item(label: String, icon: ImageVector?, interaction: Modifier,
                          trailing: @Composable () -> Unit) {
         Row(Modifier.fillMaxWidth().then(interaction).heightIn(min = 60.dp)
             .padding(horizontal = if (compact) 13.dp else 15.dp, vertical = 12.dp),
@@ -127,16 +126,13 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                 contentAlignment = Alignment.Center) {
                 Icon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = muted)
-            }
+            Text(label, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             trailing()
         }
     }
-    @Composable fun link(label: String, subtitle: String, icon: ImageVector, value: String = "",
+    @Composable fun link(label: String, icon: ImageVector, value: String = "",
                          badge: Color? = null, click: () -> Unit) {
-        item(label, subtitle, icon, Modifier.clickable(onClick = click)) {
+        item(label, icon, Modifier.clickable(onClick = click)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 112.dp).then(
                     if (badge == null) Modifier else Modifier.background(badge.copy(alpha = .12f), RoundedCornerShape(50))
@@ -156,18 +152,18 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     heading("声音")
     Spacer(Modifier.height(10.dp))
     card {
-    link("默认铃声","新闹钟将使用该铃声", Icons.Outlined.MusicNote, ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
+    link("默认铃声", Icons.Outlined.MusicNote, ringtoneDisplayName(defaultUri,tracks)){open("默认铃声")}
     divider()
     Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) { SystemAlarmVolume() }
     divider()
     val allOn=alarms.isNotEmpty() && alarms.all{it.vibration}
     val vibration = if(alarms.isEmpty()) prefs.getBoolean("vibration",true) else allOn
-    item("所有闹钟振动", "响铃时同步振动", null, Modifier.toggleable(vibration, enabled = alarms.isNotEmpty(),
+    item("所有闹钟振动", null, Modifier.toggleable(vibration, enabled = alarms.isNotEmpty(),
         role = Role.Switch, onValueChange = { confirm = it })) {
         Switch(vibration, null, enabled = alarms.isNotEmpty())
     }
     divider()
-    link("铃声库", "管理闹钟铃声", Icons.Outlined.LibraryMusic) { open("铃声库") }
+    link("铃声库", Icons.Outlined.LibraryMusic) { open("铃声库") }
     }
     Spacer(Modifier.height(sectionGap))
     heading("体验与系统")
@@ -176,7 +172,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         var animationEnabled by remember(prefs) {
             mutableStateOf(prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true))
         }
-        item("开屏动画", "启动时播放品牌动画", Icons.Outlined.Animation,
+        item("开屏动画", Icons.Outlined.Animation,
             Modifier.toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
                 prefs.edit().putBoolean(BRAND_LAUNCH_ANIMATION_KEY, enabled).apply()
                 animationEnabled = enabled
@@ -188,7 +184,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
             var picking by rememberSaveable { mutableStateOf(false) }
             var preview by remember { mutableStateOf<LaunchStyle?>(null) }
             divider()
-            link("动画样式", selected.label, Icons.Outlined.Animation) { picking = true }
+            link("动画样式", Icons.Outlined.Animation, selected.label) { picking = true }
             if (picking && preview == null) {
                 AlertDialog(onDismissRequest = { picking = false }, title = { Text("动画样式") },
                     text = {
@@ -214,18 +210,20 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
             }
         }
     divider()
-    link("设置预览","以锁屏样式查看响铃配置", Icons.Outlined.GpsFixed){open("预览")}
+    link("设置预览", Icons.Outlined.GpsFixed){open("预览")}
     divider()
     val pending = permissionStatuses().values.count { !it.ready }
-    link("权限管理","麦克风、通知与系统限制", Icons.Outlined.Shield,
+    link("权限管理", Icons.Outlined.Shield,
         if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(theme.pending)){open("权限管理")}
     divider()
     val version = remember(ctx) { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName.orEmpty() }
-    link("检查更新", if (expanded == "update") "尚未配置更新来源" else "轻触检查是否有新版本", Icons.Outlined.Refresh, version){expanded="update"}
+    link("检查更新", Icons.Outlined.Refresh, version) {
+        android.widget.Toast.makeText(ctx, "尚未配置更新来源", android.widget.Toast.LENGTH_SHORT).show()
+    }
     divider()
-    link("关于 SingAlarm","版本、帮助与隐私说明", Icons.Outlined.Info){open("关于")}
+    link("关于 SingAlarm", Icons.Outlined.Info){open("关于")}
     divider()
-    link("主题配色", "", Icons.Outlined.Palette, theme.label) { choosingTheme = true }
+    link("主题配色", Icons.Outlined.Palette, theme.label) { choosingTheme = true }
     }
     if (choosingTheme) {
         AlertDialog(onDismissRequest = { choosingTheme = false }, title = { Text("主题配色") },
@@ -275,17 +273,13 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
             .padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 15.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val iconShape = RoundedCornerShape(15.dp)
             Box(Modifier.size(46.dp).background(Color(theme.gradientStart), iconShape)
                 .border(1.dp, Color(theme.border), iconShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Mic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("跟唱识别", color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.5.sp, lineHeight = 18.sp)
-            }
+            Text("跟唱识别", Modifier.weight(1f), color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val statsShape = RoundedCornerShape(15.dp)
