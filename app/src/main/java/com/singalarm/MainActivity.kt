@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(themeChoice.background))
         window.statusBarColor = themeChoice.background
         window.navigationBarColor = themeChoice.background
-        window.insetsController?.setSystemBarsAppearance(0,
+        window.decorView.windowInsetsController?.setSystemBarsAppearance(0,
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
     }
 
