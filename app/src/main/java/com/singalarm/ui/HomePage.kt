@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -87,16 +89,21 @@ internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave
 }
 
 @Composable
-internal fun AppNav(page:String,side:Dp,select:(String)->Unit){
-    val theme = LocalAppTheme.current
-    HorizontalDivider(color=line)
-    Row(Modifier.fillMaxWidth().background(Color(theme.background)).padding(start=side,end=side,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        listOf("闹钟" to Icons.Outlined.Schedule,"设置" to Icons.Outlined.Settings).forEach{(label,icon)->
-            val selected=page==label
-            val color=if(selected)ProtoAccent else muted
-            Column(Modifier.weight(1f).height(54.dp).clickable{select(label)},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                Icon(icon,null,Modifier.size(20.dp),tint=color)
-                Text(label,fontSize=14.sp,color=color,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal)
+internal fun AppNav(page: String, select: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(ProtoBackground)
+            .padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("闹钟" to Icons.Outlined.Alarm, "设置" to Icons.Outlined.Tune).forEach { (label, icon) ->
+            val selected = page == label
+            Box(
+                Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(20.dp))
+                    .background(if (selected) panel else Color.Transparent)
+                    .selectable(selected, role = Role.Tab, onClick = { select(label) }),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, label, Modifier.size(24.dp), tint = if (selected) ProtoAccent else muted)
             }
         }
     }
