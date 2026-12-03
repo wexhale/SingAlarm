@@ -20,6 +20,7 @@ import kotlin.math.*
 
 class RingActivity : Activity() {
     companion object {
+        private val sessionSettings = java.util.WeakHashMap<RingSound, SingingSettings>()
         fun preview(context: Context, alarm: Alarm, settingsBars: Boolean = false) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm).putExtra("settingsBars",settingsBars))
         fun openActive(context: Context): Boolean {
             if(RingSessionBus.activeSession.value == null) return false
@@ -27,6 +28,7 @@ class RingActivity : Activity() {
             return true
         }
     }
+    private lateinit var settings: SingingSettings
     private lateinit var sound: RingSound
     private var preview = false
     private var session = ""
@@ -139,6 +141,7 @@ class RingActivity : Activity() {
     }
     private fun bind(resumeCapture: Boolean) {
         val service = RingService.current
+        settings = sessionSettings.getOrPut(sound) { SingingSettings.read(Prefs.shared(this)::getInt) }
         template = null
         recordTrial = false
         started = resumeCapture
@@ -207,32 +210,56 @@ class RingActivity : Activity() {
         val base=accumulated
         val remaining=sound.alarm.targetSeconds*1000L-base
         if(remaining<=0) { end(); return }
-        val prefs=Prefs.shared(this)
-        val gate = volumePercentToMinDbfs(prefs.getInt("minimum", 20))
-        val matcher = SingingMatcher(ref, remaining, gate, pitchPercentToTolerance(prefs.getInt("pitch", 10)))
+        val matcher = StreamingSingingMatcher(ref, settings.volume, settings.pitch, remaining)
         val token=++generation
         capturing=true; ringingLayout.showCapture(true)
-        val rate = 16000
+        val rate = StreamingSingingMatcher.SAMPLE_RATE
         val playback: PlaybackClock = sound
-        val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, sound.alarm.ringUri, gate) else null
-        var samples = 0L
+        val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, settings, remaining) else null
+        val timeline = CaptureTimeline(ref.reference.size / 8L)
+        var previous: CaptureAnchor? = null
+        var previousSize = 0
         loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
             captureLoop.start({ block ->
                 val n = block.size
                 val readNs = System.nanoTime()
                 val clip = playback.currentPositionMs(readNs - n * 1_000_000_000L / rate) ?: -1
-                val f=matcher.process(block,rate,samples*1000/rate,clip,challenge)
-                trial?.append(block,clip,samples,readNs,f)
-                samples+=n
+                if (challenge || clip < 0) {
+                    timeline.interrupt()
+                    previous = null
+                    return@start true
+                }
+                val anchor = timeline.block(clip, n)
+                val rows = ArrayList<SingingSlice>()
+                if (anchor.endsPrevious) previous?.let {
+                    matcher.process(block, 0, 0, it.generation, it.firstSample + previousSize,
+                        it.clipMs + previousSize / 16.0, naturalEnd = true, emit = rows::add)
+                }
+                matcher.process(block, 0, n, anchor.generation, anchor.firstSample, anchor.clipMs, emit = rows::add)
+                previous = anchor
+                previousSize = n
+                trial?.append(block, anchor, rows)
+                val unlocked = rows.any { it.unlocked }
+                val row = rows.lastOrNull()
                 runOnUiThread {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
-                        voice.show(block,0); status.text=f.status; accumulated=base+f.totalMs
-                        if(!preview) RingService.current?.progress(session,accumulated)
-                        renderProgress()
-                        if(f.unlocked) end("跟唱完成 · 闹钟已关闭")
+                        voice.show(block,0)
+                        if (row != null) {
+                            status.text = when {
+                                row.offsetMs == null -> "正在对齐铃声"
+                                row.intervals.isNotEmpty() -> "达标时长已累计"
+                                row.phrases.any { !it.passed } -> "跟随旋律再试一次"
+                                row.valid -> "正在匹配乐句"
+                                else -> "请唱得比铃声响一些"
+                            }
+                            accumulated = base + row.totalMs
+                            if(!preview) RingService.current?.progress(session,accumulated)
+                            renderProgress()
+                        }
+                        if(unlocked) end("跟唱完成 · 闹钟已关闭")
                     }
                 }
-                !f.unlocked
+                !unlocked
             }, { runOnUiThread {
                 if(token==generation) { capturing=false; ringingLayout.showCapture(false); status.text="录音中断，可重试或强制关闭" }
             } }, { trial?.close() })

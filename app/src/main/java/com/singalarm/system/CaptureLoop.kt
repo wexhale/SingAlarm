@@ -8,6 +8,42 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+internal data class SingingSettings(val volume: Int, val pitch: Int) {
+    companion object {
+        const val VOLUME = "singVolumeV2"
+        const val PITCH = "singPitchV2"
+        fun read(get: (String, Int) -> Int) =
+            SingingSettings(get(VOLUME, 0).coerceIn(0, 100), get(PITCH, 60).coerceIn(0, 100))
+    }
+}
+
+internal data class CaptureAnchor(val generation: Long, val firstSample: Long, val clipMs: Double,
+                                  val endsPrevious: Boolean)
+
+internal class CaptureTimeline(private val durationMs: Long) {
+    private var generation = -1L
+    private var origin = 0L
+    private var samples = 0L
+    private var disconnected = true
+
+    fun interrupt() { disconnected = true }
+
+    fun block(position: Long, count: Int): CaptureAnchor {
+        val expected = origin + samples / 16.0
+        val wrapped = !disconnected && position < expected - 100 &&
+            position < 100 && kotlin.math.abs(expected - durationMs - position) <= 100
+        if (disconnected || wrapped || kotlin.math.abs(position - expected) > 100) {
+            generation++
+            samples = 0
+            origin = position
+            disconnected = false
+        }
+        return CaptureAnchor(generation, samples, origin + samples / 16.0, wrapped).also {
+            samples += count
+        }
+    }
+}
+
 internal object AudioCaptureCoordinator {
     private val permit = Semaphore(1, true)
     fun withOwnership(work: () -> Unit) {
