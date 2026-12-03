@@ -16,6 +16,7 @@
 .removeAlarm{display:none;position:absolute;top:-8px;left:-7px;z-index:1;border:2px solid #191e1e;border-radius:50%;width:24px;height:24px;line-height:18px;font-size:20px;background:#f3aaa4;color:#392021}
 .deleting .removeAlarm{display:block}.deleting .removeAlarm:after{content:'';position:absolute;inset:-7px}
 #sing-options .binaryRow{display:flex;align-items:center;gap:12px}
+#sing-options .singingSwitch{padding-inline:14px;border-radius:12px;background:var(--panel)}
 .ruleSheet{background:var(--surface);color:var(--text);margin:auto auto max(16px,env(safe-area-inset-bottom));width:min(376px,94vw);text-align:center;max-height:80dvh;overflow:auto}
 .ruleSheet .calendar{grid-template-columns:repeat(5,minmax(0,1fr));margin:16px 0}
 .ruleSheet .calendar div{padding:8px 2px;border-radius:5px;line-height:1.6;background:#2e3334;font-size:13px;text-wrap:balance}

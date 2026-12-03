@@ -2,7 +2,20 @@ function editorExtras(){
  const box=byId('sing-options');box.replaceChildren();
  const enabled=draft.sing!==false;
  box.append(binaryRow('此闹钟震动',(draft.vibration??settings.vibration)!==false,value=>draft.vibration=value));
- box.append(command('跟唱关闭闹钟　'+(enabled?'开启':'关闭'),()=>{draft.sing=!enabled;editorExtras();}));
+ const singingSwitch=binaryRow('跟唱闹钟',enabled,value=>{
+   if(value && draft.ring==='静音'){
+     editorExtras();
+     const message='静音铃声无法跟唱，请先选择铃声';
+     if(typeof homeChoiceDialog==='function')homeChoiceDialog(message,[],()=>{});
+     else choiceDialog(message,[['知道了',()=>{}]]);
+     return;
+   }
+   draft.sing=value;
+   editorExtras();
+   box.querySelector('.singingSwitch').focus();
+ });
+ singingSwitch.classList.add('singingSwitch');
+ box.append(singingSwitch);
  if(enabled){const range=document.createElement('input');range.type='range';range.min=1;range.max=60;range.value=draft.target||settings.duration;const label=document.createElement('label');label.textContent='有效跟唱　'+range.value+' 秒';range.oninput=()=>{draft.target=+range.value;label.firstChild.textContent='有效跟唱　'+range.value+' 秒';};label.append(range);box.append(label);}
 }
 function labels(){
