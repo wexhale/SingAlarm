@@ -264,11 +264,11 @@ fun AlarmApp(foregroundEntry: Int) {
         confirmButton={ TextButton({scope.launch{repository.deleteAlarm(draft.id);page="闹钟"};dialog=""}){Text("删除")} },
         dismissButton={TextButton({dialog=""}){Text("取消")}})
     else if (dialog.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
-        Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(selected.timeText() + " 闹钟", Modifier.padding(top = 8.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleMedium)
@@ -295,10 +295,10 @@ private fun AlarmActionRow(label: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.primary
+            containerColor = Color(LocalAppTheme.current.border).copy(alpha = 0.35f),
+            contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium)
