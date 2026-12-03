@@ -259,17 +259,51 @@ fun AlarmApp(foregroundEntry: Int) {
                 DialogAction("取消"){candidate=null})
         ){candidate=null}
     }
-    if(dialog.isNotEmpty()) AlertDialog(onDismissRequest={dialog=""},title={ Text(if(dialog=="删除") "删除闹钟？" else selected.timeText()+" 闹钟") },
-        text={ if(dialog=="删除") Text("删除后无法撤销。") else Column {
-            Choice("完全关闭"){ save(selected.copy(enabled=false,skipAt=0));dialog="" }
-            Choice(if(selected.skipAt>System.currentTimeMillis()) "恢复下次响铃" else "仅关闭下一次"){
-                val skip=if(selected.skipAt>System.currentTimeMillis()) 0 else selected.nextOccurrence(System.currentTimeMillis())?:0
-                save(selected.copy(skipAt=skip,enabled=selected.repeat!="仅一次" || skip==0L));dialog=""
-            }
-        } },confirmButton={ if(dialog=="删除") TextButton({scope.launch{repository.deleteAlarm(draft.id);page="闹钟"};dialog=""}){Text("删除")} },
+    if (dialog == "删除") AlertDialog(onDismissRequest={dialog=""},title={ Text("删除闹钟？") },
+        text={ Text("删除后无法撤销。") },
+        confirmButton={ TextButton({scope.launch{repository.deleteAlarm(draft.id);page="闹钟"};dialog=""}){Text("删除")} },
         dismissButton={TextButton({dialog=""}){Text("取消")}})
+    else if (dialog.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(selected.timeText() + " 闹钟", Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleMedium)
+                AlarmActionRow(if (selected.skipAt > System.currentTimeMillis()) "恢复下次响铃" else "跳过下一次响铃") {
+                    val now = System.currentTimeMillis()
+                    val skip = if (selected.skipAt > now) 0L else selected.nextOccurrence(now) ?: 0L
+                    save(selected.copy(skipAt = skip, enabled = selected.repeat != "仅一次" || skip == 0L))
+                    dialog = ""
+                }
+                AlarmActionRow("完全关闭闹钟") {
+                    save(selected.copy(enabled = false, skipAt = 0))
+                    dialog = ""
+                }
+                TextButton(onClick = { dialog = "" }) {
+                    Text("取消", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
 }
 
+@Composable
+private fun AlarmActionRow(label: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(LocalAppTheme.current.border).copy(alpha = 0.35f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium)
+    }
+}
 
 @Composable
 internal fun Toggle(label:String, value:Boolean, change:(Boolean)->Unit) {
