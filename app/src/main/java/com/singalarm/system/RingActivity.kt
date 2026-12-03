@@ -94,8 +94,8 @@ class RingActivity : Activity() {
                     music.bars.append(column, pcm, offset, 320)
                 }
                 lastSlot = slot
-                music.advance(slot)
-                voice.advance(slot)
+                music.advance(sweepStart)
+                voice.advance(sweepStart)
             }
             handler.postDelayed(this, 40)
         }
@@ -397,14 +397,16 @@ class RingActivity : Activity() {
 
 internal class Signal(c: Context, mixed: Boolean, voice: Boolean) : View(c) {
     val bars = SweepBars(mixed, voice)
-    private var current = -1L
+    private var originNs = -1L
 
-    fun advance(slot: Long) {
-        current = slot
+    fun advance(origin: Long) {
+        originNs = origin
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        bars.draw(canvas, width.toFloat(), height.toFloat(), current)
+        if (originNs < 0L) return
+        bars.draw(canvas, width.toFloat(), height.toFloat(), System.nanoTime() - originNs)
+        postInvalidateOnAnimation()
     }
 }

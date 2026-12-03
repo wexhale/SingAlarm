@@ -4,25 +4,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PreviewBarsTest {
-    @Test fun sweepWrapsAndDimsOnlyTheRemainingOldColumns() {
+    @Test fun peakMovesRightContinuouslyAcrossFiveSecondBoundary() {
         val bars = SweepBars(true, false)
-        val pcm = shortArrayOf(4096)
-        for (slot in 0L..250L) {
-            bars.append(slot, pcm, 0, 1)
-            assertEquals(255, bars.alpha((slot % 125).toInt(), slot))
-            if (slot == 125L || slot == 250L) {
-                assertEquals(128, bars.alpha(1, slot))
-                assertEquals(128, bars.alpha(124, slot))
-            }
-        }
+        bars.append(124, shortArrayOf(4096), 0, 1)
+        val start = 124 * SweepBars.COLUMN_NS
+        assertEquals(0f, bars.position(124, start), 0f)
+        assertEquals(.004f, bars.position(124, start + 20_000_000), .00001f)
+        assertEquals(.5f, bars.position(124, start + 2_500_000_000), .00001f)
+        assertEquals(1f, bars.position(124, start + 5_000_000_000), .00001f)
     }
 
     @Test fun microphoneStartsAtSharedTimeAndSplitsAcrossColumns() {
         val bars = SweepBars(false, true)
         bars.microphone(ShortArray(640) { if (it < 320) 4096 else 32767 }, 2_500_000_000L, 16000)
-        assertEquals(0, bars.alpha(61, 63))
-        assertEquals(255, bars.alpha(62, 63))
-        assertEquals(255, bars.alpha(63, 63))
+        val now = 63 * SweepBars.COLUMN_NS
+        assertEquals(-1f, bars.position(61, now), 0f)
+        assertEquals(.008f, bars.position(62, now), .00001f)
+        assertEquals(0f, bars.position(63, now), 0f)
         assertEquals(13.78858f, bars.halfHeight(62, 100f, 2f), .001f)
         assertEquals(38.9994f, bars.halfHeight(63, 100f, 2f), .001f)
     }

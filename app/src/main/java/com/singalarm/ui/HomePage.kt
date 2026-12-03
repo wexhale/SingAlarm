@@ -241,6 +241,12 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lockSongTitle(context, uri, track) }
     }
     val now by produceState(LocalDateTime.now()){while(true){value=LocalDateTime.now();delay(1000)}}
+    val waveProgress by produceState(0f) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { now ->
+            value = ((now - start) % 5_000_000_000L) / 5_000_000_000f
+        }
+    }
     val pager= rememberPagerState(pageCount={2})
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).background(Color(0xff0e1414)).padding(vertical=16.dp),contentAlignment=Alignment.Center){
         val side=maxWidth*.076f
@@ -264,7 +270,7 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                         com.singalarm.system.PreviewBars(mixed=!singing).apply { overview() }
                     }
                     Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
-                        bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height)
+                        bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, waveProgress)
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0x77101a1b),CircleShape).border(1.dp,Color(0x38799b95),CircleShape).padding(6.dp),
