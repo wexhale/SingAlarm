@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 
 internal object BrandTiming {
     const val drawStart = 1100
-    private const val drawEnd = drawStart + 1600
+    private const val drawEnd = drawStart + 1400
     private const val scanEnd = drawEnd + 480
     private const val titleStart = scanEnd + 260
     private const val titleEnd = titleStart + 320
@@ -211,14 +211,16 @@ private fun LaunchWave(elapsed: () -> Float) {
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
                 // Measure the fade along the ECG so it follows both sides of each peak.
-                var from = (distance - 42f).coerceAtLeast(0f)
-                for (i in 1..16) {
-                    val level = i / 16f
-                    val to = (distance - 42f * (1f - level)).coerceAtLeast(0f)
+                val tailLength = 64f
+                var from = (distance - tailLength).coerceAtLeast(0f)
+                for (i in 1..24) {
+                    val level = i / 24f
+                    val behindTip = tailLength * (1f - level)
+                    val to = (distance - behindTip).coerceAtLeast(0f)
                     tailSection.reset()
                     if (measure.getSegment(from, to, tailSection, true)) {
                         val color = androidx.compose.ui.graphics.lerp(BrandMint, Color(0xffc6fff6),
-                            ((level - .80f) * 5f).coerceIn(0f, 1f))
+                            (1f - behindTip / 8f).coerceIn(0f, 1f))
                         drawPath(tailSection, color, alpha = level * level * .95f * tip,
                             style = stroke(1.7f + 1.4f * level))
                     }
