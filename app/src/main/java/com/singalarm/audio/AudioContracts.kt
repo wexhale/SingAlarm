@@ -31,3 +31,15 @@ fun volumePercentToMinDbfs(percent: Int): Double {
 }
 
 fun pitchPercentToTolerance(percent: Int): Double = percent.coerceIn(1, 30) / 100.0
+
+data class SingingInterval(val firstSample: Long, val endSample: Long)
+data class SingingPhrase(val startMs: Int, val endMs: Int, val passed: Boolean)
+data class SingingSlice(
+    val generation: Long, val firstSample: Long, val endSample: Long,
+    val clipMs: Double, val offsetMs: Double?, val playbackDbfs: Double?,
+    val residualDbfs: Double?, val hz: Double?, val valid: Boolean,
+    val phrases: List<SingingPhrase>, val intervals: List<SingingInterval>,
+    val totalSamples: Long, val unlocked: Boolean
+) {
+    val totalMs: Long get() = totalSamples / 16
+}

@@ -8,6 +8,87 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingingMatcherTest {
+    @Test fun expiredAlignmentAndStaleGenerationCannotCreditSamples() {
+        val reference = ShortArray(12000) { random.nextInt(4000).toShort() }
+        val matcher = StreamingSingingMatcher(reference, floatArrayOf(), 10, 0, 0, 10000)
+        val ring = ShortArray(160) { i ->
+            if (i % 2 == 0) reference[i/2]
+            else ((reference[i/2] + reference[i/2+1]) / 2).toShort()
+        }
+        matcher.process(ring, 0, 160, 0, 0, 0.0) { assertNotNull(it.offsetMs) }
+        val noise = ShortArray(160) { if (it % 2 == 0) 16000 else -16000 }
+        for (i in 1..60) {
+            matcher.process(noise, 0, 160, 0, i*160L, i*10.0) {
+                assertEquals(minOf(i, 50)*160L, it.totalSamples)
+                assertEquals(i <= 50, it.valid)
+            }
+        }
+        matcher.process(ring, 0, 160, 1, 0, 0.0) { assertEquals(8000L, it.totalSamples) }
+        matcher.process(noise, 0, 160, 0, 9760, 610.0) { fail("stale generation emitted") }
+        matcher.process(noise, 0, 160, 1, 160, 10.0) { assertEquals(8160L, it.totalSamples) }
+    }
+
+    private fun resource(name: String) = requireNotNull(javaClass.getResourceAsStream("/APP-007/$name"))
+    private val waves by lazy {
+        java.util.zip.ZipInputStream(resource("audio.zip")).use { zip ->
+            buildMap { while (true) put((zip.nextEntry ?: break).name, zip.readBytes()) }
+        }
+    }
+    private fun pcm(name: String): ShortArray {
+        val buffer = java.nio.ByteBuffer.wrap(waves.getValue("$name.wav")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buffer.position(44) // K01 emits canonical mono PCM16 WAVE
+        return ShortArray(buffer.remaining() / 2) { buffer.short }
+    }
+
+    @Test fun lowOctaveSinging() {
+        val recording = pcm("speaker")
+        for (i in 0 until 6400) {
+            recording[3200+i] = (recording[3200+i] + 8192 * sin(2*PI*80*i/16000)).toInt().toShort()
+        }
+        val pitches = FloatArray(100) { if (it in 20 until 60) 160f else 0f }
+        val matcher = StreamingSingingMatcher(pcm("reference"), pitches, 10, 0, 60, 10000)
+        matcher.process(recording, 0, recording.size, 0, 0, 0.0, naturalEnd = true) {}
+        assertTrue("credited samples = ${matcher.totalSamples}", matcher.totalSamples > 5000)
+    }
+
+    // oracle.txt projects the K01 input/expected JSON without Android's JVM JSON stubs.
+    @Test fun frozenPythonReplays() {
+        val reference = pcm("reference")
+        for (line in resource("oracle.txt").bufferedReader().use { it.readLines() }) {
+            val (name, difficulty, pitches, segments, totals) = line.split('|')
+            val expected = totals.split(',').map(String::toLong)
+            val anchors = segments.split(';').map { it.split(',').map(String::toInt) }
+            val recording = pcm(name)
+            for (chunk in listOf(137, 1024)) for (duration in listOf(80L, 10000L)) {
+                val matcher = StreamingSingingMatcher(reference, pitches.split(',').map(String::toFloat).toFloatArray(),
+                    10, 0, difficulty.toInt(), duration)
+                var frame = 0
+                val phrases = mutableListOf<String>()
+                for ((index, a) in anchors.withIndex()) {
+                    val stop = anchors.getOrNull(index + 1)?.first() ?: recording.size
+                    for (pos in a[0] until stop step chunk) {
+                        val size = minOf(chunk, stop - pos)
+                        val delta = pos - a[0]
+                        matcher.process(recording, pos, size, a[2].toLong(), a[1].toLong() + delta,
+                            a[3] + delta / 16.0, a[4] == 1 && pos + size == stop) { row ->
+                            val cap = duration * 16
+                            val total = expected[frame].coerceAtMost(cap)
+                            assertEquals("$name frame $frame", total, row.totalSamples)
+                            assertEquals("$name unlock $frame", total == cap &&
+                                (expected.getOrNull(frame - 1) ?: 0) < cap, row.unlocked)
+                            for (p in row.phrases) phrases += listOf(p.startMs, p.endMs,
+                                if (p.passed) 1 else 0, row.generation, row.endSample).joinToString(",")
+                            frame++
+                        }
+                        matcher.process(recording, pos, size, a[2].toLong(), a[1].toLong() + delta,
+                            a[3] + delta / 16.0) { fail("duplicate input") }
+                    }
+                }
+                assertEquals(expected.size, frame)
+                assertEquals(name, line.substringAfterLast('|'), phrases.joinToString(";"))
+            }
+        }
+    }
     private val random = Random(31)
     private val reference = ShortArray(80000) { (random.nextInt(20000) - 10000).toShort() }
     private val model = MelodyTemplate(reference, FloatArray(reference.size / 320) { 220f })
