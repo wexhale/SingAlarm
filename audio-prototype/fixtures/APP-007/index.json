@@ -1,0 +1,100 @@
+[
+  {
+    "trialId": "speaker",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "05dd310562321a4a3c33db4c94e17c7b237286b098f1260acba5dae8bda02544"
+  },
+  {
+    "trialId": "claps",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 1280,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "acac71ab98907ecbd1d8836382fd3f1383e4655bee7f0bac58e9220cd68b40fa"
+  },
+  {
+    "trialId": "quiet",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "f723cfaa0b2bb5c38e6c671bd31c437e34ad98f07431b7fd62f54bc7b64bd40d"
+  },
+  {
+    "trialId": "octave",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "6c9f048214ffb20b8b01ea54474c9c7fa227f2b16413591c9887bed9e92cfa59"
+  },
+  {
+    "trialId": "mixed60",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "c7be55cf31ca3bb5e20091b488db334329f3e20adc9a6a6b4d1712a7d6b3a997"
+  },
+  {
+    "trialId": "mixed61",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "c7be55cf31ca3bb5e20091b488db334329f3e20adc9a6a6b4d1712a7d6b3a997"
+  },
+  {
+    "trialId": "mixed80",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "c7be55cf31ca3bb5e20091b488db334329f3e20adc9a6a6b4d1712a7d6b3a997"
+  },
+  {
+    "trialId": "one80",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "6fd77874e37a72cb48b5755ca08fe21498bdce70ba31f24890ab4f4ed6c2a391"
+  },
+  {
+    "trialId": "high100",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "3559440e2049eea5bdfc2b307d224ad5f07733a2d7ef949a136e90eb1f802466"
+  },
+  {
+    "trialId": "vibrato",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "507abaedf4720dae2427b8243dfd9c760c4fa7381e274bb6092e031c44476b9e"
+  },
+  {
+    "trialId": "slow",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "3c28282c5f210b30292ea8f4ab2bca6d55464a4bc7bf919d1cca8b090ff3b8d1"
+  },
+  {
+    "trialId": "late",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "30dbd4830e1b1cb62772dfc1517228ab45f4a2b61dd3cdec690c14340c184706"
+  },
+  {
+    "trialId": "drop",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 0,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "bba2b246131d917b188183d81296f9742df464d4914dac7e1294c0bcc289bab6"
+  },
+  {
+    "trialId": "delay",
+    "parameterVersion": "app-007-candidate-1",
+    "totalSamples": 6400,
+    "reference": "820f7c6ec647ec3868a2fe538a0b2a87017d0e47e1f8c282b7a33a23d65077ce",
+    "recording": "7648d808c0f3561a7f4f99ff61dd2de174d4773e901da0eec4c5832b231a01b9"
+  }
+]
