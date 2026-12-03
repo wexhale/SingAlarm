@@ -178,7 +178,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     divider()
     val pending = permissionStatuses().values.count { !it.ready }
     link("权限管理","麦克风、通知与系统限制", Icons.Outlined.Shield,
-        if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(LocalAppTheme.current.pending)){open("权限管理")}
+        if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(theme.pending)){open("权限管理")}
     divider()
     val version = remember(ctx) { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName.orEmpty() }
     link("检查更新", if (expanded == "update") "尚未配置更新来源" else "轻触检查是否有新版本", Icons.Outlined.Refresh, version){expanded="update"}
@@ -227,30 +227,30 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
             .background(Brush.linearGradient(listOf(Color(theme.gradientStart), Color(theme.gradientMiddle), Color(theme.gradientEnd))))
             .drawBehind {
                 val center = Offset(size.width * .86f, size.height * .83f)
-                drawCircle(Color(0x16193b35), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
-                drawCircle(Color(0x42193b35), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
-                drawCircle(Color(0x7529564e), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+                drawCircle(Color(theme.gradientStart).copy(alpha = 22 / 255f), 147.dp.toPx(), center, style = Stroke(29.dp.toPx()))
+                drawCircle(Color(theme.gradientStart).copy(alpha = 66 / 255f), 118.dp.toPx(), center, style = Stroke(28.dp.toPx()))
+                drawCircle(Color(theme.accent).copy(alpha = 117 / 255f), 104.dp.toPx(), center, style = Stroke(1.dp.toPx()))
             }
-            .border(1.dp, Color(0xff1d4139), shape).clickable(role = Role.Button, onClick = open)
+            .border(1.dp, Color(theme.border), shape).clickable(role = Role.Button, onClick = open)
             .padding(start = 16.dp, end = 16.dp, top = 17.dp, bottom = 15.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val iconShape = RoundedCornerShape(15.dp)
-            Box(Modifier.size(46.dp).background(Color(0xff153a32), iconShape)
-                .border(1.dp, Color(0xff227661), iconShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Mic, null, tint = accent)
+            Box(Modifier.size(46.dp).background(Color(theme.gradientStart), iconShape)
+                .border(1.dp, Color(theme.border), iconShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Mic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("跟唱识别", color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text("调整演唱判定，决定多准确地唱完才能关闭闹钟", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.5.sp, lineHeight = 18.sp)
             }
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = accent)
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val statsShape = RoundedCornerShape(15.dp)
-        Row(Modifier.fillMaxWidth().background(Color(0xdc091010), statsShape)
-            .border(1.dp, Color(0xff173730), statsShape).padding(vertical = 11.dp),
+        Row(Modifier.fillMaxWidth().background(Color(theme.background).copy(alpha = 220 / 255f), statsShape)
+            .border(1.dp, Color(theme.border), statsShape).padding(vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically) {
             @Composable fun metric(label: String, value: Int, unit: String) {
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -263,7 +263,7 @@ private fun RecognitionCard(duration: Int, pitch: Int, open: () -> Unit) {
                 }
             }
             metric("跟唱时长", duration, "秒")
-            Spacer(Modifier.width(1.dp).height(30.dp).background(Color(0xff24453d)))
+            Spacer(Modifier.width(1.dp).height(30.dp).background(Color(theme.border)))
             metric("音高容差", pitch, "%")
         }
     }

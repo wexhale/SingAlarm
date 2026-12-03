@@ -24,10 +24,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.singalarm.data.*
 import java.time.*
 
-private val Mint = Color(0xffa2f5da)
-private val Panel = Color(0xff1b2021)
-private val Edge = Color(0xff303638)
-private val Secondary = Color(0xffabb8b4)
+private val Mint: Color @Composable get() = Color(LocalAppTheme.current.accent)
+private val Panel: Color @Composable get() = Color(LocalAppTheme.current.card)
+private val Edge: Color @Composable get() = Color(LocalAppTheme.current.border)
+private val Secondary: Color @Composable get() = Color(LocalAppTheme.current.muted)
 
 @Composable
 private fun ClockWheel(name:String, limit:Int, value:Int, change:(Int)->Unit) {
@@ -60,6 +60,7 @@ private fun Property(name:String,value:String,click:()->Unit) {
 
 @Composable
 internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List<Track>,delete:()->Unit){
+    val theme = LocalAppTheme.current
     val ctx=LocalContext.current
     var panel by rememberSaveable { mutableStateOf("") }
     val title:(Int)->String=::durationLabel
@@ -85,8 +86,8 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
             HorizontalDivider(color=Edge)
             Property("再响",if(a.snoozeCount==0)"关闭" else "${title(a.snoozeSeconds)} · ${a.snoozeCount} 次"){panel="小睡"}
         }
-        Column(Modifier.fillMaxWidth().background(Color(0xff1c2022),RoundedCornerShape(14.dp)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Box(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff232a2b),RoundedCornerShape(12.dp))
+        Column(Modifier.fillMaxWidth().background(Color(theme.card),RoundedCornerShape(14.dp)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Box(Modifier.fillMaxWidth().height(44.dp).background(Color(theme.card),RoundedCornerShape(12.dp))
                 .clickable{
                     if(!a.singing && a.soundType==AlarmSoundType.SILENT)
                         Toast.makeText(ctx,"静音铃声无法跟唱，请先选择铃声",Toast.LENGTH_LONG).show()
@@ -100,7 +101,7 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
             }
         }
         if(a.id!=0L) Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-            TextButton(delete){Text("删除闹钟",color=MaterialTheme.colorScheme.error)}
+            TextButton(delete){Text("删除闹钟",color=Color(theme.pending))}
         }
     }
     if(panel=="标签") LabelPage(a,update){panel=""}

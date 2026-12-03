@@ -29,12 +29,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val accent = Color(0xffa2f5da)
-private val surface = Color(0xff1c2222)
-private val muted = Color(0xffa3aaa7)
-private val normal = Color(0xffecf4f0)
-private val option = Color(0xff232a2b)
-private val active = Color(0xff25473e)
+private val accent: Color @Composable get() = Color(LocalAppTheme.current.accent)
+private val surface: Color @Composable get() = Color(LocalAppTheme.current.card)
+private val muted: Color @Composable get() = Color(LocalAppTheme.current.muted)
+private val normal: Color @Composable get() = Color(LocalAppTheme.current.foreground)
+private val option: Color @Composable get() = Color(LocalAppTheme.current.card)
+private val active: Color @Composable get() = Color(LocalAppTheme.current.gradientStart)
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -83,24 +83,25 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
 
 @Composable
 private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
+    val theme = LocalAppTheme.current
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.BottomCenter){
             Spacer(Modifier.matchParentSize().clickable(onClick=close).clearAndSetSemantics{})
             val shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp)
-            Column(Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp,Color(0xff303638),shape)){
+            Column(Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp,Color(theme.border),shape)){
                 val range = OccurrenceCalculator.intervalRange
                 var selected by rememberSaveable { mutableIntStateOf(initial.coerceIn(range)) }
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=normal)}
+                    IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=muted)}
                     Text("间隔天数",Modifier.weight(1f).padding(start=14.dp),color=normal,fontSize=20.sp,fontWeight=FontWeight.Bold)
                     IconButton({apply(selected)},Modifier.size(44.dp)){Icon(Icons.Outlined.Check,"确认间隔天数",tint=accent)}
                 }
-                HorizontalDivider(color=Color(0xff303638))
+                HorizontalDivider(color=Color(theme.border))
                 Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=20.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text("天数",color=muted)
                     Spacer(Modifier.height(12.dp))
                     Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-                        Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(0xff30463f)))
+                        Spacer(Modifier.fillMaxWidth().height(44.dp).background(Color(theme.gradientStart)))
                         WheelPicker(initial.coerceIn(range) - 1, range.last, 44.dp,
                             modifier = Modifier.fillMaxWidth().semantics {
                                 contentDescription = "间隔天数"
@@ -118,6 +119,7 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
 
 @Composable
 private fun CalendarDialog(alarm: Alarm, close: () -> Unit){
+    val theme = LocalAppTheme.current
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
             value = Instant.now()
@@ -144,18 +146,18 @@ private fun CalendarDialog(alarm: Alarm, close: () -> Unit){
     Dialog(close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         val shape=RoundedCornerShape(18.dp)
         Column(Modifier.fillMaxWidth().padding(horizontal=18.dp).clip(shape).background(surface)
-            .border(1.dp,Color(0xff303638),shape).padding(20.dp)){
+            .border(1.dp,Color(theme.border),shape).padding(20.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text("响铃日历",Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,color=normal)
-                IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.Close,"返回重复页面",tint=normal)}
+                IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.Close,"返回重复页面",tint=muted)}
             }
             val maxHeight=(LocalConfiguration.current.screenHeightDp*.48f).dp
             Column(Modifier.fillMaxWidth().padding(vertical=16.dp).heightIn(max=maxHeight)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     Spacer(Modifier.width(30.dp))
                     "一二三四五六日".forEach {
-                        Text("周$it",Modifier.weight(1f).background(Color(0xff212627)).padding(vertical=6.dp),
-                            color=Color(0xffd9e3df),fontSize=12.sp,textAlign=TextAlign.Center,maxLines=1)
+                        Text("周$it",Modifier.weight(1f).background(Color(theme.card)).padding(vertical=6.dp),
+                            color=Color(theme.foreground),fontSize=12.sp,textAlign=TextAlign.Center,maxLines=1)
                     }
                 }
                 val list=rememberLazyListState()
@@ -169,15 +171,15 @@ private fun CalendarDialog(alarm: Alarm, close: () -> Unit){
                         val week=weeks[index]
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
                             Text(if(index==0||week.first().dayOfMonth==1)"${week.first().monthValue}月" else "",Modifier.width(30.dp),
-                                fontSize=12.sp,textAlign=TextAlign.Center,color=Color(0xffc4cac7))
+                                fontSize=12.sp,textAlign=TextAlign.Center,color=Color(theme.muted))
                             for(dow in 1..7){
                                 val date=week.firstOrNull{it.dayOfWeek.value==dow}
                                 if(date==null)Spacer(Modifier.weight(1f)) else {
                                     val ring=rings(date)
-                                    Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(6.dp)).background(if(ring)Color(0xff92dec2) else Color(0xff303537))
+                                    Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(6.dp)).background(if(ring)Color(theme.accent) else Color(theme.card))
                                         .clickable{selectedDay=date.toEpochDay()}.semantics{contentDescription=date.format(format)+if(ring)" · 响铃" else " · 休息"},
                                         contentAlignment=Alignment.Center){
-                                        Text(date.dayOfMonth.toString(),fontSize=14.sp,color=if(ring)Color(0xff102b20) else Color(0xffc4cac7),
+                                        Text(date.dayOfMonth.toString(),fontSize=14.sp,color=if(ring)Color(theme.background) else Color(theme.muted),
                                             fontWeight=if(ring)FontWeight.Bold else FontWeight.Normal)
                                     }
                                 }
