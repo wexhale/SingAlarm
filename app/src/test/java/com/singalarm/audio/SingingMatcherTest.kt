@@ -8,6 +8,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingingMatcherTest {
+    @Test fun phraseVolumeCredit() {
+        val recording = pcm("speaker")
+        for (i in 3200 until 11200) {
+            val voice = if (i < 4800) (8192 * sin(2*PI*400*(i-3200)/16000)).toInt()
+                else if (i % 2 == 0) 8192 else -8192
+            recording[i] = (recording[i] + voice).toShort()
+        }
+        for ((pitch, expected) in listOf(400f to 6400L, 530f to 0L)) {
+            val pitches = FloatArray(100) { if (it in 20 until 60) pitch else 0f }
+            val matcher = StreamingSingingMatcher(pcm("reference"), pitches, 10, 0, 1, 10000)
+            matcher.process(recording, 0, recording.size, 0, 0, 0.0, true) {}
+            assertEquals(expected, matcher.totalSamples)
+        }
+        val base = pcm("speaker")
+        val ref = pcm("reference")
+        val adjacent = ShortArray(base.size*3) { base[it % base.size] }
+        for (i in 33600 until 35200) {
+            adjacent[i] = (adjacent[i] + if (i % 2 == 0) 8192 else -8192).toShort()
+        }
+        for (start in listOf(3200, 35200)) recording.copyInto(adjacent, start, 3200, 9600)
+        val matcher = StreamingSingingMatcher(ShortArray(ref.size*3) { ref[it % ref.size] },
+            FloatArray(300) { if (it in 20 until 260) 400f else 0f }, 10, 0, 1, 10000)
+        val intervals = mutableListOf<SingingInterval>()
+        matcher.process(adjacent, 0, adjacent.size, 0, 0, 0.0, true) { intervals += it.intervals }
+        assertEquals(listOf(3200L until 9600L, 33600L until 41600L).flatMap { range ->
+            (range step 160).map { SingingInterval(it, it+160) }
+        }, intervals)
+    }
+
     @Test fun expiredAlignmentAndStaleGenerationCannotCreditSamples() {
         val reference = ShortArray(12000) { random.nextInt(4000).toShort() }
         val matcher = StreamingSingingMatcher(reference, floatArrayOf(), 10, 0, 0, 10000)

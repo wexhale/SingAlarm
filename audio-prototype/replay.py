@@ -161,7 +161,7 @@ def phrases(model):
 
 def score_phrase(notes, matches, difficulty):
     cents = [1200 * math.log2(float(np.median(hzs)) / note[2])
-             for note, (_, hzs) in zip(notes, matches) if hzs]
+             for note, hzs in zip(notes, matches) if hzs]
     def hits(offset):
         return sum(abs(c - offset) <= 50 + 1e-9 for c in cents)
     original, lower, upper = map(hits, (0, -1200, 1200))
@@ -297,17 +297,18 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
 def settle(rows, model, difficulty, natural_end, decisions):
     groups = phrases(model)
     targets = [(p, n, note) for p, group in enumerate(groups) for n, note in enumerate(group)]
-    matches = [[([], []) for _ in group] for group in groups]
+    matches = [[[] for _ in group] for group in groups]
+    intervals = [[] for _ in groups]
+    delays = [0 for _ in groups]
     previous = None
     owner = None
     last = -1
     for row in rows:
         hz = row["hz"]
+        t = row["clipMs"]
         if hz is None:
             previous = None
-            continue
-        if previous is None or abs(1200 * math.log2(hz/previous)) > 75:
-            t = row["clipMs"]
+        elif previous is None or abs(1200 * math.log2(hz/previous)) > 75:
             candidates = [(t-note[0], k) for k, (_, _, note) in enumerate(targets)
                           if k > last and 0 <= t-note[0] <= LAG_MS]
             owner = None
@@ -315,11 +316,24 @@ def settle(rows, model, difficulty, natural_end, decisions):
                 _, last = min(candidates)
                 p,n,_ = targets[last]
                 owner = matches[p][n]
+                if n == len(groups[p])-1:
+                    delays[p] = t-targets[last][2][0]
             previous = hz
-        if owner is not None and row["clipMs"] < targets[last][2][1]+LAG_MS:
-            owner[0].append([row["firstSample"], row["endSample"]])
-            owner[1].append(hz)
-    for group, pairs in zip(groups, matches):
+        if hz is not None and owner is not None and t < targets[last][2][1]+LAG_MS:
+            owner.append(hz)
+        if row["valid"]:
+            for p, group in enumerate(groups):
+                begin = group[0][0]
+                if begin >= t+10:
+                    break
+                end = group[-1][1]+delays[p]
+                if p+1 < len(groups):
+                    end = min(end, groups[p+1][0][0])
+                a = max(0, round((begin-t)*16))
+                b = min(SLICE, round((end-t)*16))
+                if a < b:
+                    intervals[p].append([row["firstSample"]+a, row["firstSample"]+b])
+    for group, pairs, pending in zip(groups, matches, intervals):
         begin, end = group[0][0], group[-1][1]
         if rows[0]["clipMs"] > begin or rows[-1]["clipMs"]+10 < end:
             continue
@@ -332,8 +346,7 @@ def settle(rows, model, difficulty, natural_end, decisions):
         decisions.append(dict(startMs=begin, endMs=end, passed=passed,
                               generation=closing["generation"], settledAt=closing["endSample"]))
         if passed:
-            for intervals, _ in pairs:
-                closing["intervals"].extend(intervals)
+            closing["intervals"].extend(pending)
 
 
 def main():

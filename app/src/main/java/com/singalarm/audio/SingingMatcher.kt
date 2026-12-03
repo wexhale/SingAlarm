@@ -73,9 +73,9 @@ class StreamingSingingMatcher(
     private var lastNote = -1
     private var owner = -1
     private var previousHz: Double? = null
-    private data class Match(val frequencies: MutableList<Double> = ArrayList(),
-                             val intervals: MutableList<SingingInterval> = ArrayList())
-    private val matches = HashMap<Int, Match>()
+    private val matches = HashMap<Int, MutableList<Double>>()
+    private val intervals = HashMap<Int, MutableList<SingingInterval>>()
+    private val delays = HashMap<Int, Double>()
     private var lastSlice: SingingSlice? = null
 
     fun process(pcm: ShortArray, from: Int, count: Int, generation: Long, firstSample: Long,
@@ -99,6 +99,8 @@ class StreamingSingingMatcher(
             powerCount = 0
             powers.fill(0.0)
             matches.clear()
+            intervals.clear()
+            delays.clear()
             lastSlice = null
             owner = -1
             lastNote = -1
@@ -208,6 +210,7 @@ class StreamingSingingMatcher(
             playback, level, hz, valid, emptyList(), emptyList(), totalSamples, false)
         if (difficulty == 0) return if (valid) credit(row, listOf(SingingInterval(next-SLICE,next))) else row
         assign(row)
+        if (valid) collectVolume(row)
         return settle(row, naturalEnd)
     }
 
@@ -241,13 +244,27 @@ class StreamingSingingMatcher(
             if (i > lastNote && notes[i].group >= nextGroup && row.clipMs-notes[i].start <= LAG) {
                 lastNote = i
                 owner = i
+                val group = notes[i].group
+                if (i == groups[group].last) delays[group] = row.clipMs - notes[i].start
             }
             previousHz = hz
         }
         if (owner >= 0 && notes[owner].group >= nextGroup && row.clipMs < notes[owner].end + LAG) {
-            val match = matches.getOrPut(owner) { Match() }
-            match.frequencies += hz
-            match.intervals += SingingInterval(row.firstSample, row.endSample)
+            matches.getOrPut(owner) { ArrayList() }.add(hz)
+        }
+    }
+
+    private fun collectVolume(row: SingingSlice) {
+        for (g in nextGroup until groups.size) {
+            val group = groups[g]
+            val start = notes[group.first].start
+            if (start >= row.clipMs + 10) break
+            val nextStart = groups.getOrNull(g+1)?.let { notes[it.first].start } ?: Int.MAX_VALUE
+            val end = min(notes[group.last].end + (delays[g] ?: 0.0), nextStart.toDouble())
+            val a = max(0, ((start-row.clipMs)*16).roundToInt())
+            val b = min(SLICE, ((end-row.clipMs)*16).roundToInt())
+            if (a < b) intervals.getOrPut(g) { ArrayList() }
+                .add(SingingInterval(row.firstSample+a, row.firstSample+b))
         }
     }
 
@@ -261,10 +278,10 @@ class StreamingSingingMatcher(
             var lower = 0
             var original = 0
             var upper = 0
-            val intervals = ArrayList<SingingInterval>()
+            val pending = intervals.remove(nextGroup-1).orEmpty()
+            delays.remove(nextGroup-1)
             for (i in range) {
-                val match = matches.remove(i) ?: continue
-                val f = match.frequencies
+                val f = matches.remove(i) ?: continue
                 f.sort()
                 val median = (f[f.size/2] + f[(f.size-1)/2]) / 2
                 val cents = 1200 * log2(median / notes[i].hz)
@@ -273,13 +290,12 @@ class StreamingSingingMatcher(
                     abs(cents+1200) <= 50.000000001 -> lower++
                     abs(cents-1200) <= 50.000000001 -> upper++
                 }
-                intervals += match.intervals
             }
             val n = range.last-range.first+1
             val passed = if (difficulty <= 60) maxOf(lower,original,upper)*60 >= n*difficulty
                 else original + max(lower,upper) == n && original*40 >= n*(difficulty-60)
             result = result.copy(phrases = result.phrases + SingingPhrase(notes[range.first].start,end,passed))
-            if (passed) result = credit(result, intervals)
+            if (passed) result = credit(result, pending)
         }
         return result
     }

@@ -65,6 +65,35 @@ class SyntheticReplay(unittest.TestCase):
 
 
 class CandidateReplay(unittest.TestCase):
+    def test_phrase_volume_credit(self):
+        import runpy
+        from replay import replay_v2
+        vector = runpy.run_path(str(Path(__file__).parent / "fixtures/APP-007/generate.py"))["vector"]
+        ref, mic, model, settings, anchors = vector("speaker")
+        settings["singPitchV2"] = 1
+        mic[3200:4800] += .25 * np.sin(2*np.pi*400*np.arange(1600)/16000)
+        mic[4800:11200] += np.tile([.25, -.25], 3200)
+        for pitch, expected in [(400, 6400), (530, 0)]:
+            for frame in model["frames"]:
+                if frame["hz"]:
+                    frame["hz"] = pitch
+            result = replay_v2(ref, mic, model, settings, anchors)
+            self.assertEqual(result["totalSamples"], expected)
+
+        # The 2 s phrase limit splits this continuous template at 2200 ms.
+        ref, base, model, settings, anchors = vector("speaker")
+        recording = np.tile(base, 3)
+        recording[3200:9600] = mic[3200:9600]
+        recording[33600:35200] += np.tile([.25, -.25], 800)
+        recording[35200:41600] = mic[3200:9600]
+        model["frames"] = [dict(timeMs=t, hz=400 if 200 <= t < 2600 else None)
+                           for t in range(0, 3000, 10)]
+        settings["singPitchV2"] = 1
+        result = replay_v2(np.tile(ref, 3), recording, model, settings, anchors)
+        intervals = [i for row in result["trace"] for i in row["intervals"]]
+        self.assertEqual(intervals, [[s, s+160] for start, end in ((3200, 9600), (33600, 41600))
+                                     for s in range(start, end, 160)])
+
     def test_low_octave(self):
         import runpy
         from replay import replay_v2
