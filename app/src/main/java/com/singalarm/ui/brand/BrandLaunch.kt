@@ -36,26 +36,44 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal object BrandTiming {
-    const val drawStart = 0
-    private const val drawEnd = 3000
-    private const val titleStart = drawEnd + 320
-    private const val titleEnd = titleStart + 320
-    private const val shineEnd = titleEnd + 450
-    private const val holdEnd = shineEnd + 800
-    const val duration = holdEnd + 100
+internal enum class LaunchStyle(val label: String, val drawStart: Int, val drawEnd: Int, val flashStart: Int, val clockSeconds: Int) {
+    Ring("圆环时钟", 0, 3000, 3000, 3),
+    Together("时钟与波形同步", 0, 1500, 2000, 2),
+    Sequential("先时钟后波形", 1100, 2700, 3180, 1);
+
+    companion object {
+        const val preference = "brandLaunchStyle"
+        fun saved(prefs: android.content.SharedPreferences) =
+            entries.firstOrNull { it.name == prefs.getString(preference, null) } ?: Ring
+    }
+}
+
+internal class BrandTiming(val style: LaunchStyle) {
+    val drawStart = style.drawStart
+    private val drawEnd = style.drawEnd
+    private val titleStart = style.flashStart + 320
+    private val titleEnd = titleStart + 320
+    private val shineEnd = titleEnd + 450
+    private val holdEnd = shineEnd + 800
+    val duration = holdEnd + 100
 
     private fun phase(time: Float, from: Int, to: Int) =
         ((time - from) / (to - from)).coerceIn(0f, 1f)
 
-    fun clockFade(time: Float) = phase(time, 0, 250)
-    fun pulse(time: Float) = uniform(time) * (1f - phase(time, drawEnd + 140, drawEnd + 320))
-    fun uniform(time: Float) = phase(time, drawEnd, drawEnd + 60)
+    fun clockFade(time: Float) = phase(time, 0, 250) *
+        (if (style == LaunchStyle.Sequential) 1f - phase(time, 1000, 1200) else 1f)
+    fun pulse(time: Float) = uniform(time) * (1f - phase(time, style.flashStart + 140, style.flashStart + 320))
+    fun uniform(time: Float) = phase(time, style.flashStart, style.flashStart + 60)
     fun reveal(time: Float): Float {
         val p = phase(time, drawStart, drawEnd)
         return p + .25f * p * (1f - p)
     }
     fun tip(time: Float) = 1f - phase(time, drawEnd - 36, drawEnd)
+    fun scan(time: Float): Float {
+        if (style == LaunchStyle.Ring) return 0f
+        val p = phase(time, drawEnd, style.flashStart)
+        return p + .8f * p * (1f - p)
+    }
     fun shine(time: Float) = phase(time, titleEnd, shineEnd)
     fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, titleStart, titleEnd))
     fun entrance(time: Float) = phase(time, holdEnd, duration)
@@ -64,30 +82,44 @@ internal object BrandTiming {
 }
 
 @Composable
-internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Unit, content: @Composable () -> Unit) {
+internal fun BrandLaunch(active: Boolean, splashGone: Boolean, style: LaunchStyle, finish: () -> Unit, content: @Composable () -> Unit) {
+    val timing = remember(style) { BrandTiming(style) }
     val clock = remember { Animatable(0f) }
     val onFinish by rememberUpdatedState(finish)
     LaunchedEffect(active, splashGone) {
         if (active && splashGone) {
-            clock.animateTo(BrandTiming.duration.toFloat(), tween(BrandTiming.duration, easing = LinearEasing))
+            clock.animateTo(timing.duration.toFloat(), tween(timing.duration, easing = LinearEasing))
             onFinish()
         }
     }
-    val homepage by remember(active) { derivedStateOf { !active || BrandTiming.entrance(clock.value) > 0f } }
+    val homepage by remember(active) { derivedStateOf { !active || timing.entrance(clock.value) > 0f } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (active) {
-            BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - BrandTiming.entrance(clock.value) }) {
+            BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - timing.entrance(clock.value) }) {
                 val originalStyle = LocalTextStyle.current.copy(fontSize = 28.sp)
                 val diameter = minOf(maxWidth * .88f, maxHeight * .65f, 380.dp)
                 val labelHeight = with(LocalDensity.current) { 42.sp.toDp() }
                 val top = (maxHeight - diameter - labelHeight - 12.dp) / 2
-                Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(diameter),
-                    contentAlignment = Alignment.Center) {
-                    LaunchWave { clock.value }
-                    IntroClock(Modifier.fillMaxSize(.62f)) { clock.value }
+                val waveWidth = minOf(maxWidth, 420.dp) * .9f
+                val waveHeight = waveWidth / 4
+                val oldLabelHeight = androidx.compose.ui.text.rememberTextMeasurer().measure("SingAlarm", originalStyle).size.height
+                val waveTop = (maxHeight - waveHeight - 12.dp - with(LocalDensity.current) { oldLabelHeight.toDp() }) / 2
+                val labelTop = if (style == LaunchStyle.Ring) top + diameter + 12.dp else waveTop + waveHeight + 18.dp
+                if (style == LaunchStyle.Ring) {
+                    Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(diameter), contentAlignment = Alignment.Center) {
+                        LaunchWave(timing) { clock.value }
+                        IntroClock(Modifier.fillMaxSize(.62f), timing) { clock.value }
+                    }
+                } else {
+                    val clockSize = minOf(minOf(maxWidth, 420.dp) * .58f, (waveTop - 8.dp).coerceAtLeast(0.dp))
+                    val clockTop = if (style == LaunchStyle.Sequential) (maxHeight - clockSize) / 2 else waveTop - clockSize - 8.dp
+                    IntroClock(Modifier.align(Alignment.TopCenter).offset(y = clockTop).size(clockSize), timing) { clock.value }
+                    Box(Modifier.align(Alignment.TopCenter).offset(y = waveTop).size(waveWidth, waveHeight)) {
+                        LaunchWave(timing) { clock.value }
+                    }
                 }
                 val logoReveal = Modifier.graphicsLayer {
-                        val progress = BrandTiming.title(clock.value)
+                        val progress = timing.title(clock.value)
                         alpha = progress
                         scaleX = .95f + .05f * progress
                         scaleY = scaleX
@@ -95,11 +127,11 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
                 Text("SingAlarm", style = originalStyle.copy(
                     fontSize = 32.sp, fontFamily = WordmarkFont, fontWeight = FontWeight.SemiBold,
                     brush = WordmarkBrush, lineHeight = 42.sp
-                ), modifier = Modifier.align(Alignment.TopCenter).offset(y = top + diameter + 12.dp).then(logoReveal)
+                ), modifier = Modifier.align(Alignment.TopCenter).offset(y = labelTop).then(logoReveal)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
-                        val p = BrandTiming.shine(clock.value)
+                        val p = timing.shine(clock.value)
                         if (p > 0f && p < 1f) {
                             val width = size.width * .19f
                             val x = -width + p * (size.width + 2f * width)
@@ -111,7 +143,7 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, finish: () -> Uni
             }
         }
         if (homepage) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (active) BrandTiming.entrance(clock.value) else 1f }) { content() }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (active) timing.entrance(clock.value) else 1f }) { content() }
         }
     }
 }
@@ -123,13 +155,14 @@ private val WordmarkFont = FontFamily(Font(R.font.oxanium, weight = FontWeight.S
     variationSettings = FontVariation.Settings(FontVariation.weight(600))))
 
 @Composable
-private fun IntroClock(modifier: Modifier, elapsed: () -> Float) {
+private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> Float) {
     Canvas(modifier) {
         val time = elapsed()
-        val fade = BrandTiming.clockFade(time)
+        val fade = timing.clockFade(time)
         if (fade <= 0f) return@Canvas
-        val seconds = (time / 1000f).coerceIn(0f, 3f)
-        val pulse = BrandTiming.pulse(time)
+        val clockDuration = timing.style.clockSeconds.toFloat()
+        val seconds = (time / 1000f).coerceIn(0f, clockDuration)
+        val pulse = timing.pulse(time)
         val light = fade * (.88f + .05f * kotlin.math.sin(seconds * 5f) + .10f * pulse)
         val radius = size.minDimension * .48f
         fun hand(angle: Float, length: Float, width: Float, color: Color, strength: Float = 1f) {
@@ -142,22 +175,23 @@ private fun IntroClock(modifier: Modifier, elapsed: () -> Float) {
                     center, end, width.dp.toPx(), StrokeCap.Round, alpha = alpha)
             }
         }
-        hand(247.5f + (seconds - 3f) / 120f, .52f, 3.5f, BrandMint)
-        hand(90f + (seconds - 3f) / 10f, .76f, 2.4f, Color(0xff41ccff))
+        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 3.5f, BrandMint)
+        hand(90f + (seconds - clockDuration) / 10f, .76f, 2.4f, Color(0xff41ccff))
         for (i in 4 downTo 1) {
-            val delayed = (time / 1000f - i * .075f).coerceIn(0f, 3f)
-            hand(342f + delayed * 6f, .89f, 1f, BrandMint, (5 - i) * .055f)
+            val delayed = (time / 1000f - i * .075f).coerceIn(0f, clockDuration)
+            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1f, BrandMint, (5 - i) * .055f)
         }
-        hand(342f + seconds * 6f, .89f, 1.15f, Color(0xff86fffa))
+        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.15f, Color(0xff86fffa))
         drawCircle(BrandMint, 5.dp.toPx(), center, alpha = light * .19f)
         drawCircle(Color(0xffd7fffa), 2.5.dp.toPx(), center, alpha = light)
     }
 }
 
 @Composable
-private fun LaunchWave(elapsed: () -> Float) {
+private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
     // Three packets with progressively taller, irregular peaks in a 320 x 80 viewport.
-    val (path, distances) = remember {
+    val circular = timing.style == LaunchStyle.Ring
+    val (path, distances) = remember(circular) {
         val wave = "M8,40 H26 L29,39 31,42 34,32 37,43 40,23 41,55 44,39 46,36 49,44 " +
             "52,38 55,42 58,30 61,41 64,38 67,49 70,39 74,40 78,29 80,53 84,37 88,41 91,33 94,40 H107 " +
             "L111,38 114,43 117,32 119,47 122,38 126,41 129,34 132,44 136,30 138,52 " +
@@ -177,14 +211,14 @@ private fun LaunchWave(elapsed: () -> Float) {
             val y = points[i + 2] + f * (points[i + 5] - points[i + 2])
             val radius = 125f + (40f - y) * .82f
             val angle = Math.toRadians(247.475 - 90 + column * 360.0 / 304)
-            val point = Offset(160f + radius * cos(angle).toFloat(), 160f + radius * sin(angle).toFloat())
+            val point = if (!circular) Offset(x, y) else Offset(160f + radius * cos(angle).toFloat(), 160f + radius * sin(angle).toFloat())
             if (column == 0) ring.moveTo(point.x, point.y) else {
                 ring.lineTo(point.x, point.y)
                 lengths[column] = lengths[column - 1] + (point - previous).getDistance()
             }
             previous = point
         }
-        ring.close()
+        if (circular) ring.close()
         ring to lengths
     }
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
@@ -197,8 +231,8 @@ private fun LaunchWave(elapsed: () -> Float) {
     val segment = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
         val time = elapsed()
-        if (time < BrandTiming.drawStart) return@Canvas
-        val progress = BrandTiming.reveal(time)
+        if (time < timing.drawStart) return@Canvas
+        val progress = timing.reveal(time)
         val headX = 8f + 304f * progress
         fun distanceAt(x: Float): Float {
             val index = (x - 8f).coerceIn(0f, 304f)
@@ -210,18 +244,19 @@ private fun LaunchWave(elapsed: () -> Float) {
             reset()
             measure.getSegment(0f, distance, this, true)
         }
-        val light = BrandTiming.brightness(time)
+        val light = timing.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawPath(lit, BrandMint, alpha = .04f * light, style = stroke(14f))
             drawPath(lit, BrandMint, alpha = .09f * light, style = stroke(8f))
             drawPath(lit, BrandMint, alpha = .28f * light, style = stroke(4f))
-            val pulse = BrandTiming.pulse(time)
+            val pulse = timing.pulse(time)
             drawPath(lit, BrandMint, alpha = .13f * pulse, style = stroke(11f))
             drawPath(lit, BrandMint, alpha = .30f * pulse, style = stroke(6f))
-            val uniform = BrandTiming.uniform(time)
+            val uniform = timing.uniform(time)
             if (uniform < 1f) {
-                val neon = Brush.sweepGradient(listOf(BrandMint, Color(0xff158eaa),
+                val neon = if (!circular) Brush.horizontalGradient(listOf(Color(0xff183b55), BrandMint),
+                    startX = headX - 304f, endX = headX) else Brush.sweepGradient(listOf(BrandMint, Color(0xff158eaa),
                     Color(0xff235f82), BrandMint), center = Offset(160f, 160f))
                 drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(1.7f))
             }
@@ -230,7 +265,7 @@ private fun LaunchWave(elapsed: () -> Float) {
                 drawPath(lit, Color(0xffbefff1), alpha = light * .8f * uniform, style = stroke(.75f))
             }
 
-            val tip = BrandTiming.tip(time)
+            val tip = timing.tip(time)
             if (tip > 0f) {
                 val center = measure.getPosition(distance)
                 // Measure the fade along the ECG so it follows both sides of each peak.
@@ -250,6 +285,16 @@ private fun LaunchWave(elapsed: () -> Float) {
                     from = to
                 }
                 translate(center.x, center.y) { drawCircle(glow, 6.5f, Offset.Zero, alpha = tip) }
+            }
+            val scan = timing.scan(time)
+            if (scan > 0f && scan < 1f) {
+                val head = 8f + 416f * scan
+                val tail = head - 112f
+                val streak = Brush.horizontalGradient(listOf(BrandMint.copy(alpha = 0f), BrandMint, Color.White), tail, head)
+                val from = Offset(tail.coerceAtLeast(8f), 40f)
+                val to = Offset(head.coerceAtMost(312f), 40f)
+                drawLine(streak, from, to, strokeWidth = 5f, alpha = .26f)
+                drawLine(streak, from, to, strokeWidth = 1.65f)
             }
         }
     }

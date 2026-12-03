@@ -7,6 +7,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
 import com.singalarm.ui.brand.BrandLaunch
+import com.singalarm.ui.brand.LaunchStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.*
@@ -71,7 +72,8 @@ class MainActivity : ComponentActivity() {
                 outline=Color(0xff737e77),outlineVariant=Color(0xff303638),error=Color(0xffffaaa5))
             MaterialTheme(colorScheme=palette) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides palette.onBackground) {
-                    BrandLaunch(showBrand, splashGone, { showBrand = false }) { AlarmApp(foregroundEntry) }
+                    val style = androidx.compose.runtime.remember { LaunchStyle.saved(Prefs.shared(this)) }
+                    BrandLaunch(showBrand, splashGone, style, { showBrand = false }) { AlarmApp(foregroundEntry) }
                 }
             }
         }
