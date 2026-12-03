@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SingAlarm · 主题配色交互稿</title>
+<style>
+:root{color-scheme:dark;--bg:#080B0E;--card:#11161A;--line:#232C32;--sub:#9AA8AD;--accent:#45E0B5}
+:root[data-theme=A]{--bg:#0E1414;--card:#1E2424;--line:#343C3B;--sub:#AEBBB8;--accent:#AFF1DF}
+*{box-sizing:border-box}body{background:var(--bg);color:#F2F7F5;font:15px system-ui,sans-serif;margin:auto;max-width:410px;padding:16px 12px}header{color:var(--accent);font-weight:650}h1{font-size:28px;margin:18px 0 4px}small,p,h2,aside{color:var(--sub)}p{margin:0}h2{font-size:13px;margin:32px 0 12px}section,dialog{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}button,.row{font:inherit;color:inherit;background:transparent;border:0;width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:14px 12px;min-height:58px}.row+.row,.row+button,button+.row{border-top:1px solid var(--line)}small{display:block;font-size:12px;margin-top:3px}aside{margin-left:auto;font-size:14px}i{width:30px;height:30px;display:grid;place-items:center;background:var(--line);border-radius:9px;color:var(--sub);font-style:normal}button{cursor:pointer}.good{color:var(--accent)}dialog{color:inherit;width:min(320px,90vw);padding:16px}dialog::backdrop{background:#0009}dialog strong{font-size:19px}dialog label{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}input{accent-color:var(--accent)}#perm{position:relative}img{width:100%;display:block}#back{position:absolute;top:0;left:0;width:17%;height:10%}[hidden]{display:none}
+</style>
+<main id="settings"><header>SingAlarm</header><h1>设置</h1><p>个性化你的唤醒体验</p><h2>体验与系统</h2><section>
+<div class="row"><i>◎</i><b>开屏动画<small>启动时播放品牌动画</small></b><aside class="good">●</aside></div>
+<div class="row"><i>⌖</i><b>设置预览<small>以锁屏样式查看响铃配置</small></b><aside>›</aside></div>
+<button id="permissions"><i>♢</i><b>权限管理<small>麦克风、通知与系统限制</small></b><aside class="good">全部正常　›</aside></button>
+<div class="row"><i>↻</i><b>检查更新<small>轻触检查是否有新版本</small></b><aside>0.1.0　›</aside></div>
+<div class="row"><i>ⓘ</i><b>关于 SingAlarm<small>版本、帮助与隐私说明</small></b><aside>›</aside></div>
+<button id="choose"><i>◐</i><b>主题配色</b><aside><span id="current"></span>　›</aside></button></section></main>
+<div id="perm" hidden><img id="shot" alt="权限管理，0 项未开启"><button id="back" aria-label="返回设置"></button></div>
+<dialog id="picker" aria-labelledby="title"><strong id="title">主题配色</strong><label><input type="radio" name="theme" value="A">石墨灰绿</label><label><input type="radio" name="theme" value="B">午夜青绿</label></dialog>
+<script>
+const names={A:'石墨灰绿',B:'午夜青绿'};
+function render(value){
+ document.documentElement.dataset.theme=value;
+ current.textContent=names[value];
+ picker.querySelector('input[value="'+value+'"]').checked=true;
+ shot.src='../../../../配色对照/权限管理页-'+value+'.png';
+}
+render(localStorage.getItem('APP-006-preview')==='A'?'A':'B');
+choose.onclick=()=>picker.showModal();
+picker.querySelectorAll('input').forEach(input=>input.onclick=()=>{
+ localStorage.setItem('APP-006-preview',input.value);render(input.value);picker.close();
+});
+picker.onclick=e=>{
+ if(e.target===picker){const r=picker.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)picker.close();}
+};
+permissions.onclick=()=>{settings.hidden=true;perm.hidden=false;back.focus()};
+back.onclick=()=>{perm.hidden=true;settings.hidden=false;permissions.focus()};
+</script></html>
