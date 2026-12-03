@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跟唱识别 · SingAlarm</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #101713; color: #edf5ef; font: 16px/1.6 system-ui, sans-serif }
+main { max-width: 28rem; margin: auto; padding: 2rem 1.25rem }
+section { padding: 1.4rem 0; border-top: 1px solid #405047 }
+header { display: flex; align-items: baseline; justify-content: space-between }
+label { font-weight: 700; font-size: 1.2rem }
+output { color: #80e5ac }
+input { width: 100%; height: 44px; margin: 0; accent-color: #72dca0 }
+p { color: #c2d1c7; margin: .25rem 0 }
+</style>
+<main>
+<h1>跟唱识别</h1>
+<section>
+<header><label for="volume">音量</label><output id="v" for="volume">最低</output></header>
+<input id="volume" type="range" value="0" aria-describedby="volumeHelp">
+<p id="volumeHelp">声音略高于当前铃声即可。</p>
+</section>
+<section>
+<header><label for="pitch">音调</label><output id="p" for="pitch">60%</output></header>
+<input id="pitch" type="range" value="60" aria-describedby="pitchHelp">
+<p id="pitchHelp">跟上旋律即可，整句高或低一个八度都可以。</p>
+</section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+function refresh() {
+  const volume = byId('volume').valueAsNumber;
+  const pitch = byId('pitch').valueAsNumber;
+  byId('v').value = volume === 0 ? '最低' : volume + '%';
+  byId('volumeHelp').textContent = volume === 0 ? '声音略高于当前铃声即可。' : '要求随当前铃声响度变化。档位越高，你的声音需要越响。';
+  byId('p').value = pitch + '%';
+  let hint = '跟上旋律即可，整句高或低一个八度都可以。';
+  if (pitch === 0) hint = '只看音量。说话、拍手都可以累计达标时长。';
+  else if (pitch < 60) hint = '每句唱准部分音即可，可以整句高或低一个八度。';
+  else if (pitch === 100) hint = '按原曲实际音高唱，允许轻微偏差。';
+  else if (pitch > 60) hint = '难度越高，每句需要唱在原曲实际八度上的音越多。';
+  byId('pitchHelp').textContent = hint;
+}
+document.querySelector('main').addEventListener('input', refresh);
+refresh();
+</script>
+</html>
