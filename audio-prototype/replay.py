@@ -235,6 +235,7 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
         last_generation = generation
         offset, gain, missed = 0, None, 0
         powers, rows = [], []
+        pitch_history = np.empty(0)
         for pos, frame in slices(recording, start, stop, chunk_size):
             initial = round(anchor["clipMs"]*16) + pos-start
             left, right = max(0, initial-1600), min(len(ref), initial+1600+SLICE)
@@ -263,10 +264,18 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
             valid = bool(trusted and db is not None and
                          db > max(level if level is not None else -math.inf, -60)+1+.11*volume)
             sample = anchor["firstSample"]+pos-start
+            hz = None
+            if valid and difficulty:
+                pitch_history = np.concatenate((pitch_history, residual))[-640:]
+                hz = fundamental(residual)
+                if hz is None:
+                    hz = fundamental(pitch_history)
+            else:
+                pitch_history = np.empty(0)
             rows.append(dict(generation=generation, firstSample=sample, endSample=sample+SLICE,
                              clipMs=loc/16, offsetMs=offset/16 if trusted else None,
                              residualDbfs=db if trusted else None, playbackDbfs=level if trusted else None,
-                             valid=valid, hz=fundamental(residual) if valid and difficulty else None,
+                             valid=valid, hz=hz,
                              intervals=[]))
         if difficulty and rows:
             settle(rows, model, difficulty, anchor.get("naturalEnd", False), decisions)

@@ -65,6 +65,19 @@ class SyntheticReplay(unittest.TestCase):
 
 
 class CandidateReplay(unittest.TestCase):
+    def test_low_octave(self):
+        import runpy
+        from replay import replay_v2
+        gen = runpy.run_path(str(Path(__file__).parent / "fixtures/APP-007/generate.py"))
+        ref, mic, model, settings, anchors = gen["vector"]("speaker")
+        t = np.arange(6400) / 16000
+        mic[3200:9600] += .25 * np.sin(2*np.pi*80*t)
+        for frame in model["frames"]:
+            if frame["hz"]:
+                frame["hz"] = 160
+        settings["singPitchV2"] = 60
+        self.assertGreater(replay_v2(ref, mic, model, settings, anchors)["totalSamples"], 5000)
+
     def test_frozen_cli_vectors(self):
         import tarfile
         root = Path(__file__).parent / "fixtures" / "APP-007"
