@@ -43,6 +43,11 @@ import androidx.lifecycle.*
 import com.singalarm.data.*
 import com.singalarm.system.RING_CHANNEL_ID
 import com.singalarm.system.ensureRingChannel
+import com.singalarm.ui.brand.BrandLaunch
+import com.singalarm.ui.brand.LaunchStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.selection.selectable
 
 internal const val BRAND_LAUNCH_ANIMATION_KEY = "brandLaunchAnimation"
 
@@ -172,6 +177,36 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                 animationEnabled = enabled
             }) {
             Switch(checked = animationEnabled, onCheckedChange = null)
+        }
+        if (animationEnabled) {
+            var selected by remember(prefs) { mutableStateOf(LaunchStyle.saved(prefs)) }
+            var picking by rememberSaveable { mutableStateOf(false) }
+            var preview by remember { mutableStateOf<LaunchStyle?>(null) }
+            divider()
+            link("动画样式", selected.label, Icons.Outlined.Animation) { picking = true }
+            if (picking && preview == null) {
+                AlertDialog(onDismissRequest = { picking = false }, title = { Text("动画样式") },
+                    text = {
+                        Column {
+                            LaunchStyle.entries.forEach { style ->
+                                Row(Modifier.fillMaxWidth().selectable(selected == style, role = Role.RadioButton) {
+                                    selected = style
+                                    prefs.edit().putString(LaunchStyle.preference, style.name).apply()
+                                }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(selected == style, onClick = null)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(style.label)
+                                }
+                            }
+                        }
+                    }, dismissButton = { TextButton(onClick = { preview = selected }) { Text("预览") } },
+                    confirmButton = { TextButton(onClick = { picking = false }) { Text("完成") } })
+            }
+            preview?.let { style ->
+                Dialog(onDismissRequest = { preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    BrandLaunch(true, true, style, { preview = null }) {}
+                }
+            }
         }
     divider()
     link("设置预览","以锁屏样式查看响铃配置", Icons.Outlined.GpsFixed){open("预览")}

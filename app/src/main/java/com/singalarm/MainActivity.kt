@@ -7,6 +7,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
 import com.singalarm.ui.brand.BrandLaunch
+import com.singalarm.ui.brand.LaunchStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.*
@@ -83,13 +84,18 @@ class MainActivity : ComponentActivity() {
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
         firstMainEntry = false
-        if (showBrand) splashScreen.setOnExitAnimationListener { it.remove() }
+        var splashGone by mutableStateOf(false)
+        if (showBrand) splashScreen.setOnExitAnimationListener {
+            it.remove()
+            splashGone = true
+        }
         if (savedInstanceState == null) foregroundEntry++
         setContent {
             val palette = themeChoice.scheme
             MaterialTheme(colorScheme=palette) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalAppTheme provides themeChoice, LocalContentColor provides palette.onBackground) {
-                    BrandLaunch(showBrand, { showBrand = false }) { AlarmApp(foregroundEntry) }
+                    val style = androidx.compose.runtime.remember { LaunchStyle.saved(Prefs.shared(this)) }
+                    BrandLaunch(showBrand, splashGone, style, { showBrand = false }) { AlarmApp(foregroundEntry) }
                 }
             }
         }
