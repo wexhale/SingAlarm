@@ -156,8 +156,7 @@ fun AlarmApp(foregroundEntry: Int) {
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置" -> Color(0xff080b0e)
-        "权限管理" -> Color(0xff0e1414)
+        "设置", "权限管理" -> MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {

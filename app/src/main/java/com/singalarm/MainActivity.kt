@@ -10,7 +10,11 @@ import com.singalarm.ui.brand.BrandLaunch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.*
-import androidx.compose.ui.graphics.Color
+import android.content.SharedPreferences
+import android.graphics.drawable.ColorDrawable
+import android.view.WindowInsetsController
+import com.singalarm.ui.AppTheme
+import com.singalarm.ui.LocalAppTheme
 import com.singalarm.ui.AlarmApp
 import com.singalarm.ui.BRAND_LAUNCH_ANIMATION_KEY
 import com.singalarm.data.Prefs
@@ -24,6 +28,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private var showBrand by mutableStateOf(false)
+    private var themeChoice by mutableStateOf(AppTheme.Midnight)
+    private val themePrefs by lazy { Prefs.dpSettings(this) }
+    private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == AppTheme.KEY || key == null) refreshTheme()
+    }
+
+    private fun refreshTheme() {
+        themeChoice = AppTheme.read(themePrefs)
+        window.setBackgroundDrawable(ColorDrawable(themeChoice.background))
+        window.statusBarColor = themeChoice.background
+        window.navigationBarColor = themeChoice.background
+        window.insetsController?.setSystemBarsAppearance(0,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+    }
+
+    override fun onDestroy() {
+        themePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)
+        super.onDestroy()
+    }
 
     override fun onStop() {
         super.onStop()
@@ -54,6 +77,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
+        refreshTheme()
         showBrand = firstMainEntry && savedInstanceState == null && isTaskRoot &&
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
@@ -61,12 +86,9 @@ class MainActivity : ComponentActivity() {
         if (showBrand) splashScreen.setOnExitAnimationListener { it.remove() }
         if (savedInstanceState == null) foregroundEntry++
         setContent {
-            val palette=darkColorScheme(primary=Color(0xffa2f5da),onPrimary=Color(0xff14271d),
-                background=Color(0xff101414),onBackground=Color(0xfff1f5f2),surface=Color(0xff1b2021),
-                onSurface=Color(0xfff1f5f2),surfaceVariant=Color(0xff1c2022),onSurfaceVariant=Color(0xffaab5ae),
-                outline=Color(0xff737e77),outlineVariant=Color(0xff303638),error=Color(0xffffaaa5))
+            val palette = themeChoice.scheme
             MaterialTheme(colorScheme=palette) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides palette.onBackground) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalAppTheme provides themeChoice, LocalContentColor provides palette.onBackground) {
                     BrandLaunch(showBrand, { showBrand = false }) { AlarmApp(foregroundEntry) }
                 }
             }
