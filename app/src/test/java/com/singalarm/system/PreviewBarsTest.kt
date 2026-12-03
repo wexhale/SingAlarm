@@ -23,8 +23,8 @@ class PreviewBarsTest {
         assertEquals(0, bars.alpha(61, 63))
         assertEquals(255, bars.alpha(62, 63))
         assertEquals(255, bars.alpha(63, 63))
-        assertEquals(19.5f, bars.halfHeight(62, 100f, 2f), .001f)
-        assertEquals(39f, bars.halfHeight(63, 100f, 2f), .001f)
+        assertEquals(13.78858f, bars.halfHeight(62, 100f, 2f), .001f)
+        assertEquals(38.9994f, bars.halfHeight(63, 100f, 2f), .001f)
     }
 
     @Test fun shortFinalWindowUsesAvailableSamples() {

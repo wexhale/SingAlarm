@@ -49,6 +49,7 @@ internal class RingLayout(
     private var recordTrial = false
     private val singingMode = alarm.singing
 
+    val song = text("", 14f, AppTheme::muted)
     val clock = text("", 76f)
     val status = text("", 14f, AppTheme::muted)
     val total = text("", 12f, AppTheme::muted)
@@ -116,6 +117,7 @@ internal class RingLayout(
 
         val title = text(alarm.label.ifBlank { "闹钟" }, 22f).apply { typeface = Typeface.DEFAULT_BOLD }
         body.addView(title, -1, -2)
+        body.addView(song, -1, -2)
 
         if (canSnooze) {
             val seconds = alarm.snoozeSeconds.coerceAtLeast(1)
@@ -169,7 +171,7 @@ internal class RingLayout(
 
     fun applyColors(theme: AppTheme) {
         colors = theme
-        surface.colors = intArrayOf(theme.gradientStart, theme.gradientMiddle, theme.gradientEnd)
+        surface.colors = lockGradient(singingMode)
         labels.forEach { (label, tint) -> label.setTextColor(tint(theme)) }
         heartbeat.setColorFilter(theme.accent)
         progress.progressTintList = ColorStateList.valueOf(theme.accent)

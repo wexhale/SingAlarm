@@ -170,6 +170,14 @@ class RingActivity : Activity() {
         renderProgress()
         status.text=sound.status
         val boundSound = sound
+        val fallback = ringtoneDisplayName(a.ringUri, emptyList())
+        ringingLayout.song.text = fallback
+        scope.execute {
+            val title = lockSongTitle(this, a.ringUri, fallback)
+            runOnUiThread {
+                if (!isDestroyed && sound === boundSound) ringingLayout.song.text = title
+            }
+        }
         if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
             val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
             runOnUiThread {

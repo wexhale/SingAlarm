@@ -3,6 +3,10 @@ package com.singalarm.system
 import android.graphics.*
 import kotlin.math.*
 
+internal fun lockGradient(singing: Boolean) = if (singing)
+    intArrayOf(0xff353849.toInt(),0xff20232a.toInt(),0xff15161c.toInt())
+else intArrayOf(0xff30423d.toInt(),0xff192222.toInt(),0xff111718.toInt())
+
 internal class SweepBars(private val mixed: Boolean, private val voice: Boolean) {
     companion object {
         const val COLUMNS = 125
@@ -49,7 +53,7 @@ internal class SweepBars(private val mixed: Boolean, private val voice: Boolean)
 
     fun halfHeight(column: Int, height: Float, stroke: Float): Float {
         val rms = sqrt(energy[column] / max(1, counts[column])) / 32768
-        return (height * .4f - stroke / 2).coerceAtLeast(0f) * (rms * 4).coerceAtMost(1.0).toFloat()
+        return (height * .4f - stroke / 2).coerceAtLeast(0f) * sqrt(rms.coerceIn(0.0,1.0)).toFloat()
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, current: Long) {
@@ -60,8 +64,8 @@ internal class SweepBars(private val mixed: Boolean, private val voice: Boolean)
             if (opacity == 0) continue
             paint.color = when {
                 voice -> 0xffb4a4ee.toInt()
-                !mixed -> 0xff71d8b5.toInt()
-                else -> androidx.core.graphics.ColorUtils.blendARGB(0xff79bfea.toInt(), 0xffb4a4ee.toInt(),
+                !mixed -> 0xff79dfc9.toInt()
+                else -> androidx.core.graphics.ColorUtils.blendARGB(0xff79dfc9.toInt(), 0xffb4a4ee.toInt(),
                     (1f - cos(i * PI / 16).toFloat()) / 2)
             }
             paint.alpha = opacity
@@ -108,18 +112,19 @@ internal class PreviewBars(val mixed: Boolean, val voice: Boolean = false) {
         push((sqrt(sum / available) / 32768 * 4).toFloat())
     }
 
-    fun overview(pcm: ShortArray?) {
-        for (i in levels.indices.reversed()) reference(pcm, ((pcm?.size ?: 0).toLong() * i / levels.size).toInt())
+    fun overview() {
+        for (i in levels.indices)
+            levels[i] = (abs(sin(i * .076) * cos(i * .19)) * (.55 + .45 * abs(sin(i * 1.37)))).toFloat()
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float,
              musicColor: Int = 0xff79dfc9.toInt(), voiceColor: Int = 0xffb4a4ee.toInt()) {
         val step = width / levels.size
         for (i in levels.indices) {
-            val blend = if (mixed) (1f - cos(i * PI / 36).toFloat()) / 2 else if (voice) 1f else 0f
+            val blend = if (mixed) (1f - abs((i + .5f) / levels.size / .3f % 2f - 1f)) else if (voice) 1f else 0f
             paint.color = androidx.core.graphics.ColorUtils.blendARGB(musicColor, voiceColor, blend)
             val x = (i + .5f) * step
-            val half = max(step * .12f, height * .46f * levelAt(i).coerceIn(0f,1f))
+            val half = max(step * .12f, height * .40f * levelAt(i).coerceIn(0f,1f))
             paint.strokeWidth = step * .60f
             paint.alpha = 48
             canvas.drawLine(x,height/2-half,x,height/2+half,paint)
