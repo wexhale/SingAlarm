@@ -1,6 +1,5 @@
 package com.singalarm.ui
 
-import android.media.RingtoneManager
 import android.widget.Toast
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
@@ -71,11 +70,6 @@ fun AlarmApp(foregroundEntry: Int) {
     var selected by rememberSaveable { mutableStateOf(Alarm()) }
     var saving by remember { mutableStateOf(false) }
     var defaultUri by remember { mutableStateOf(prefs.getString("ringUri", "") ?: "") }
-    val systemDuration by androidx.compose.runtime.produceState(0L) {
-        value = withContext(Dispatchers.IO) {
-            audioDuration(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-        }
-    }
     LaunchedEffect(tracks) {
         tracks.filter { it.status == "未分析" && it.durationMs <= 0 }.forEach { track ->
             val (artist, duration) = withContext(Dispatchers.IO) {
@@ -181,7 +175,7 @@ fun AlarmApp(foregroundEntry: Int) {
             key(page) { Column(Modifier.fillMaxSize()
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
-                .then(if(page=="铃声库") Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .then(if(page=="铃声库" || isRingtone) Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(page=="权限管理") 15.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
                 when(page) {
@@ -195,45 +189,24 @@ fun AlarmApp(foregroundEntry: Int) {
                     "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
                     "闹钟铃声","默认铃声" -> {
                         val edit=page=="闹钟铃声"
-                        var silentConfirm by remember { mutableStateOf(false) }
                         var analyzeAsk by remember { mutableStateOf<Track?>(null) }
-                        var restoreSinging by remember { mutableStateOf(false) }
                         fun choose(track:Track) {
                             if(!edit) {
                                 defaultUri=track.uri;prefs.edit().putString("ringUri",track.uri).apply()
                                 return
                             }
-                            if(track.uri==SILENT_RING_URI) {
-                                if(draft.singing) silentConfirm=true
-                                else draft=draft.copy(ringUri=track.uri).normalizeForRinging()
-                                return
-                            }
-                            var singing=draft.singing || restoreSinging
-                            if(track.uri.isNotBlank() && singing && track.status!="就绪") {
+                            if(draft.singing && track.status!="就绪") {
                                 analyzeAsk=track; return
                             }
-                            if(track.uri.isBlank()) singing=false
-                            draft=draft.copy(ringUri=track.uri, singing=singing).normalizeForRinging()
-                            restoreSinging=false
+                            draft=draft.copy(ringUri=track.uri).normalizeForRinging()
                         }
                         if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
-                        val list=listOf(Track("", SYSTEM_DEFAULT_RING_LABEL, "", durationMs=systemDuration),
-                            Track(SILENT_RING_URI, SILENT_RING_LABEL, ""))+tracks
-                        list.forEach { track ->
-                            RingtoneRow(track, track.uri==(if(edit) draft.ringUri else defaultUri).ifBlank { "" }){ choose(track) }
+                        val selectedUri = if (edit) draft.ringUri else defaultUri
+                        val row: @Composable (Track) -> Unit = { track ->
+                            RingtoneRow(track, track.uri == selectedUri) { choose(track) }
                             Spacer(Modifier.height(14.dp))
                         }
-                        if(silentConfirm) SingAlarmDialog(
-                            "开启静音后无法使用跟唱模式闹钟，确认开启？",
-                            listOf(
-                                DialogAction("确认开启") {
-                                    silentConfirm=false
-                                    restoreSinging=draft.singing
-                                    draft=draft.copy(ringUri=SILENT_RING_URI,singing=false).normalizeForRinging()
-                                },
-                                DialogAction("取消") { silentConfirm=false }
-                            )
-                        ) { silentConfirm=false }
+                        RingtoneGroups(tracks, row)
                         analyzeAsk?.let { track ->
                             SingAlarmDialog(
                                 "该歌曲尚未分析，跟唱闹钟需要先分析旋律",
@@ -241,7 +214,6 @@ fun AlarmApp(foregroundEntry: Int) {
                                     DialogAction("去分析") {
                                         analyzeAsk=null
                                         draft=draft.copy(ringUri=track.uri,singing=true)
-                                        restoreSinging=false
                                         AnalysisJobs.start(ctx.applicationContext,dao,track)
                                     },
                                     DialogAction("取消") { analyzeAsk=null }
