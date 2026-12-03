@@ -209,7 +209,7 @@ internal fun RingtoneRow(track:Track,selected:Boolean,choose:()->Unit){
     val shape=RoundedCornerShape(14.dp)
     val color=if(selected)ProtoAccent else foreground
     Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clip(shape).background(if(selected)Color(theme.gradientStart) else panel)
-        .border(1.dp,if(selected) Color(theme.border) else Color(theme.border),shape)
+        .border(1.dp,Color(if(selected) theme.accent else theme.border),shape)
         .clickable(onClick=choose).padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Icon(Icons.Outlined.GraphicEq,null,Modifier.size(22.dp),tint=(if(selected) ProtoAccent else muted).copy(alpha=.56f))
         Text(track.name,Modifier.weight(1f),color=color)
@@ -251,7 +251,7 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                         com.singalarm.system.PreviewBars(mixed=!singing).apply { overview(reference) }
                     }
                     Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
-                        bars.draw(drawContext.canvas.nativeCanvas,size.width,size.height)
+                        bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, theme.accent, theme.muted)
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Color(theme.background).copy(alpha = 119 / 255f),CircleShape).border(1.dp,Color(theme.border).copy(alpha = 56 / 255f),CircleShape).padding(6.dp),
