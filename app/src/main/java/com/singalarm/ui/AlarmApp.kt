@@ -275,7 +275,7 @@ fun AlarmApp(foregroundEntry: Int) {
             if(track == null) toast("请先在铃声库完成一首歌曲的旋律分析")
             else RingActivity.preview(ctx,Alarm(ringUri=track.uri,singing=true,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)))
         },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp)){Text("测试识别效果")}
-        if(root) AppNav(page,side){page=it}
+        if(root) AppNav(page){page=it}
     }
     candidate?.takeIf { page != "权限管理" }?.let { alarm ->
         SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(),
