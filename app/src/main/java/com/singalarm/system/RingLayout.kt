@@ -42,7 +42,6 @@ internal class RingLayout(
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-
     private val voiceGroup = column()
     private val progressGroup = column()
     private val gesture = column()
@@ -53,8 +52,8 @@ internal class RingLayout(
     val clock = text("", 76f)
     val status = text("", 14f, AppTheme::muted)
     val total = text("", 12f, AppTheme::muted)
-    val music = Signal(context, colors, false)
-    val voice = Signal(context, colors, true)
+    val music = Signal(context, !alarm.singing, false)
+    val voice = Signal(context, false, true)
     val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
 
     init {
@@ -134,13 +133,12 @@ internal class RingLayout(
         val ringtoneLabel = text("铃声", 13f, AppTheme::muted).apply { gravity = Gravity.START }
         if (alarm.singing) waves.addView(text("原型实现（T-001 V4 标定前）", 13f, AppTheme::muted), -1, -2)
         waves.addView(ringtoneLabel, -1, -2)
-        music.moving = alarm.ringUri != SILENT_RING_URI
+
         waves.addView(music, LayoutParams(-1, dp(86)))
 
-        voice.floor = .16f
         voiceGroup.addView(text("我的声音", 13f, AppTheme::muted).apply { gravity = Gravity.START }, -1, -2)
         voiceGroup.addView(voice, LayoutParams(-1, dp(78)))
-        voiceGroup.visibility = if (alarm.singing) VISIBLE else GONE
+        voiceGroup.visibility = GONE
         waves.addView(voiceGroup, -1, -2)
 
         progress.max = (alarm.targetSeconds * 1000).coerceAtLeast(1)
@@ -176,27 +174,22 @@ internal class RingLayout(
         heartbeat.setColorFilter(theme.accent)
         progress.progressTintList = ColorStateList.valueOf(theme.accent)
         progress.progressBackgroundTintList = ColorStateList.valueOf(theme.border)
-        music.applyColors(theme)
-        voice.applyColors(theme)
+
         slide.colors = theme
         slide.invalidate()
     }
 
     fun showCapture(active: Boolean) {
-        voice.moving = active
-        voice.floor = if (active) .38f else .16f
-        if (singingMode) voiceGroup.visibility = VISIBLE
+        if (singingMode) voiceGroup.visibility = if (active) VISIBLE else GONE
         progressGroup.visibility = if (active) VISIBLE else GONE
         gesture.visibility = if (active) GONE else VISIBLE
     }
 
     fun showFinished(message: String, back: () -> Unit) {
-        music.moving = false
-        voice.moving = false
         gesture.visibility = GONE
         progressGroup.visibility = GONE
-        music.show(ShortArray(0), 0)
-        voice.show(ShortArray(0), 0)
+        music.advance(-1)
+        voice.advance(-1)
         status.text = message
         labels[status] = AppTheme::accent
         status.setTextColor(colors.accent)

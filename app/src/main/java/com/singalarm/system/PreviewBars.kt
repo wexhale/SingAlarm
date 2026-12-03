@@ -3,6 +3,76 @@ package com.singalarm.system
 import android.graphics.*
 import kotlin.math.*
 
+internal class SweepBars(private val mixed: Boolean, private val voice: Boolean) {
+    companion object {
+        const val COLUMNS = 125
+        const val COLUMN_NS = 40_000_000L
+    }
+
+    private val stamps = LongArray(COLUMNS) { -1 }
+    private val energy = DoubleArray(COLUMNS)
+    private val counts = IntArray(COLUMNS)
+    private val paint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND } }
+
+    fun append(slot: Long, pcm: ShortArray?, offset: Int, length: Int) {
+        if (slot < 0) return
+        val i = (slot % COLUMNS).toInt()
+        if (stamps[i] > slot) return
+        if (stamps[i] != slot) {
+            stamps[i] = slot
+            energy[i] = 0.0
+            counts[i] = 0
+        }
+        if (pcm == null || offset !in pcm.indices) return
+        val count = min(length, pcm.size - offset)
+        for (j in offset until offset + count) energy[i] += pcm[j].toDouble() * pcm[j]
+        counts[i] += count
+    }
+
+    fun microphone(pcm: ShortArray, startNs: Long, rate: Int) {
+        var offset = 0
+        while (offset < pcm.size) {
+            val time = startNs + offset * 1_000_000_000L / rate
+            val slot = Math.floorDiv(time, COLUMN_NS)
+            val remainingNs = (slot + 1) * COLUMN_NS - time
+            val count = min(pcm.size - offset, ((remainingNs * rate + 999_999_999) / 1_000_000_000).toInt())
+            append(slot, pcm, offset, count)
+            offset += count
+        }
+    }
+
+    fun alpha(column: Int, current: Long): Int {
+        val stamp = stamps[column]
+        if (stamp < 0 || stamp > current || current - stamp >= COLUMNS) return 0
+        return if (stamp / COLUMNS == current / COLUMNS) 255 else 128
+    }
+
+    fun halfHeight(column: Int, height: Float, stroke: Float): Float {
+        val rms = sqrt(energy[column] / max(1, counts[column])) / 32768
+        return (height * .4f - stroke / 2).coerceAtLeast(0f) * (rms * 4).coerceAtMost(1.0).toFloat()
+    }
+
+    fun draw(canvas: Canvas, width: Float, height: Float, current: Long) {
+        val step = width / COLUMNS
+        paint.strokeWidth = min(step * .52f, height * .8f)
+        for (i in stamps.indices) {
+            val opacity = alpha(i, current)
+            if (opacity == 0) continue
+            paint.color = when {
+                voice -> 0xffb4a4ee.toInt()
+                !mixed -> 0xff71d8b5.toInt()
+                else -> androidx.core.graphics.ColorUtils.blendARGB(0xff79bfea.toInt(), 0xffb4a4ee.toInt(),
+                    (1f - cos(i * PI / 16).toFloat()) / 2)
+            }
+            paint.alpha = opacity
+            val x = (i + .5f) * step
+            val half = halfHeight(i, height, paint.strokeWidth)
+            if (half == 0f) canvas.drawPoint(x, height / 2, paint)
+            else canvas.drawLine(x, height / 2 - half, x, height / 2 + half, paint)
+        }
+    }
+}
+
 internal class PreviewBars(val mixed: Boolean, val voice: Boolean = false) {
     private val levels = FloatArray(144)
     private var newest = 0
