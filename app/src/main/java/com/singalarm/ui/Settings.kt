@@ -28,6 +28,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
@@ -66,44 +69,55 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
     @Composable fun divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-    @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String,bounds:Boolean=false){
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable fun level(label:String,key:String,default:Int,range:IntRange,suffix:String){
         var value by remember{mutableIntStateOf(prefs.getInt(key,default).coerceIn(range))}
-        Row(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(label, Modifier.weight(1f))
-            Text(if (key == SingingSettings.VOLUME && value == 0) "最低" else "$value$suffix")
-        }
-        Column(Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp)){
-            PrototypeSlider(value.toFloat(), {
-                value = it.roundToInt()
-                prefs.edit().putInt(key, value).apply()
-                Prefs.mirrorSettings(ctx)
-            }, range.first.toFloat()..range.last.toFloat())
-            when (key) {
-                SingingSettings.VOLUME -> Text(if (value == 0) "声音略高于当前铃声即可。" else "档位越高，你的声音需要越响。")
-                SingingSettings.PITCH -> Text(when (value) {
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Text(if (key == SingingSettings.VOLUME && value == 0) "最低" else "$value$suffix",
+                    color = colors.primary, fontWeight = FontWeight.SemiBold)
+            }
+            val hint = when (key) {
+                SingingSettings.VOLUME -> if (value == 0) "声音略高于当前铃声即可。" else "档位越高，你的声音需要越响。"
+                SingingSettings.PITCH -> when (value) {
                     0 -> "只看音量。说话、拍手都可以累计达标时长。"
                     in 1..59 -> "每句唱准部分音即可，可以整句高或低一个八度。"
                     60 -> "跟上旋律即可，整句高或低一个八度都可以。"
                     100 -> "按原曲实际音高唱，允许轻微偏差。"
                     else -> "难度越高，每句需要唱在原曲实际八度上的音越多。"
-                })
+                }
+                else -> null
             }
-            if(bounds)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            if (hint != null) Text(hint, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant)
+            Slider(value = value.toFloat(), onValueChange = {
+                val next = it.roundToInt()
+                if (next != value) {
+                    value = next
+                    prefs.edit().putInt(key, next).apply()
+                    Prefs.mirrorSettings(ctx)
+                }
+            }, valueRange = range.first.toFloat()..range.last.toFloat(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = label },
+                thumb = {
+                    Box(Modifier.size(32.dp).background(colors.primary.copy(alpha = .12f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Spacer(Modifier.size(22.dp).background(colors.onSurface, CircleShape)
+                            .border(3.dp, colors.primary, CircleShape))
+                    }
+                },
+                track = {
+                    val fraction = (value - range.first).toFloat() / (range.last - range.first)
+                    Box(Modifier.fillMaxWidth().height(5.dp).background(colors.outline, CircleShape)) {
+                        Spacer(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.primary, CircleShape))
+                    }
+                })
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                 listOf(range.first,range.last).forEach{Text("$it$suffix",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             }
         }
-    }
-    @Composable fun group(title:String="",content:@Composable ColumnScope.()->Unit){
-        if(title.isNotBlank()) Text(title,Modifier.padding(top=16.dp,bottom=8.dp),style=MaterialTheme.typography.titleMedium)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),content=content)
-    }
-    if (recognition) {
-        group("基础识别规则") {
-            level("默认跟唱时长","duration",10,SettingsRanges.durationSeconds," 秒",true)
-            level("音量",SingingSettings.VOLUME,snapshot.volume,SettingsRanges.percent,"%",true)
-            level("音调",SingingSettings.PITCH,snapshot.pitch,SettingsRanges.percent,"%",true)
-        }
-        return
     }
     val compact = LocalConfiguration.current.screenWidthDp <= 375
     val sectionGap = if (compact) 22.dp else 26.dp
@@ -116,6 +130,18 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         val shape = RoundedCornerShape(20.dp)
         Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape), content = content)
+    }
+    if (recognition) {
+        card { level("默认跟唱时长", "duration", 10, SettingsRanges.durationSeconds, " 秒") }
+        Spacer(Modifier.height(sectionGap))
+        heading("识别要求")
+        Spacer(Modifier.height(10.dp))
+        card {
+            level("音量", SingingSettings.VOLUME, snapshot.volume, SettingsRanges.percent, "%")
+            divider()
+            level("音调", SingingSettings.PITCH, snapshot.pitch, SettingsRanges.percent, "%")
+        }
+        return
     }
     @Composable fun item(label: String, icon: ImageVector?, interaction: Modifier,
                          trailing: @Composable () -> Unit) {
