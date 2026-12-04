@@ -5,6 +5,8 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.media.*
 import android.net.Uri
+import com.singalarm.audio.MelodyTemplate
+import com.singalarm.audio.StreamingSingingMatcher
 import com.singalarm.audio.PlaybackAnchor
 import android.os.*
 import com.singalarm.data.Alarm
@@ -236,7 +238,12 @@ class RingService : Service() {
     private lateinit var duration: SessionDuration
     private val queue by lazy { RingQueue(index()) }
     private var startedAt = 0L
-    private var soundState = RingSoundStatus.SILENT
+    private val capture = SingingCapture<CaptureLoop> { it.requestStop() }
+    internal var voiceSamples: ShortArray? = null
+        private set
+    private var singingMessage = ""
+    @Volatile private var challenge = false
+    @Volatile private var soundState = RingSoundStatus.SILENT
     private var ringVisible = false
     private val visibility = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityStarted(a: Activity) {
@@ -263,18 +270,22 @@ class RingService : Service() {
         startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
     }
 
-    private fun notification(a:Alarm, fullScreen: Boolean): Notification {
+    private fun notification(a:Alarm, fullScreen: Boolean, singingStarted: Boolean = capture.started): Notification {
         val nm=getSystemService(NotificationManager::class.java)
         nm.ensureRingChannel()
         val show=PendingIntent.getActivity(this,0,Intent(this,RingActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(a.label.ifBlank { "跟唱闹钟" }).setContentText(if(a.singing) "滑动开始跟唱" else "滑动关闭闹钟")
+            .setContentTitle(a.label.ifBlank { "跟唱闹钟" }).setContentText(when {
+                singingStarted -> "跟唱中"
+                a.singing -> "滑动开始跟唱"
+                else -> "滑动关闭闹钟"
+            })
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .apply { if (fullScreen) setFullScreenIntent(show, true) }
-            .setContentIntent(show).setOngoing(true).build()
+            .setOnlyAlertOnce(!fullScreen).setContentIntent(show).setOngoing(true).build()
     }
     @Suppress("DEPRECATION")
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -347,10 +358,77 @@ class RingService : Service() {
         val a = output.alarm
         RingSessionBus.publish(ActiveRingSession(session, a.id, a.revision, a.label, a.ringUri,
             a.singing, a.targetSeconds, a.durationSeconds, a.snoozeSeconds, a.snoozeCount,
-            snoozes, canSnooze(), totalMs, soundState, output.original, false, startedAt))
+            snoozes, canSnooze(), totalMs, soundState, output.original, false, startedAt,
+            capture.started, capture.active, singingMessage))
     }
 
-    internal fun progress(key: String, ms: Long) {
+    internal fun pauseChallenge(key: String, paused: Boolean) {
+        if (session == key) challenge = paused
+    }
+
+    internal fun startSinging(key: String, template: MelodyTemplate, settings: SingingSettings) {
+        val output = sound ?: return
+        if (key != session || capture.started || !ringVisible) return
+        val alarm = output.alarm
+        if (!alarm.singing || !output.original || soundState != RingSoundStatus.PLAYING) {
+            singingMessage = "原铃声未播放，可重试或强制关闭"
+            publish()
+            return
+        }
+        val base = totalMs
+        val remaining = alarm.targetSeconds * 1000L - base
+        if (remaining <= 0) {
+            finishSession(key)
+            return
+        }
+        val loop = CaptureLoop { Microphone(StreamingSingingMatcher.SAMPLE_RATE) }
+        try {
+            check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED)
+            capture.begin(loop) {
+                startForeground(42, notification(alarm, false, true),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            }
+        } catch (e: RuntimeException) {
+            singingMessage = "麦克风启动受限（${e.javaClass.simpleName}），可重试或强制关闭"
+            publish()
+            return
+        }
+        val scorer = RingScorer(output, template, settings, remaining)
+        singingMessage = "正在启动麦克风"
+        publish()
+        var firstBlock = true
+        loop.start({ block ->
+            val rows = scorer.score(block, challenge || !output.original || soundState != RingSoundStatus.PLAYING)
+            val row = rows.lastOrNull()
+            if (firstBlock || row != null) handler.post {
+                capture.onAudio(loop, row?.unlocked == true, {
+                    voiceSamples = block
+                    singingMessage = row?.feedback() ?: "跟唱中"
+                    if (row != null) progress(key, base + row.totalMs)
+                    publish()
+                }, { finishSession(key) })
+            }
+            firstBlock = false
+            row?.unlocked != true
+        }, { handler.post {
+            if (session == key && capture.owns(loop)) {
+                stopSinging()
+                singingMessage = "录音中断，可重试或强制关闭"
+                promoteForeground(notification(alarm, false))
+                publish()
+            }
+        } }, {})
+    }
+
+    private fun stopSinging() {
+        capture.stop()
+        voiceSamples = null
+        singingMessage = ""
+        challenge = false
+    }
+
+    private fun progress(key: String, ms: Long) {
         if (key != session || ms <= totalMs || soundState != RingSoundStatus.PLAYING) return
         totalMs = ms
         updateRecord { it.copy(accumulatedMs = ms) }
@@ -372,6 +450,7 @@ class RingService : Service() {
         if(timedOut && snooze(key)) return
         timeout?.let { handler.removeCallbacks(it) }
         val rows = queue.edit { records -> records.removeAll { it.sessionKey == key } }
+        stopSinging()
         sound?.release()
         sound = null
         session = ""
@@ -379,6 +458,7 @@ class RingService : Service() {
     }
 
     override fun onDestroy() {
+        stopSinging()
         timeout?.let { handler.removeCallbacks(it) }
         sound?.release()
         sound = null

@@ -21,7 +21,10 @@ data class ActiveRingSession(
     val soundStatus: RingSoundStatus, // PLAYING / PAUSED_FOCUS_LOSS / WAITING_DELAYED_FOCUS / SILENT / FALLBACK_DEFAULT / FAILED
     val isOriginalAudio: Boolean,
     val isCompleted: Boolean,
-    val startedAtMillis: Long
+    val startedAtMillis: Long,
+    val singingStarted: Boolean = false,
+    val microphoneActive: Boolean = false,
+    val singingMessage: String = ""
 )
 
 enum class RingSoundStatus { PLAYING, PAUSED_FOCUS_LOSS, WAITING_DELAYED_FOCUS, SILENT, FALLBACK_DEFAULT, FAILED }
