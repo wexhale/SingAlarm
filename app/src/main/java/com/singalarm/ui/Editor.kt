@@ -60,7 +60,8 @@ private fun Property(name:String,value:String,click:()->Unit) {
 }
 
 @Composable
-internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List<Track>,delete:()->Unit){
+internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List<Track>,delete:()->Unit,
+                    displayedUri: String = a.ringUri, analyzing: Boolean = false){
     val theme = LocalAppTheme.current
     val ctx=LocalContext.current
     var panel by rememberSaveable { mutableStateOf("") }
@@ -79,7 +80,7 @@ internal fun Editor(a:Alarm,update:(Alarm)->Unit,open:(String)->Unit,tracks:List
     Column(Modifier.padding(top=32.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
         Properties {Property("重复",a.ruleText()){open("重复")}}
         Properties {
-            Property("铃声",ringtoneDisplayName(a.ringUri, tracks)){open("闹钟铃声")}
+            Property("铃声",if (analyzing) "默认铃声 · 查看分析进度" else ringtoneDisplayName(displayedUri, tracks)){open("闹钟铃声")}
             HorizontalDivider(color=Edge)
             Property("标签",a.label.ifEmpty{"无"}){panel="标签"}
             HorizontalDivider(color=Edge)
