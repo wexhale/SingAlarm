@@ -1,0 +1,20 @@
+{
+  "addedDependenciesOrPermissions": [],
+  "blockers": [],
+  "commandsRun": [
+    {
+      "command": "rg -n 'versionName|问题反馈|试唱录制' app/src/main/java/com/singalarm/ui/AboutScreen.kt",
+      "evidence": "已核对按钮、隐私说明全文，以及邮件主题对安装包 versionName 的引用。",
+      "exitCode": 0
+    }
+  ],
+  "modifiedFiles": [
+    "app/src/main/java/com/singalarm/ui/AboutScreen.kt"
+  ],
+  "status": "COMPLETED",
+  "summary": "按钮已改为「问题反馈」，邮件主题按「SingAlarm 问题反馈（实际版本号）」动态生成，隐私说明已逐字替换为确认文案。",
+  "taskId": "APP-013-K01",
+  "unverifiedItems": [
+    "L1 构建、单元测试和 Git 提交按分工由主控执行。"
+  ]
+}
