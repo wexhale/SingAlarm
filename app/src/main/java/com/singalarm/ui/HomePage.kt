@@ -251,14 +251,23 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).background(Color(0xff0e1414)).padding(vertical=16.dp),contentAlignment=Alignment.Center){
         val side=maxWidth*.076f
         val cardWidth=maxWidth*.705f
-        val h=(maxHeight*.8f).coerceAtLeast(minOf(380.dp,maxHeight))
+        val h=minOf(cardWidth * (923f / 465f), maxHeight)
         HorizontalPager(pager,modifier=Modifier.fillMaxWidth(),pageSize=PageSize.Fixed(cardWidth),contentPadding=PaddingValues(start=side,end=maxWidth-side-cardWidth),pageSpacing=12.dp){index->
             val singing=index==1
             val active=pager.currentPage==index
             val shape=RoundedCornerShape(24.dp)
             val colors=com.singalarm.system.lockGradient(singing).map { Color(it) }
             Column(Modifier.fillMaxWidth().height(h).scale(if(active)1f else .87f).alpha(if(active)1f else .52f)
-                .clip(shape).background(Brush.verticalGradient(0f to colors[0],.45f to colors[1],1f to colors[2])).border(1.dp,Color(0xff46554f),shape)
+                .clip(shape).drawWithCache {
+                    // CSS linear-gradient(165deg) from the reference cards.
+                    val direction = Offset(.258819f, .965926f)
+                    val extent = (size.width * direction.x + size.height * direction.y) / 2f
+                    val gradient = Brush.linearGradient(
+                        0f to colors[0], .45f to colors[1], 1f to colors[2],
+                        start = size.center - direction * extent, end = size.center + direction * extent
+                    )
+                    onDrawBehind { drawRect(gradient) }
+                }.border(1.dp,Color(0xff46554f),shape)
                 .clickable{open(singing)}.padding(horizontal=16.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 Text(now.format(DateTimeFormatter.ofPattern("M月d日EEEE",Locale.CHINA)),color=Color(0xffabc0b9),fontSize=13.sp)
                 Text(now.format(DateTimeFormatter.ofPattern("HH:mm")),fontSize=64.sp,lineHeight=77.sp,fontWeight=FontWeight.Medium,color=Color(0xffebf3f0))
@@ -269,7 +278,7 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                     val bars = remember(singing) {
                         com.singalarm.system.PreviewBars(mixed=!singing).apply { overview() }
                     }
-                    Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
+                    Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f).padding(vertical=2.dp)){
                         bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, waveProgress)
                     }
                 }
