@@ -21,7 +21,10 @@ data class ActiveRingSession(
     val soundStatus: RingSoundStatus, // PLAYING / PAUSED_FOCUS_LOSS / WAITING_DELAYED_FOCUS / SILENT / FALLBACK_DEFAULT / FAILED
     val isOriginalAudio: Boolean,
     val isCompleted: Boolean,
-    val startedAtMillis: Long
+    val startedAtMillis: Long,
+    val singingStarted: Boolean = false,
+    val microphoneActive: Boolean = false,
+    val singingMessage: String = ""
 )
 
 enum class RingSoundStatus { PLAYING, PAUSED_FOCUS_LOSS, WAITING_DELAYED_FOCUS, SILENT, FALLBACK_DEFAULT, FAILED }
@@ -36,11 +39,19 @@ data class RingQueueRecord(
     val endEpochFallback: Long
 )
 
+internal data class RingActivityState(val active: ActiveRingSession?, val awaitingRestore: Boolean) {
+    fun shouldFinish(hasQueuedRing: () -> Boolean) =
+        active == null && (!awaitingRestore || !hasQueuedRing())
+}
+
 object RingSessionBus {
     private val current = MutableStateFlow<ActiveRingSession?>(null)
+    private val activity = MutableStateFlow(RingActivityState(null, awaitingRestore = true))
     val activeSession = current.asStateFlow()
+    internal val activityState = activity.asStateFlow()
 
     fun publish(session: ActiveRingSession?) {
         current.value = session
+        activity.value = RingActivityState(session, awaitingRestore = false)
     }
 }

@@ -78,6 +78,7 @@ class RingActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+            if (!preview) RingService.current?.voiceSamples?.let { voice.show(it, 0) }
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
             if (music.bars != null) {
@@ -112,7 +113,8 @@ class RingActivity : Activity() {
             bind(state?.getBoolean("started") == true)
         }
         ui.launch {
-            RingSessionBus.activeSession.collect { active ->
+            RingSessionBus.activityState.collect { ring ->
+                val active = ring.active
                 if (preview) {
                     if (active != null) {
                         stopCapture()
@@ -121,7 +123,7 @@ class RingActivity : Activity() {
                         finish()
                     }
                 } else if (active == null) {
-                    if (session.isNotEmpty()) finish()
+                    if (ring.shouldFinish { hasQueuedRing(index().all) }) finish()
                 } else if (active.sessionId != session) {
                     val service = RingService.current?.takeIf { it.session == active.sessionId }
                     val output = service?.sound ?: return@collect
@@ -131,14 +133,22 @@ class RingActivity : Activity() {
                     sound = output
                     accumulated = active.accumulatedMs
                     completed = active.isCompleted
-                    bind(state?.getString("session") == session && state.getBoolean("started"))
-                } else if (active.isCompleted || !active.isOriginalAudio) {
-                    completed = active.isCompleted
-                    if (capturing) stopCapture()
+                    bind(false)
+                    renderSession(active)
+                } else {
+                    renderSession(active)
                 }
             }
         }
     }
+    private fun renderSession(active: ActiveRingSession) {
+        accumulated = active.accumulatedMs
+        ringingLayout.showCapture(active.singingStarted)
+        voice.moving = active.microphoneActive
+        status.text = active.singingMessage.ifEmpty { sound.status }
+        renderProgress()
+    }
+
     private fun bind(resumeCapture: Boolean) {
         val service = RingService.current
         settings = sessionSettings.getOrPut(sound) { SingingSettings.read(Prefs.shared(this)::getInt) }
@@ -207,53 +217,31 @@ class RingActivity : Activity() {
             }
             return
         }
+        if (!preview) {
+            started = false
+            RingService.current?.startSinging(session, ref, settings)
+            return
+        }
         val base=accumulated
         val remaining=sound.alarm.targetSeconds*1000L-base
         if(remaining<=0) { end(); return }
-        val matcher = StreamingSingingMatcher(ref, settings.volume, settings.pitch, remaining)
         val token=++generation
         capturing=true; ringingLayout.showCapture(true)
         val rate = StreamingSingingMatcher.SAMPLE_RATE
         val playback: PlaybackClock = sound
         val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, settings, remaining) else null
-        val timeline = CaptureTimeline(ref.reference.size / 8L)
-        var previous: CaptureAnchor? = null
-        var previousSize = 0
+        val scorer = RingScorer(playback, ref, settings, remaining, trial)
         loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
             captureLoop.start({ block ->
-                val n = block.size
-                val readNs = System.nanoTime()
-                val clip = playback.currentPositionMs(readNs - n * 1_000_000_000L / rate) ?: -1
-                if (challenge || clip < 0) {
-                    timeline.interrupt()
-                    previous = null
-                    return@start true
-                }
-                val anchor = timeline.block(clip, n)
-                val rows = ArrayList<SingingSlice>()
-                if (anchor.endsPrevious) previous?.let {
-                    matcher.process(block, 0, 0, it.generation, it.firstSample + previousSize,
-                        it.clipMs + previousSize / 16.0, naturalEnd = true, emit = rows::add)
-                }
-                matcher.process(block, 0, n, anchor.generation, anchor.firstSample, anchor.clipMs, emit = rows::add)
-                previous = anchor
-                previousSize = n
-                trial?.append(block, anchor, rows)
+                val rows = scorer.score(block, challenge)
                 val unlocked = rows.any { it.unlocked }
                 val row = rows.lastOrNull()
                 runOnUiThread {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
                         voice.show(block,0)
                         if (row != null) {
-                            status.text = when {
-                                row.offsetMs == null -> "正在对齐铃声"
-                                row.intervals.isNotEmpty() -> "达标时长已累计"
-                                row.phrases.any { !it.passed } -> "跟随旋律再试一次"
-                                row.valid -> "正在匹配乐句"
-                                else -> "请唱得比铃声响一些"
-                            }
+                            status.text = row.feedback()
                             accumulated = base + row.totalMs
-                            if(!preview) RingService.current?.progress(session,accumulated)
                             renderProgress()
                         }
                         if(unlocked) end("跟唱完成 · 闹钟已关闭")
@@ -313,7 +301,7 @@ class RingActivity : Activity() {
             else input.error="答案有误，闹钟仍在响铃"
         }
         action("取消") { dialog.dismiss() }
-        dialog.setOnDismissListener { if (this.dialog === dialog) { challenge=false; this.dialog=null; recolorDialog=null } }
+        dialog.setOnDismissListener { if (this.dialog === dialog) { if (!preview) RingService.current?.pauseChallenge(session, false); challenge=false; this.dialog=null; recolorDialog=null } }
         recolorDialog = { theme ->
             cardBackground.setColor(theme.card)
             fieldBackground.setColor(theme.background)
@@ -326,6 +314,7 @@ class RingActivity : Activity() {
         }
         recolorDialog?.invoke(colors)
         dialog.setContentView(root)
+        if (!preview) RingService.current?.pauseChallenge(session, true)
         challenge=true
         dialog.show()
         dialog.window?.apply {
@@ -361,8 +350,10 @@ class RingActivity : Activity() {
     override fun onStop() {
         themePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)
         visible=false
-        stopCapture()
-        AudioCaptureCoordinator.awaitRelease(300L)
+        if (preview) {
+            stopCapture()
+            AudioCaptureCoordinator.awaitRelease(300L)
+        } else started = false
         if(preview && !isChangingConfigurations && !isFinishing) finish()
         super.onStop()
     }
@@ -372,6 +363,7 @@ class RingActivity : Activity() {
         out.putLong("progress",accumulated); out.putBoolean("started",started); super.onSaveInstanceState(out)
     }
     override fun onDestroy() {
+        dialog?.dismiss()
         ui.cancel(); handler.removeCallbacks(tick); stopCapture(); scope.shutdownNow()
         if(preview && !completed && ::sound.isInitialized) sound.release()
         super.onDestroy()

@@ -10,7 +10,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 class ManifestAndSettingsContractTest {
-    @Test fun manifestKeepsRecordingPermissionAndPlaybackOnlyService() {
+    @Test fun manifestKeepsRecordingPermissionsAndExplicitServiceTypes() {
         val manifest = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml")
             .map { File(it) }.first { it.isFile }
         val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
@@ -21,14 +21,14 @@ class ManifestAndSettingsContractTest {
             return (0 until nodes.length).map { nodes.item(it) as Element }
         }
         val permissions = elements("uses-permission").map { it.getAttributeNS(namespace, "name") }
-        for (name in listOf("SYSTEM_ALERT_WINDOW", "WAKE_LOCK", "FOREGROUND_SERVICE_MICROPHONE")) {
+        for (name in listOf("SYSTEM_ALERT_WINDOW", "WAKE_LOCK")) {
             assertFalse(name, "android.permission.$name" in permissions)
         }
-        for (name in listOf("RECORD_AUDIO", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK")) {
+        for (name in listOf("RECORD_AUDIO", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_MICROPHONE")) {
             assertTrue(name, "android.permission.$name" in permissions)
         }
         val ringService = elements("service").single { it.getAttributeNS(namespace, "name") == ".system.RingService" }
-        assertEquals("mediaPlayback", ringService.getAttributeNS(namespace, "foregroundServiceType"))
+        assertEquals("mediaPlayback|microphone", ringService.getAttributeNS(namespace, "foregroundServiceType"))
     }
 
     @Test fun sliderRangesRetainExistingLimits() {
