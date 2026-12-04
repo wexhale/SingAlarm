@@ -39,11 +39,19 @@ data class RingQueueRecord(
     val endEpochFallback: Long
 )
 
+internal data class RingActivityState(val active: ActiveRingSession?, val awaitingRestore: Boolean) {
+    fun shouldFinish(hasQueuedRing: () -> Boolean) =
+        active == null && (!awaitingRestore || !hasQueuedRing())
+}
+
 object RingSessionBus {
     private val current = MutableStateFlow<ActiveRingSession?>(null)
+    private val activity = MutableStateFlow(RingActivityState(null, awaitingRestore = true))
     val activeSession = current.asStateFlow()
+    internal val activityState = activity.asStateFlow()
 
     fun publish(session: ActiveRingSession?) {
         current.value = session
+        activity.value = RingActivityState(session, awaitingRestore = false)
     }
 }

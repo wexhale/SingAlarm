@@ -17,6 +17,12 @@ internal fun orderedQueue(records: List<RingQueueRecord>): List<RingQueueRecord>
         valid
     }.distinctBy { it.sessionKey }.sortedWith(compareBy({ it.sessionKey.split(':')[1].toLong() }, { it.alarmSnapshot.id }))
 
+internal fun hasQueuedRing(values: Map<String, *>): Boolean {
+    val json = values[ScheduleIndexCodec.QUEUE_KEY] as? String
+    if (json != null && orderedQueue(ScheduleIndexCodec.decodeQueue(json)).isNotEmpty()) return true
+    return values.any { (key, value) -> key.startsWith("ring:") && (value as? String)?.unpack() != null }
+}
+
 internal class RingQueue(private val prefs: SharedPreferences) {
     fun edit(change: (MutableList<RingQueueRecord>) -> Unit): List<RingQueueRecord> = synchronized(AlarmScheduler) {
         val values = prefs.all

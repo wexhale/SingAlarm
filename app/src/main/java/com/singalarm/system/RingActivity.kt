@@ -113,7 +113,8 @@ class RingActivity : Activity() {
             bind(state?.getBoolean("started") == true)
         }
         ui.launch {
-            RingSessionBus.activeSession.collect { active ->
+            RingSessionBus.activityState.collect { ring ->
+                val active = ring.active
                 if (preview) {
                     if (active != null) {
                         stopCapture()
@@ -122,7 +123,7 @@ class RingActivity : Activity() {
                         finish()
                     }
                 } else if (active == null) {
-                    if (session.isNotEmpty()) finish()
+                    if (ring.shouldFinish { hasQueuedRing(index().all) }) finish()
                 } else if (active.sessionId != session) {
                     val service = RingService.current?.takeIf { it.session == active.sessionId }
                     val output = service?.sound ?: return@collect
