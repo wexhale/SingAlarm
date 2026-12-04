@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>跟唱闹钟图标预览</title>
+<style>
+body{font:16px system-ui;background:#eee;display:flex;flex-wrap:wrap;gap:24px;padding:24px}
+figure{margin:0;text-align:center}canvas{width:96px;height:96px;border-radius:50%}
+figure:nth-child(2) canvas{border-radius:23%}
+</style>
+<figure><canvas></canvas><figcaption>圆形</figcaption></figure>
+<figure><canvas></canvas><figcaption>圆角方形</figcaption></figure>
+<figure><canvas></canvas><figcaption>主题色示例</figcaption></figure>
+<script>
+const source=new Image();
+source.onload=()=>document.querySelectorAll('canvas').forEach((canvas,i)=>{
+  canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle=i===2?'#c8dfd7':'#0a0b10';
+  ctx.fillRect(0,0,512,512);
+  if(i===2)ctx.filter='grayscale(1) invert(1) contrast(1.5)';
+  if(i===2)ctx.globalCompositeOperation='multiply';
+  ctx.drawImage(source,42,12,414,446);
+});
+source.src='../原图.png';
+</script></html>
