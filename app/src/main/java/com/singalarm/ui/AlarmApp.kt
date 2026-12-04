@@ -93,7 +93,7 @@ fun AlarmApp(foregroundEntry: Int) {
             settings.apply()
         }
     }
-    LaunchedEffect(tracks){tracks.filter{it.status=="分析中" || it.status=="等待分析"}.forEach{AnalysisJobs.start(ctx.applicationContext,dao,it)}}
+    LaunchedEffect(dao) { com.singalarm.analysis.RingtoneAnalysisCoordinator.get(ctx).recover() }
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
     var candidate by rememberSaveable { mutableStateOf<Alarm?>(null) }
     var origin by rememberSaveable { mutableStateOf("") }
