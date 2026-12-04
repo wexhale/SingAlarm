@@ -33,8 +33,22 @@ data class Track(@PrimaryKey val uri: String, val name: String, val status: Stri
                  @ColumnInfo(defaultValue = "''") val artist: String = "",
                  @ColumnInfo(defaultValue = "0") val durationMs: Long = 0)
 
+@Entity
+data class LibraryAnalysis(@PrimaryKey val uri: String)
+
 @Dao
 interface AlarmDao {
+    @Query("SELECT * FROM PendingRingtone WHERE alarmId=:id") suspend fun pendingRingtone(id: Long): PendingRingtone?
+    @Query("SELECT * FROM PendingRingtone") suspend fun pendingRingtones(): List<PendingRingtone>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPending(request: PendingRingtone)
+    @Query("DELETE FROM PendingRingtone WHERE alarmId=:id") suspend fun clearPending(id: Long)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun markSync(mark: ScheduleSync)
+    @Query("DELETE FROM ScheduleSync WHERE alarmId=:id AND revision<=:revision")
+    suspend fun clearSynced(id: Long, revision: Long)
+    @Query("SELECT * FROM Track WHERE uri=:uri") suspend fun track(uri: String): Track?
+    @Query("SELECT uri FROM LibraryAnalysis") suspend fun libraryRequests(): List<String>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun requestLibrary(request: LibraryAnalysis)
+    @Query("DELETE FROM LibraryAnalysis WHERE uri=:uri") suspend fun clearLibrary(uri: String)
     @Query("SELECT * FROM Alarm ORDER BY hour, minute, id") fun observeAlarms(): Flow<List<Alarm>>
     @Query("SELECT * FROM Alarm") suspend fun alarms(): List<Alarm>
     @Query("SELECT * FROM Alarm WHERE id=:id") suspend fun alarm(id: Long): Alarm?
@@ -52,7 +66,8 @@ interface AlarmDao {
     @Query("DELETE FROM Track WHERE uri=:uri") suspend fun deleteTrack(uri: String)
 }
 
-@Database(entities = [Alarm::class, Track::class], version = 3, exportSchema = true)
+@Database(entities = [Alarm::class, Track::class, PendingRingtone::class, ScheduleSync::class, LibraryAnalysis::class],
+    version = 4, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun dao(): AlarmDao
     companion object {
@@ -68,11 +83,19 @@ abstract class Store : RoomDatabase() {
                 db.execSQL("ALTER TABLE Alarm ADD COLUMN pendingPermission INTEGER NOT NULL DEFAULT 0")
             }
         }
+        internal val ringtoneRequests = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE PendingRingtone (alarmId INTEGER NOT NULL PRIMARY KEY, requestId TEXT NOT NULL, targetUri TEXT NOT NULL, previousUri TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE ScheduleSync (alarmId INTEGER NOT NULL PRIMARY KEY, revision INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE LibraryAnalysis (uri TEXT NOT NULL PRIMARY KEY)")
+                db.execSQL("INSERT INTO LibraryAnalysis SELECT uri FROM Track WHERE status IN ('等待分析', '分析中')")
+            }
+        }
         fun get(context: Context): Store {
             check(StorageEnvironment.isUserUnlockedSafe(context))
             return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
-                .addMigrations(trackMetadata, permissionState).build().also { instance = it }
+                .addMigrations(trackMetadata, permissionState, ringtoneRequests).build().also { instance = it }
             }
         }
     }
