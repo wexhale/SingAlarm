@@ -2,11 +2,19 @@ package com.singalarm.system
 
 import android.content.SharedPreferences
 import com.singalarm.data.Alarm
+import com.singalarm.data.normalizeForRinging
 import com.singalarm.data.ScheduleIndexCodec
 import java.util.logging.Logger
 
 internal fun queueRecord(alarm: Alarm, at: Long, tries: Int) =
     RingQueueRecord("ring:$at:${alarm.id}", alarm, tries, alarm.durationSeconds * 1000L, 0, 0)
+
+internal fun RingQueueRecord.cancelledByDeletion(id: Long, oldRevision: Long, activeKey: String?) =
+    alarmSnapshot.id == id && alarmSnapshot.revision <= oldRevision && sessionKey != activeKey
+
+internal fun Alarm.sessionAlarm(lockedAtStart: Boolean): Alarm =
+    if (lockedAtStart && singing) copy(ringUri = "", snoozeCount = 0, singing = false)
+    else normalizeForRinging()
 
 internal fun orderedQueue(records: List<RingQueueRecord>): List<RingQueueRecord> =
     records.filter { row ->
@@ -23,6 +31,9 @@ internal fun hasQueuedRing(values: Map<String, *>): Boolean {
     return values.any { (key, value) -> key.startsWith("ring:") && (value as? String)?.unpack() != null }
 }
 
+internal fun sessionTemplate(context: android.content.Context, key: String) =
+    java.io.File(context.filesDir, "session-${java.util.UUID.nameUUIDFromBytes(key.toByteArray())}.sat")
+
 internal class RingQueue(private val prefs: SharedPreferences) {
     fun edit(change: (MutableList<RingQueueRecord>) -> Unit): List<RingQueueRecord> = synchronized(AlarmScheduler) {
         val values = prefs.all
@@ -37,6 +48,9 @@ internal class RingQueue(private val prefs: SharedPreferences) {
         }
         change(records)
         orderedQueue(records).also {
+            if (it.none { row -> row.sessionKey == values["activeRing"] }) {
+                editor.remove("activeRing").remove("activeMedia").remove("lockedRing")
+            }
             check(editor.putString(ScheduleIndexCodec.QUEUE_KEY, ScheduleIndexCodec.encodeQueue(it)).commit())
         }
     }

@@ -132,10 +132,11 @@ private suspend fun importTrack(
     knownName: String? = null,
     knownArtist: String? = null,
     knownDuration: Long = 0L
-): Boolean = withContext(Dispatchers.IO) {
+): Boolean = ScheduleCoordinator.serial {
+    LibraryDeletion(ctx).replay()
     val uriText = uri.toString()
     val name = knownName?.takeIf { it.isNotBlank() } ?: displayName(ctx, uri)
-    if (uriText in existing || existing.any { it.equals(name, ignoreCase = true) }) return@withContext false
+    if (uriText in existing || existing.any { it.equals(name, ignoreCase = true) }) return@serial false
     if (persist) runCatching {
         ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
@@ -268,45 +269,36 @@ internal fun Library(
         scope.launch { coordinator.startLibrary(track.uri, replace = track.status == "就绪") }
     }
 
-    fun removeAnalysis(track: Track) {
+    val deletion = remember(ctx) { LibraryDeletion(ctx) }
+    var confirmation by remember { mutableStateOf<Triple<Track, Boolean, Set<Long>>?>(null) }
+    fun previewDeletion(track: Track, remove: Boolean) {
         scope.launch {
-            if (playing == track.uri) stop()
-            coordinator.removeTrack(track.uri) {
-                dao.putTrack(track.copy(status = "未分析", detail = ""))
-                Prefs.template(ctx, track.uri).delete()
-            }
+            val affected = ScheduleCoordinator.serial { deletion.affected(track.uri) }
+            confirmation = Triple(track, remove, affected)
         }
     }
-
-    fun removeTrack(track: Track) {
-        scope.launch {
-            if (playing == track.uri) stop()
-            val referenced = coordinator.removeTrack(track.uri) { ScheduleCoordinator.serial {
-                val updated = Store.get(ctx).withTransaction {
-                    dao.alarms().filter { it.ringUri == track.uri }.map {
-                        it.copy(ringUri = "", singing = false, revision = it.revision + 1)
-                    }.also { rows -> rows.forEach { dao.putAlarm(it) } }
-                }
-                updated.forEach { AlarmScheduler.sync(ctx, it) }
-                TrackAnalysis.delete(ctx, dao, track.uri)
-                runCatching {
-                    ctx.contentResolver.releasePersistableUriPermission(
-                        Uri.parse(track.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
-                updated
-            } }
-            val clearsDefault = defaultUri == track.uri
-            if (clearsDefault) defaultChanged("")
-            val message = buildString {
-                append("已从铃声库删除")
-                when {
-                    referenced.isNotEmpty() -> append("，${referenced.size} 个闹钟已改用系统铃声")
-                    clearsDefault -> append("，默认铃声已改用系统铃声")
+    confirmation?.let { (track, remove, ids) ->
+        val action = if (ids.isEmpty()) "删除" else "删除并关闭闹钟"
+        val title = if (ids.isEmpty()) "确认删除「${track.name}」${if (remove) "" else "的分析"}？"
+            else "删除后，使用这首歌的 ${ids.size} 个跟唱闹钟将关闭。"
+        SingAlarmDialog(title, listOf(DialogAction("取消") { confirmation = null }, DialogAction(action) {
+            confirmation = null
+            scope.launch {
+                try {
+                    val refreshed = coordinator.deleteLibrary(track.uri) {
+                        ScheduleCoordinator.serial { deletion.confirm(track.uri, remove, ids) }
+                    }
+                    if (refreshed != null) confirmation = Triple(track, remove, refreshed)
+                    else {
+                        if (playing == track.uri) stop()
+                        if (remove && defaultUri == track.uri) defaultChanged("")
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Toast.makeText(ctx, "删除未完成，请重试", Toast.LENGTH_LONG).show()
                 }
             }
-            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
-        }
+        })) { confirmation = null }
     }
 
     val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -544,13 +536,14 @@ internal fun Library(
         val readyTrack = track.status == "就绪"
         val actions = if (readyTrack) listOf(
             DialogAction("重新分析") { menu = null; startAnalysis(track) },
-            DialogAction("删除已分析") { menu = null; removeAnalysis(track) },
+            DialogAction("删除已分析") { menu = null; previewDeletion(track, false) },
+            DialogAction("从列表中删除") { menu = null; previewDeletion(track, true) },
             DialogAction("取消") { menu = null }
         ) else buildList {
             if (track.status == "分析中" || track.status == "等待分析") {
                 add(DialogAction("取消分析") { menu = null; scope.launch { coordinator.cancelLibrary(track.uri) } })
             }
-            add(DialogAction("从列表中删除") { menu = null; removeTrack(track) })
+            add(DialogAction("从列表中删除") { menu = null; previewDeletion(track, true) })
             add(DialogAction("取消") { menu = null })
         }
         SingAlarmDialog(track.name, actions) { menu = null }

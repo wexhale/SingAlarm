@@ -64,6 +64,12 @@ private fun List<String>.permissionLabels() = joinToString("、") {
 fun AlarmApp(foregroundEntry: Int) {
     val theme = LocalAppTheme.current
     val ctx = LocalContext.current
+    var recovered by remember(ctx) { mutableStateOf(false) }
+    LaunchedEffect(ctx) {
+        ScheduleCoordinator.serial { LibraryDeletion(ctx).replay() }
+        recovered = true
+    }
+    if (!recovered) return
     val dao = remember { Store.get(ctx).dao() }
     val repository = remember(ctx) { AlarmRepository(ctx) }
     val coordinator = remember { RingtoneAnalysisCoordinator.get(ctx) }
@@ -206,8 +212,26 @@ fun AlarmApp(foregroundEntry: Int) {
                 if (edit is RingtoneEdit.Background) coordinator.registerDraft(edit.requestId, edit.targetUri)
                 if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) toast("预约失败，已保存为待授权闹钟")
                 if (exit) { resetEditor(); page = "闹钟" }
+            } catch (_: LibrarySongUnavailable) {
+                val latest = dao.alarm(a.id)
+                if (latest != null) {
+                    resetEditor()
+                    draft = latest
+                    dialog = "恢复跟唱"
+                }
             } finally { saving = false }
         }
+    }
+    if (dialog == "恢复跟唱") {
+        val track = tracks.firstOrNull { it.uri == draft.ringUri }
+        SingAlarmDialog(if (track == null) "请选择一首已分析歌曲。" else "请重新分析这首歌，或选择一首已分析歌曲。", buildList {
+            add(DialogAction("取消") { dialog = "" })
+            if (track != null) add(DialogAction("重新分析") {
+                dialog = ""
+                scope.launch { coordinator.startLibrary(track.uri) }
+            })
+            add(DialogAction("选择已分析歌曲") { dialog = ""; page = "闹钟铃声" })
+        }) { dialog = "" }
     }
     fun back() {
         if (saving) return
@@ -401,7 +425,7 @@ fun AlarmApp(foregroundEntry: Int) {
         text={ Text("删除后无法撤销。") },
         confirmButton={ TextButton({scope.launch{coordinator.deleteAlarm(draft.id);resetEditor();page="闹钟"};dialog=""}){Text("删除")} },
         dismissButton={TextButton({dialog=""}){Text("取消")}})
-    else if (dialog.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
+    else if (dialog == "开关") androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
         Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
