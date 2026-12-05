@@ -4,6 +4,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PreviewBarsTest {
+    @Test fun peakMovesRightContinuouslyAcrossFiveSecondBoundary() {
+        val bars = SweepBars(true, false)
+        bars.append(124, shortArrayOf(4096), 0, 1)
+        val start = 124 * SweepBars.COLUMN_NS
+        assertEquals(0f, bars.position(124, start), 0f)
+        assertEquals(.004f, bars.position(124, start + 20_000_000), .00001f)
+        assertEquals(.5f, bars.position(124, start + 2_500_000_000), .00001f)
+        assertEquals(1f, bars.position(124, start + 5_000_000_000), .00001f)
+    }
+
+    @Test fun microphoneStartsAtSharedTimeAndSplitsAcrossColumns() {
+        val bars = SweepBars(false, true)
+        bars.microphone(ShortArray(640) { if (it < 320) 4096 else 32767 }, 2_500_000_000L, 16000)
+        val now = 63 * SweepBars.COLUMN_NS
+        assertEquals(-1f, bars.position(61, now), 0f)
+        assertEquals(.008f, bars.position(62, now), .00001f)
+        assertEquals(0f, bars.position(63, now), 0f)
+        assertEquals(13.78858f, bars.halfHeight(62, 100f, 2f), .001f)
+        assertEquals(38.9994f, bars.halfHeight(63, 100f, 2f), .001f)
+    }
+
     @Test fun shortFinalWindowUsesAvailableSamples() {
         val bars = PreviewBars(true)
         bars.reference(ShortArray(321) { 4096 },320)

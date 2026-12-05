@@ -75,20 +75,30 @@ class RingActivity : Activity() {
     private var completed = false
     private var accumulated = 0L
     @Volatile private var recordTrial = false
+    private var sweepStart = 0L
+    private var lastSlot = -1L
     private val tick = object : Runnable {
         override fun run() {
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
             if (!preview) RingService.current?.voiceSamples?.let { voice.show(it, 0) }
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
-            if (music.bars != null) {
-                if (!completed && p != null) {
-                    val offset = (p.toLong() * 8).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    music.bars?.reference(ref.takeIf { sound.original }, offset)
-                    music.invalidate()
+            val now = System.nanoTime()
+            val slot = (now - sweepStart) / SweepBars.COLUMN_NS
+            if (!completed && slot > lastSlot) {
+                val pcm = ref.takeIf { sound.original }
+                for (column in maxOf(lastSlot + 1, slot - SweepBars.COLUMNS + 1)..slot) {
+                    val ageMs = (now - sweepStart - column * SweepBars.COLUMN_NS) / 1_000_000L
+                    val sample = ((p ?: 0).toLong() - ageMs) * 8
+                    val offset = if (p != null && pcm != null && pcm.isNotEmpty())
+                        Math.floorMod(sample, pcm.size.toLong()).toInt() else -1
+                    music.bars.append(column, pcm, offset, 320)
                 }
-            } else if(ref!=null && p!=null && sound.original) music.show(ref,(p.toLong()*8).coerceAtMost(ref.size.toLong()).toInt())
-            handler.postDelayed(this,if (music.bars == null) 120 else 40)
+                lastSlot = slot
+                music.advance(sweepStart)
+                voice.advance(sweepStart)
+            }
+            handler.postDelayed(this, 40)
         }
     }
     override fun onCreate(state:Bundle?) {
@@ -165,13 +175,19 @@ class RingActivity : Activity() {
         setContentView(ringingLayout)
         clock=ringingLayout.clock; status=ringingLayout.status; total=ringingLayout.total
         progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
-        if (preview && intent.getBooleanExtra("settingsBars",false)) {
-            music.bars=PreviewBars(mixed=!a.singing)
-            voice.bars=PreviewBars(mixed=false,voice=true)
-        }
+        sweepStart = System.nanoTime()
+        lastSlot = -1
         renderProgress()
         status.text=sound.status
         val boundSound = sound
+        val fallback = ringtoneDisplayName(a.ringUri, emptyList())
+        ringingLayout.song.text = fallback
+        scope.execute {
+            val title = lockSongTitle(this, a.ringUri, fallback)
+            runOnUiThread {
+                if (!isDestroyed && sound === boundSound) ringingLayout.song.text = title
+            }
+        }
         if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
             val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
             runOnUiThread {
@@ -238,7 +254,8 @@ class RingActivity : Activity() {
                 val row = rows.lastOrNull()
                 runOnUiThread {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
-                        voice.show(block,0)
+                        voice.bars.microphone(block, readNs - sweepStart - n * 1_000_000_000L / rate, rate)
+                        voice.invalidate()
                         if (row != null) {
                             status.text = row.feedback()
                             accumulated = base + row.totalMs
@@ -370,50 +387,18 @@ class RingActivity : Activity() {
     }
 }
 
-internal class Signal(c:Context,private var colors: AppTheme,private val isVoice: Boolean):View(c) {
-    var bars: PreviewBars? = null
-    private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (isVoice) colors.muted else colors.accent }
-    fun applyColors(theme: AppTheme) {
-        colors = theme
-        paint.color = if (isVoice) theme.muted else theme.accent
+internal class Signal(c: Context, mixed: Boolean, voice: Boolean) : View(c) {
+    val bars = SweepBars(mixed, voice)
+    private var originNs = -1L
+
+    fun advance(origin: Long) {
+        originNs = origin
         invalidate()
     }
-    private val bands=FloatArray(48)
-    var moving=false
-        set(value){field=value;invalidate()}
-    var floor=.4f
-    fun show(pcm:ShortArray,start:Int) {
-        bars?.let {
-            if (pcm.isEmpty()) bars=PreviewBars(it.mixed,it.voice) else it.recording(pcm)
-            invalidate()
-            return
-        }
-        for(k in bands.indices){
-            var sum=0.0
-            for(j in 0 until 5){
-                val sample=(pcm.getOrNull(start+5*k+j)?.toDouble()?:0.0)/32768.0
-                sum+=sample*sample
-            }
-            bands[k]=sqrt(sum/5).toFloat().coerceIn(0f,1f)
-        }
-        invalidate()
-    }
-    override fun onDraw(canvas:Canvas) {
-        bars?.let { it.draw(canvas,width.toFloat(),height.toFloat(),colors.accent,colors.muted); return }
-        val t=if(moving) (SystemClock.uptimeMillis()%16000)/1400.0 else 0.0
-        val idle=bands.all { it < .01f }
-        for(x in 0..95){
-            val u=x/95.0
-            val envelope=sin(PI*u).pow(.72)
-            val band=if(idle)(.16+.22*abs(sin(u*5.4+t*1.3))).toFloat() else bands[x/2]
-            val amplitude=height*.32*envelope*(floor+band.coerceAtMost(.6f))
-            for(layer in 0..9){
-                val phase=u*PI*2.4+t+layer*.16
-                val y=height*.5+amplitude*(sin(phase)+.30*sin(u*PI*5.3-t*.63+layer*.23))
-                paint.alpha=100+layer*15
-                canvas.drawCircle((u*width).toFloat(),y.toFloat(),resources.displayMetrics.density*(.55f+.035f*layer),paint)
-            }
-        }
-        if(moving) postInvalidateDelayed(40)
+
+    override fun onDraw(canvas: Canvas) {
+        if (originNs < 0L) return
+        bars.draw(canvas, width.toFloat(), height.toFloat(), System.nanoTime() - originNs)
+        postInvalidateOnAnimation()
     }
 }

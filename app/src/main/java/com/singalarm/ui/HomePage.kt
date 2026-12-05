@@ -42,6 +42,15 @@ private val line: Color @Composable get() = Color(LocalAppTheme.current.border)
 @Composable
 internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave:()->Unit,saveEnabled:Boolean=true,action:@Composable ()->Unit={}){
     val theme = LocalAppTheme.current
+    if (page == "预览") {
+        Row(Modifier.fillMaxWidth().background(Color(0xff0e1414)).height(60.dp).padding(horizontal=12.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onBack) { Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color.White) }
+            Text(page,color=Color(0xffedf4f1),fontSize=23.sp,fontWeight=FontWeight.Bold)
+        }
+        HorizontalDivider(color=Color(0xff34403d))
+        return
+    }
     if (page == "权限管理") {
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 16.dp, top = 24.dp, bottom = 18.dp),
             verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -227,45 +236,58 @@ internal fun RingtoneRow(track:Track,selected:Boolean,choose:()->Unit){
 
 @Composable
 internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolean)->Unit){
-    val theme = LocalAppTheme.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val reference by produceState<ShortArray?>(null,uri) {
-        value = null
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { com.singalarm.audio.MelodyTemplate.load(Prefs.template(context,uri)).reference }.getOrNull()
-        }
+    val title by produceState(track,uri,track) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lockSongTitle(context, uri, track) }
     }
     val now by produceState(LocalDateTime.now()){while(true){value=LocalDateTime.now();delay(1000)}}
+    val waveProgress by produceState(0f) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { now ->
+            value = ((now - start) % 5_000_000_000L) / 5_000_000_000f
+        }
+    }
     val pager= rememberPagerState(pageCount={2})
-    BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).padding(vertical=16.dp),contentAlignment=Alignment.Center){
-        val side=maxWidth*.1f
-        val h=(maxHeight*.8f).coerceAtLeast(minOf(380.dp,maxHeight))
-        HorizontalPager(pager,modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=side),pageSpacing=12.dp){index->
+    BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).background(Color(0xff0e1414)).padding(vertical=16.dp),contentAlignment=Alignment.Center){
+        val side=maxWidth*.076f
+        val cardWidth=maxWidth*.705f
+        val h=minOf(cardWidth * (923f / 465f), maxHeight)
+        HorizontalPager(pager,modifier=Modifier.fillMaxWidth(),pageSize=PageSize.Fixed(cardWidth),contentPadding=PaddingValues(start=side,end=maxWidth-side-cardWidth),pageSpacing=12.dp){index->
             val singing=index==1
             val active=pager.currentPage==index
             val shape=RoundedCornerShape(24.dp)
-            val colors=listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd))
+            val colors=com.singalarm.system.lockGradient(singing).map { Color(it) }
             Column(Modifier.fillMaxWidth().height(h).scale(if(active)1f else .87f).alpha(if(active)1f else .52f)
-                .clip(shape).background(Brush.linearGradient(colors)).border(1.dp,Color(theme.border),shape)
+                .clip(shape).drawWithCache {
+                    // CSS linear-gradient(165deg) from the reference cards.
+                    val direction = Offset(.258819f, .965926f)
+                    val extent = (size.width * direction.x + size.height * direction.y) / 2f
+                    val gradient = Brush.linearGradient(
+                        0f to colors[0], .45f to colors[1], 1f to colors[2],
+                        start = size.center - direction * extent, end = size.center + direction * extent
+                    )
+                    onDrawBehind { drawRect(gradient) }
+                }.border(1.dp,Color(0xff46554f),shape)
                 .clickable{open(singing)}.padding(horizontal=16.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                Text(now.format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.CHINA)),color=Color(theme.muted),fontSize=13.sp)
-                Text(now.format(DateTimeFormatter.ofPattern("HH:mm")),fontSize=64.sp,lineHeight=77.sp,fontWeight=FontWeight.Medium,color=foreground)
-                Spacer(Modifier.height(24.dp));Text(if(singing)"跟唱闹钟" else "普通闹钟",fontSize=20.sp,color=foreground)
-                Text(track,color=muted,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(now.format(DateTimeFormatter.ofPattern("M月d日EEEE",Locale.CHINA)),color=Color(0xffabc0b9),fontSize=13.sp)
+                Text(now.format(DateTimeFormatter.ofPattern("HH:mm")),fontSize=64.sp,lineHeight=77.sp,fontWeight=FontWeight.Medium,color=Color(0xffebf3f0))
+                Spacer(Modifier.height(24.dp));Text(if(singing)"跟唱闹钟" else "普通闹钟",fontSize=20.sp,color=Color(0xffebf3f0))
+                Text(title,color=Color(0xffacb7b4),fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.Center){
-                    Text("铃声",color=Color(theme.muted),fontSize=13.sp)
-                    val bars = remember(reference,singing) {
-                        com.singalarm.system.PreviewBars(mixed=!singing).apply { overview(reference) }
+                    Text("铃声",color=Color(0xffabc0b9),fontSize=13.sp)
+                    val bars = remember(singing) {
+                        com.singalarm.system.PreviewBars(mixed=!singing).apply { overview() }
                     }
-                    Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f)){
-                        bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, theme.accent, theme.muted)
+                    Canvas(Modifier.fillMaxWidth().heightIn(max=76.dp).aspectRatio(360f/106f).padding(vertical=2.dp)){
+                        bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, waveProgress)
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Color(theme.background).copy(alpha = 119 / 255f),CircleShape).border(1.dp,Color(theme.border).copy(alpha = 56 / 255f),CircleShape).padding(6.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                    Spacer(Modifier.size(26.dp).background(Brush.radialGradient(listOf(Color(theme.foreground),Color(theme.accent),Color(theme.muted))),CircleShape))
-                    Text(if(singing)"滑动开始跟唱" else "滑动关闭闹钟",color=Color(theme.muted),fontSize=12.sp)
-                    Icon(Icons.Outlined.ChevronRight,null,Modifier.size(18.dp),tint=muted)
+                Row(Modifier.fillMaxWidth().background(Color(0x77101a1b),CircleShape).border(1.dp,Color(0x38799b95),CircleShape).padding(6.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Spacer(Modifier.size(26.dp).background(Brush.radialGradient(listOf(Color(0xfff1fff6),Color(0xff96e6d2),Color(0xff4f9297))),CircleShape))
+                    Spacer(Modifier.weight(1f))
+                    Text(if(singing)"滑动开始跟唱" else "滑动关闭闹钟",color=Color(0xffabc0b9),fontSize=12.sp)
+                    Icon(Icons.Outlined.ChevronRight,null,Modifier.size(18.dp),tint=Color(0xffbed8d1))
                 }
             }
         }
