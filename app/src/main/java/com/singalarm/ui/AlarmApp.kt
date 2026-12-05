@@ -234,12 +234,14 @@ fun AlarmApp(foregroundEntry: Int) {
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置", "权限管理" -> MaterialTheme.colorScheme.background
+        "设置", "权限管理", "首次授权" -> MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
-        AppHeader(page, side, onBack={back()}, onAdd={
+        val permissionGuide = page == "首次授权"
+        val headerTitle = if (permissionGuide) "权限管理" else page
+        AppHeader(headerTitle, side, onBack={back()}, onAdd={
             resetEditor()
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
@@ -260,7 +262,7 @@ fun AlarmApp(foregroundEntry: Int) {
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(page=="铃声库" || isRingtone) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(page=="权限管理") 15.dp else 24.dp)
+                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
                 .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
                 when(page) {
                     "闹钟" -> {
@@ -332,12 +334,10 @@ fun AlarmApp(foregroundEntry: Int) {
                     "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks),defaultUri){ singing ->
                         RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)),settingsBars=true)
                     }
-                    "首次授权" -> {
-                        Text("请开启「允许通知」和「闹钟和提醒」。要在锁屏上显示响铃页，请检查下方的「闹钟响铃」设置。跟唱解锁还需允许使用麦克风。")
-                        Permissions()
-                        TextButton({back()}){Text("返回闹钟")}
+                    "首次授权", "权限管理" -> {
+                        Permissions(firstLaunch = permissionGuide)
+                        if (permissionGuide) TextButton(onClick = { back() }) { Text("进入闹钟") }
                     }
-                    "权限管理" -> Permissions(management = true)
                     "关于" -> Text("SingAlarm · 跟唱闹钟\n版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}")
                 }
                 if(page!="铃声库") Spacer(Modifier.height(16.dp))
