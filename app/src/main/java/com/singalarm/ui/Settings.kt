@@ -374,7 +374,7 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
 }
 
 @Composable
-internal fun Permissions(management: Boolean = false){
+internal fun Permissions(firstLaunch: Boolean){
     val ctx=LocalContext.current
     var revision by remember {mutableIntStateOf(0)}
     val activity = ctx as com.singalarm.MainActivity
@@ -398,22 +398,24 @@ internal fun Permissions(management: Boolean = false){
     val shape = RoundedCornerShape(18.dp)
     val panel = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-    if (management) {
-        Column(panel.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(statuses.pendingLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                statuses.values.forEach { status ->
-                    Spacer(Modifier.weight(1f).height(4.dp).background(permissionTint(status), RoundedCornerShape(50)))
-                }
+    Column(panel.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(statuses.pendingLabel, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            statuses.values.forEach { status ->
+                Spacer(Modifier.weight(1f).height(4.dp).background(permissionTint(status), RoundedCornerShape(50)))
             }
         }
-        Spacer(Modifier.height(20.dp))
-    } else Text(statuses.pendingLabel,Modifier.padding(12.dp))
+    }
+    if (firstLaunch) {
+        Spacer(Modifier.height(12.dp))
+        Text("首次使用，建议先开启「允许通知」和「闹钟和提醒」", style = MaterialTheme.typography.bodyMedium)
+    }
+    Spacer(Modifier.height(20.dp))
     val purposes = mapOf("麦克风" to "跟唱解锁时录音", "允许通知" to "应用通知总开关",
         "闹钟响铃" to "荣耀手机要让响铃页覆盖锁屏，必须开启「横幅通知」。点此进入「提醒方式」，同时开启「锁屏通知」，并关闭「静默通知」。",
         "闹钟和提醒" to "允许设置精确闹钟，按设定时间响铃", "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
         "忽略电池优化" to "允许应用在后台运行时忽略电池优化", audioPermissionName to "从设备音乐库导入铃声")
-    Column(if (management) panel else Modifier) {
+    Column(panel) {
     statuses.entries.forEachIndexed { index, (name, status) ->
         val granted = status.ready
         val activate: () -> Unit = {
@@ -433,13 +435,11 @@ internal fun Permissions(management: Boolean = false){
                     else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,uri))
             }
         }
-        if (management) {
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            PermissionItem(name, purposes.getValue(name), status.label, permissionTint(status), activate)
-        } else Choice(name+"\n"+purposes.getValue(name), status.label, activate)
+        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        PermissionItem(name, purposes.getValue(name), status.label, permissionTint(status), activate)
     }
     if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
-        if (management) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         var showManualPath by rememberSaveable { mutableStateOf(false) }
         val openStartupSettings = {
             val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
@@ -456,18 +456,12 @@ internal fun Permissions(management: Boolean = false){
         val name = "应用启动管理（荣耀）"
         val manualPath = "请在手机设置中搜索「应用启动管理」。"
         val guidance = "找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。"
-        if (management) {
-            val description = if (showManualPath) "$manualPath\n$guidance" else guidance
-            PermissionItem(name, description, "去设置", MaterialTheme.colorScheme.primary, openStartupSettings)
-        } else {
-            Choice(name, "去设置", openStartupSettings)
-            if (showManualPath) Text(manualPath, Modifier.padding(horizontal = 12.dp))
-            Text(guidance, Modifier.padding(12.dp))
-        }
+        val description = if (showManualPath) "$manualPath\n$guidance" else guidance
+        PermissionItem(name, description, "去设置", MaterialTheme.colorScheme.primary, openStartupSettings)
     }
     }
-    if (management) Spacer(Modifier.height(14.dp))
-    Column(if (management) panel else Modifier) {
+    Spacer(Modifier.height(14.dp))
+    Column(panel) {
         Choice("应用权限设置"){details()}
     }
 }
