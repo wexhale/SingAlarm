@@ -3,11 +3,14 @@ package com.singalarm.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -15,12 +18,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -56,17 +62,34 @@ internal fun AboutScreen() {
     }
     var detail by rememberSaveable { mutableStateOf<AboutItem?>(null) }
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surface) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            icon?.let { Image(it, null, Modifier.size(72.dp)) }
-            Text("SingAlarm", style = MaterialTheme.typography.headlineMedium)
-            Text(version?.let { "版本 $it" } ?: "版本未知", color = colors.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            icon?.let {
+                val shape = RoundedCornerShape(25)
+                Image(it, null, Modifier.fillMaxWidth(0.2f).aspectRatio(1f)
+                    .shadow(10.dp, shape, clip = false, ambientColor = colors.primary,
+                        spotColor = colors.primary)
+                    .clip(shape).border(1.dp, colors.outlineVariant, shape))
+                Spacer(Modifier.height(16.dp))
+            }
+            Text("SingAlarm", style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Surface(shape = RoundedCornerShape(50), color = colors.secondaryContainer) {
+                Text(version?.let { "版本 $it" } ?: "版本未知",
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(20.dp))
             Text("唱对了，才算真正醒来", style = MaterialTheme.typography.titleMedium,
-                color = colors.primary, textAlign = TextAlign.Center)
-            Text("闹钟响起后，跟着旋律唱一段，就能关闭闹钟。", color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp), color = colors.primary,
                 textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text("把闹钟变成一段必须由你完成的旋律。SingAlarm 提取歌曲旋律，跟随你的歌声判断音高与节奏，让清晨的第一次开口成为醒来的开始。",
+                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
     Spacer(Modifier.height(20.dp))
