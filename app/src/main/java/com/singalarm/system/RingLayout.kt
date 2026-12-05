@@ -1,6 +1,7 @@
 package com.singalarm.system
 
 import com.singalarm.ui.AppTheme
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -159,7 +160,10 @@ internal class RingLayout(
 
         val hint = if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟"
         gesture.setPadding(0, dp(14), 0, 0)
-        gesture.addView(slide.apply { contentDescription = hint }, -1, dp(56))
+        gesture.addView(slide.apply { contentDescription = hint }, -1, dp(72))
+        gesture.addView(text("按住圆环，向右滑动", 13f, AppTheme::muted).apply {
+            setPadding(0, dp(14), 0, dp(14))
+        }, -1, -2)
         body.addView(gesture, -1, -2)
 
         if (alarm.singing) footer.addView(text("强制关闭", 14f, AppTheme::muted).apply {
@@ -209,8 +213,13 @@ internal class RingLayout(
 private class RingSlide(c: Context, private val label: String, private val activate: () -> Unit, var colors: AppTheme) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
+    private val handleRadius = 28 * density
     private var fraction = 0f
-    private var dragging = false
+    private var pointer = MotionEvent.INVALID_POINTER_ID
+    private var offset = 0f
+    private var rebound: ValueAnimator? = null
+    private val travel get() = (width - height).coerceAtLeast(0)
+    private val center get() = height * .5f + travel * fraction
 
     init {
         isClickable = true
@@ -219,68 +228,120 @@ private class RingSlide(c: Context, private val label: String, private val activ
 
     override fun onDraw(canvas: Canvas) {
         val y = height * .5f
-        val margin = 5 * density
-        val radius = (height - margin * 2) / 2
-        paint.shader = LinearGradient(
-            0f, 0f, width.toFloat(), 0f,
-            colors.gradientStart, colors.gradientEnd, Shader.TileMode.CLAMP
-        )
+        val margin = density
+        val radius = handleRadius
+        paint.color = colors.card
         canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
-        paint.color = (colors.border and 0xffffff) or 0x55000000
+        paint.color = colors.border
         canvas.drawRoundRect(margin, margin, width - margin, height - margin, y, y, paint)
         paint.style = Paint.Style.FILL
 
         paint.color = colors.muted
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 14 * density
+        paint.textSize = 14 * resources.displayMetrics.scaledDensity
+        val labelStart = y + radius + 8 * density
+        val labelEnd = width - 36 * density
+        paint.textSize *= ((labelEnd - labelStart).coerceAtLeast(0f) / paint.measureText(label)).coerceAtMost(1f)
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        paint.alpha = if (animate) (255 * (1 - fraction * 2).coerceAtLeast(0f)).toInt()
+            else if (fraction == 0f) 255 else 0
         val baseline = y - (paint.descent() + paint.ascent()) / 2
-        canvas.drawText(label, width * .60f, baseline, paint)
-        paint.textSize = 17 * density
-        canvas.drawText("›", width - 20 * density, baseline, paint)
-        paint.textAlign = Paint.Align.LEFT
-
-        val x = y + (width - height) * fraction
-        paint.shader = RadialGradient(
-            x - .3f * radius, y - .4f * radius, radius * 1.65f,
-            intArrayOf(colors.foreground, colors.accent, colors.gradientStart),
-            null, Shader.TileMode.CLAMP
-        )
+        canvas.drawText(label, (labelStart + labelEnd) * .5f, baseline, paint)
+        val endX = width - 22 * density
+        paint.color = colors.muted
+        paint.strokeWidth = 1.5f * density
+        canvas.drawLine(endX - 4 * density, y - 5 * density, endX, y, paint)
+        canvas.drawLine(endX, y, endX - 4 * density, y + 5 * density, paint)
+        val x = center
+        paint.color = colors.accent
+        if (animate && pointer != MotionEvent.INVALID_POINTER_ID) {
+            for (i in 1..5) {
+                val px = x - radius - i * 5 * density
+                if (px < y) break
+                paint.alpha = 110 - i * 16
+                canvas.drawCircle(px, y + (i % 3 - 1) * 3 * density, (6 - i) * .45f * density, paint)
+            }
+        }
+        paint.alpha = 12
+        canvas.drawCircle(x, y, radius + 4 * density, paint)
+        paint.alpha = 22
+        canvas.drawCircle(x, y, radius + 2 * density, paint)
+        paint.color = colors.gradientStart
         canvas.drawCircle(x, y, radius, paint)
-        paint.shader = null
+        paint.color = colors.accent
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2 * density
+        canvas.drawCircle(x, y, radius - density, paint)
+        val arrow = 6 * density
+        canvas.drawLine(x - arrow, y, x + arrow, y, paint)
+        canvas.drawLine(x, y - arrow, x + arrow, y, paint)
+        canvas.drawLine(x, y + arrow, x + arrow, y, paint)
+        paint.style = Paint.Style.FILL
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        fun update() {
-            fraction = ((e.x - height * .5f) / (width - height).coerceAtLeast(1)).coerceIn(0f, 1f)
-            invalidate()
-        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (e.x > 52 * density) return false
-                dragging = true
+                val dx = e.x - center
+                val dy = e.y - height * .5f
+                val radius = handleRadius
+                if (travel == 0 || dx * dx + dy * dy > radius * radius) return false
+                rebound?.cancel()
+                pointer = e.getPointerId(0)
+                offset = dx
                 parent.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> if (dragging) update()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) return false
-                update()
-                val complete = e.actionMasked == MotionEvent.ACTION_UP && fraction >= .95f
-                dragging = false
-                fraction = 0f
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                if (pointer == MotionEvent.INVALID_POINTER_ID) return true
+                val index = e.findPointerIndex(pointer)
+                if (index < 0 || travel == 0) {
+                    resetDrag(true)
+                    return true
+                }
+                fraction = ((e.getX(index) - offset - height * .5f) / travel).coerceIn(0f, 1f)
                 invalidate()
-                parent.requestDisallowInterceptTouchEvent(false)
-                if (complete) performClick()
+                if (fraction == 1f) performClick()
+                else if (e.actionMasked == MotionEvent.ACTION_UP) resetDrag(true)
             }
+            MotionEvent.ACTION_CANCEL -> resetDrag(true)
+            MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == pointer) resetDrag(true)
         }
         return true
     }
 
     override fun performClick(): Boolean {
+        if (!isShown || !isEnabled) return false
+        resetDrag(false)
         super.performClick()
         activate()
         return true
+    }
+
+    private fun resetDrag(animated: Boolean) {
+        if (pointer != MotionEvent.INVALID_POINTER_ID) parent?.requestDisallowInterceptTouchEvent(false)
+        pointer = MotionEvent.INVALID_POINTER_ID
+        rebound?.cancel()
+        rebound = null
+        if (animated && fraction > 0f && ValueAnimator.areAnimatorsEnabled()) {
+            rebound = ValueAnimator.ofFloat(fraction, 0f).apply {
+                duration = 180
+                addUpdateListener {
+                    fraction = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        } else {
+            fraction = 0f
+            invalidate()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        resetDrag(false)
+        super.onDetachedFromWindow()
     }
 }
