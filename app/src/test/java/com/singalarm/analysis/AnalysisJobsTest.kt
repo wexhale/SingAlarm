@@ -5,8 +5,46 @@ import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
+import java.nio.file.Files
+import com.singalarm.audio.MelodyTemplate
 
 class AnalysisJobsTest {
+    @Test fun interruptedWriteCleanupPreservesPublishedTemplateAndSource() {
+        val dir = Files.createTempDirectory("analysis-test").toFile()
+        try {
+            val template = MelodyTemplate(ShortArray(MelodyTemplate.FRAME), floatArrayOf(220f))
+            val published = dir.resolve("song.sat")
+            template.save(published)
+            val stale = dir.resolve("melody-interrupted.tmp").apply { writeText("partial") }
+            val source = dir.resolve("original.wav").apply { writeText("source") }
+            val unrelated = dir.resolve("other.tmp").apply { writeText("keep") }
+            cleanInterruptedWrites(dir)
+            cleanInterruptedWrites(dir)
+            assertFalse(stale.exists())
+            assertArrayEquals(template.pitches, MelodyTemplate.load(published).pitches, 0f)
+            assertEquals("source", source.readText())
+            assertEquals("keep", unrelated.readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun failedAtomicReplacementCleansItsTemporaryFile() {
+        val dir = Files.createTempDirectory("publish-test").toFile()
+        try {
+            val occupied = dir.resolve("song.sat").apply { mkdir() }
+            occupied.resolve("existing").writeText("keep")
+            val result = runCatching {
+                MelodyTemplate(ShortArray(MelodyTemplate.FRAME), floatArrayOf(220f)).save(occupied)
+            }
+            assertTrue(result.isFailure)
+            assertEquals(listOf(occupied), dir.listFiles()!!.toList())
+            assertEquals("keep", occupied.resolve("existing").readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun waitingJobCanCancelWhileTwoDecodersRun() = runBlocking {
         withTimeout(5000) {
             val queue = AnalysisQueue(Dispatchers.Default)

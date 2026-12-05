@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.singalarm.analysis.TrackAnalysis
+import com.singalarm.analysis.RingtoneAnalysisCoordinator
 import com.singalarm.system.RingSessionBus
 import android.media.AudioManager
 import android.media.AudioAttributes
@@ -90,7 +91,15 @@ private fun displayName(context: Context, uri: Uri): String =
         ?: uri.lastPathSegment?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
         ?: "音频"
 
-internal val AnalysisJobs get() = TrackAnalysis
+// Compatibility entry point for the editor until its K03 draft lifecycle is connected.
+internal object AnalysisJobs {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    fun start(ctx: Context, dao: AlarmDao, track: Track) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            RingtoneAnalysisCoordinator.get(ctx).startLibrary(track.uri)
+        }
+    }
+}
 
 private val imports = MutableStateFlow(0)
 
@@ -208,7 +217,8 @@ internal fun Library(
     var menu by remember { mutableStateOf<Track?>(null) }
     var importing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { imports.collect { query = "" } }
-    val progress by AnalysisJobs.progress.collectAsState()
+    val progress by TrackAnalysis.progress.collectAsState()
+    val coordinator = remember(ctx) { RingtoneAnalysisCoordinator.get(ctx) }
 
     val audio = remember(ctx) { ctx.getSystemService(AudioManager::class.java) }
     var focus by remember { mutableStateOf<AudioFocusRequest?>(null) }
@@ -255,13 +265,13 @@ internal fun Library(
 
     fun startAnalysis(track: Track) {
         if (track.status == "分析中" || track.status == "等待分析") return
-        AnalysisJobs.start(ctx.applicationContext, dao, track, replace = track.status == "就绪")
+        scope.launch { coordinator.startLibrary(track.uri, replace = track.status == "就绪") }
     }
 
     fun removeAnalysis(track: Track) {
         scope.launch {
             if (playing == track.uri) stop()
-            withContext(Dispatchers.IO) {
+            coordinator.removeTrack(track.uri) {
                 dao.putTrack(track.copy(status = "未分析", detail = ""))
                 Prefs.template(ctx, track.uri).delete()
             }
@@ -271,21 +281,21 @@ internal fun Library(
     fun removeTrack(track: Track) {
         scope.launch {
             if (playing == track.uri) stop()
-            val referenced = ScheduleCoordinator.serial {
+            val referenced = coordinator.removeTrack(track.uri) { ScheduleCoordinator.serial {
                 val updated = Store.get(ctx).withTransaction {
                     dao.alarms().filter { it.ringUri == track.uri }.map {
                         it.copy(ringUri = "", singing = false, revision = it.revision + 1)
                     }.also { rows -> rows.forEach { dao.putAlarm(it) } }
                 }
                 updated.forEach { AlarmScheduler.sync(ctx, it) }
-                AnalysisJobs.delete(ctx, dao, track.uri)
+                TrackAnalysis.delete(ctx, dao, track.uri)
                 runCatching {
                     ctx.contentResolver.releasePersistableUriPermission(
                         Uri.parse(track.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }
                 updated
-            }
+            } }
             val clearsDefault = defaultUri == track.uri
             if (clearsDefault) defaultChanged("")
             val message = buildString {
@@ -538,7 +548,7 @@ internal fun Library(
             DialogAction("取消") { menu = null }
         ) else buildList {
             if (track.status == "分析中" || track.status == "等待分析") {
-                add(DialogAction("取消分析") { menu = null; scope.launch { AnalysisJobs.cancel(track.uri) } })
+                add(DialogAction("取消分析") { menu = null; scope.launch { coordinator.cancelLibrary(track.uri) } })
             }
             add(DialogAction("从列表中删除") { menu = null; removeTrack(track) })
             add(DialogAction("取消") { menu = null })

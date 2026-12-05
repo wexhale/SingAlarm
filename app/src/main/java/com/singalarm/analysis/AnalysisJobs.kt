@@ -84,18 +84,12 @@ internal class AnalysisQueue(dispatcher: CoroutineDispatcher) {
 
 internal object TrackAnalysis {
     private val queue = AnalysisQueue(Dispatchers.IO)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val progress = MutableStateFlow<Map<String, Int>>(emptyMap())
 
-    fun start(ctx: Context, dao: AlarmDao, track: Track, replace: Boolean = false) {
-        scope.launch {
+    suspend fun submit(ctx: Context, dao: AlarmDao, track: Track): Job {
             val uri = track.uri
-            var checkedInitialStatus = false
-            queue.submit(uri, replace, exists = {
-                val row = dao.tracks().first().find { it.uri == uri }
-                val present = row != null && (checkedInitialStatus || replace || row.status == track.status)
-                if (present) checkedInitialStatus = true
-                present
+            return queue.submit(uri, false, exists = {
+                dao.track(uri) != null
             }, status = { state, detail ->
                 dao.putTrack(track.copy(status = state, detail = detail))
             }, analyze = { cancelled ->
@@ -119,7 +113,6 @@ internal object TrackAnalysis {
                 }
                 publish
             }, cleanup = { progress.update { it - uri } })
-        }
     }
 
     suspend fun cancel(uri: String) = queue.cancel(uri)

@@ -16,10 +16,19 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.singalarm.data.*
+import com.singalarm.analysis.DraftAnalysisState
+import com.singalarm.analysis.RingtoneAnalysisCoordinator
+import com.singalarm.analysis.TrackAnalysis
 import com.singalarm.system.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.*
@@ -57,7 +66,7 @@ fun AlarmApp(foregroundEntry: Int) {
     val ctx = LocalContext.current
     val dao = remember { Store.get(ctx).dao() }
     val repository = remember(ctx) { AlarmRepository(ctx) }
-    val saveAlarm = remember(repository) { SaveAlarmUseCase(repository) }
+    val coordinator = remember { RingtoneAnalysisCoordinator.get(ctx) }
     val activeSession by RingSessionBus.activeSession.collectAsState()
     val prefs = remember { Prefs.shared(ctx) }
     val alarms by dao.observeAlarms().collectAsState(emptyList())
@@ -70,6 +79,75 @@ fun AlarmApp(foregroundEntry: Int) {
     var selected by rememberSaveable { mutableStateOf(Alarm()) }
     var saving by remember { mutableStateOf(false) }
     var defaultUri by remember { mutableStateOf(prefs.getString("ringUri", "") ?: "") }
+    var local by rememberSaveable { mutableStateOf<RingRequest?>(null) }
+    var persisted by rememberSaveable { mutableStateOf<RingRequest?>(null) }
+    var changed by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf<AnalysisPanel?>(null) }
+    var askedUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val request = local ?: persisted?.takeUnless { changed }
+    val states by coordinator.draftStates.collectAsState()
+    val progress by TrackAnalysis.progress.collectAsState()
+    val state = states[local?.id]?.state
+    fun releaseLocal() {
+        local?.let { scope.launch(NonCancellable) { coordinator.discardDraft(it.id) } }
+        local = null
+    }
+    fun resetEditor() {
+        releaseLocal()
+        persisted = null
+        panel = null
+        askedUri = null
+        changed = false
+    }
+    fun selectUri(uri: String) {
+        releaseLocal()
+        changed = true
+        draft = draft.copy(ringUri = uri).normalizeForRinging()
+        panel = null
+    }
+    fun previousUri(r: RingRequest): String = r.previous.takeIf { uri ->
+        resolveAlarmSoundType(uri) != AlarmSoundType.CUSTOM_AUDIO || tracks.any { it.uri == uri }
+    }.orEmpty()
+    DisposableEffect(ctx) {
+        onDispose {
+            if ((ctx as? android.app.Activity)?.isFinishing == true) releaseLocal()
+        }
+    }
+    LaunchedEffect(local?.id) {
+        local?.takeUnless { panel == AnalysisPanel.FAILED }?.let { coordinator.registerDraft(it.id, it.target) }
+    }
+    LaunchedEffect(draft.id, alarms, persisted?.id) {
+        val saved = persisted ?: return@LaunchedEffect
+        val alarmId = draft.id
+        val (pending, latest, failed) = Store.get(ctx).withTransaction {
+            Triple(dao.pendingRingtone(alarmId), dao.alarm(alarmId), dao.track(saved.target)?.status == "分析失败")
+        }
+        if (persisted == saved && draft.id == alarmId && pending?.requestId != saved.id) {
+            persisted = null
+            if (!changed && latest != null) draft = draft.copy(ringUri = latest.ringUri)
+            if (!changed && local == null && askedUri == null) {
+                if (latest?.ringUri != saved.target && failed) {
+                    askedUri = saved.target
+                    panel = AnalysisPanel.FAILED
+                } else panel = null
+            }
+        }
+    }
+    LaunchedEffect(local, state, askedUri) {
+        val current = local ?: return@LaunchedEffect
+        if (askedUri != null) return@LaunchedEffect
+        if (state == DraftAnalysisState.READY && current.background) selectUri(current.target)
+        else if (askedUri == null) when (state) {
+            DraftAnalysisState.READY -> panel = AnalysisPanel.READY
+            DraftAnalysisState.FAILED -> panel = AnalysisPanel.FAILED
+            else -> Unit
+        }
+    }
+    val displayedUri = when {
+        local != null && state == DraftAnalysisState.FAILED -> previousUri(requireNotNull(local))
+        local?.background == true -> defaultUri.takeUnless { it == SILENT_RING_URI }.orEmpty()
+        else -> draft.ringUri
+    }
     LaunchedEffect(tracks) {
         tracks.filter { it.status == "未分析" && it.durationMs <= 0 }.forEach { track ->
             val (artist, duration) = withContext(Dispatchers.IO) {
@@ -93,7 +171,7 @@ fun AlarmApp(foregroundEntry: Int) {
             settings.apply()
         }
     }
-    LaunchedEffect(tracks){tracks.filter{it.status=="分析中" || it.status=="等待分析"}.forEach{AnalysisJobs.start(ctx.applicationContext,dao,it)}}
+    LaunchedEffect(coordinator) { coordinator.recover() }
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
     var candidate by rememberSaveable { mutableStateOf<Alarm?>(null) }
     var origin by rememberSaveable { mutableStateOf("") }
@@ -123,12 +201,17 @@ fun AlarmApp(foregroundEntry: Int) {
         saving = true
         scope.launch {
             try {
-                if (!saveAlarm(if(a.enabled) a.copy(pendingPermission=false) else a)) toast("预约失败，已保存为待授权闹钟")
-                if (exit) page = "闹钟"
+                val alarm = if (a.enabled) a.copy(pendingPermission=false) else a
+                val edit = if (exit) ringtoneEdit(request, changed) else RingtoneEdit.Keep
+                if (edit is RingtoneEdit.Background) coordinator.registerDraft(edit.requestId, edit.targetUri)
+                if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) toast("预约失败，已保存为待授权闹钟")
+                if (exit) { resetEditor(); page = "闹钟" }
             } finally { saving = false }
         }
     }
     fun back() {
+        if (saving) return
+        if (page == "新增闹钟" || page == "编辑闹钟") resetEditor()
         if(page == "权限管理" && candidate != null) {
             page = origin
             val alarm = requireNotNull(candidate)
@@ -157,14 +240,15 @@ fun AlarmApp(foregroundEntry: Int) {
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         AppHeader(page, side, onBack={back()}, onAdd={
+            resetEditor()
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
             page="新增闹钟"
         }, onSave={
             if(page=="重复"){ draft=repeatDraft;back() }
-            else if(draft.soundType == AlarmSoundType.SILENT && draft.singing)
+            else if(request?.background != true && draft.soundType == AlarmSoundType.SILENT && draft.singing)
                 toast("静音铃声无法用于跟唱，请关闭跟唱或更换铃声")
-            else if(draft.singing && tracks.none { it.uri==draft.ringUri && it.status=="就绪" })
+            else if(request?.background != true && (changed || draft.id == 0L || alarms.find { it.id == draft.id }?.singing != true) && draft.singing && tracks.none { it.uri==draft.ringUri && it.status=="就绪" })
                 toast("请选择已完成旋律分析的歌曲")
             else save(draft.copy(skipAt=0),true)
         },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
@@ -181,45 +265,63 @@ fun AlarmApp(foregroundEntry: Int) {
                 when(page) {
                     "闹钟" -> {
                         if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
-                        HomePage(alarms, tracks, edit={draft=it.normalizeForRinging();page="编辑闹钟"},
+                        HomePage(alarms, tracks, edit={ alarm -> scope.launch {
+                            val (latest, pending) = Store.get(ctx).withTransaction {
+                                dao.alarm(alarm.id) to dao.pendingRingtone(alarm.id)
+                            }
+                            if (latest != null && page == "闹钟") {
+                                resetEditor()
+                                draft = latest.normalizeForRinging()
+                                persisted = pending?.let { RingRequest(it.targetUri, it.previousUri, it.requestId, background=true, saved=true) }
+                                page = "编辑闹钟"
+                            }
+                        }},
                         toggle={ if(it.enabled){selected=it;dialog="开关"} else save(it.copy(enabled=true,skipAt=0)) },
-                        delete={a->scope.launch {repository.deleteAlarm(a.id)}})
+                        delete={a->scope.launch {coordinator.deleteAlarm(a.id)}})
                     }
-                    "新增闹钟","编辑闹钟" -> Editor(draft,{ draft=it },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"})
+                    "新增闹钟","编辑闹钟" -> Editor(draft,{ updated ->
+                        draft = updated
+                        if (!updated.singing && request != null) selectUri(previousUri(request))
+                    },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"},
+                        displayedUri, request?.background == true)
                     "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
                     "闹钟铃声","默认铃声" -> {
                         val edit=page=="闹钟铃声"
-                        var analyzeAsk by remember { mutableStateOf<Track?>(null) }
                         fun choose(track:Track) {
                             if(!edit) {
                                 defaultUri=track.uri;prefs.edit().putString("ringUri",track.uri).apply()
                                 return
                             }
-                            if(draft.singing && track.status!="就绪") {
-                                analyzeAsk=track; return
+                            if (request?.target == track.uri) {
+                                panel = AnalysisPanel.PROGRESS
+                            } else if(draft.singing && track.status!="就绪") {
+                                askedUri = track.uri
+                                panel = AnalysisPanel.ASK
+                            } else {
+                                selectUri(track.uri)
                             }
-                            draft=draft.copy(ringUri=track.uri).normalizeForRinging()
+                        }
+                        if (edit && request?.background == true) {
+                            val song = ringtoneDisplayName(request.target, tracks)
+                            ListItem(
+                                headlineContent = { Text("查看分析进度") },
+                                supportingContent = { Text(song, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+                                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                    panel = AnalysisPanel.PROGRESS
+                                }.semantics {
+                                    contentDescription = "查看分析进度"
+                                    stateDescription = song
+                                }
+                            )
                         }
                         if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
-                        val selectedUri = if (edit) draft.ringUri else defaultUri
+                        val selectedUri = if (edit) displayedUri else defaultUri
                         val row: @Composable (Track) -> Unit = { track ->
                             RingtoneRow(track, track.uri == selectedUri) { choose(track) }
                             Spacer(Modifier.height(14.dp))
                         }
                         RingtoneGroups(tracks, row)
-                        analyzeAsk?.let { track ->
-                            SingAlarmDialog(
-                                "该歌曲尚未分析，跟唱闹钟需要先分析旋律",
-                                listOf(
-                                    DialogAction("去分析") {
-                                        analyzeAsk=null
-                                        draft=draft.copy(ringUri=track.uri,singing=true)
-                                        AnalysisJobs.start(ctx.applicationContext,dao,track)
-                                    },
-                                    DialogAction("取消") { analyzeAsk=null }
-                                )
-                            ) { analyzeAsk=null }
-                        }
                     }
                     "铃声库" -> Library(dao,tracks,defaultUri){ uri ->
                         defaultUri=uri;prefs.edit().putString("ringUri",uri).apply()
@@ -249,6 +351,42 @@ fun AlarmApp(foregroundEntry: Int) {
         },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp)){Text("测试识别效果")}
         if(root) AppNav(page){page=it}
     }
+    val target = askedUri ?: request?.target
+    panel?.takeIf { target != null && candidate == null && page in listOf("闹钟铃声", "新增闹钟", "编辑闹钟") }?.let { current ->
+        val uri = requireNotNull(target)
+        val track = tracks.firstOrNull { it.uri == uri }
+        RingtoneAnalysisDialog(current, ringtoneDisplayName(uri, tracks), request?.background == true,
+            progress[uri] ?: 0.takeIf { track?.status == "分析中" }, track?.detail.orEmpty(),
+            show = { next ->
+                panel = next
+                if (next == null) askedUri = null
+            },
+            start = {
+                val original = request?.previous ?: draft.ringUri
+                releaseLocal()
+                local = RingRequest(uri, original)
+                askedUri = null
+                panel = AnalysisPanel.PROGRESS
+            },
+            cancel = {
+                if (askedUri == null && request != null) {
+                    if (request.saved) {
+                        val alarmId = draft.id
+                        scope.launch(NonCancellable) { coordinator.cancelSaved(alarmId, request.id) }
+                    }
+                    else if (request.background && persisted == null) selectUri(previousUri(request))
+                    releaseLocal()
+                }
+                askedUri = null
+                panel = null
+                if (current == AnalysisPanel.FAILED) page = "闹钟铃声"
+            },
+            use = { selectUri(uri) },
+            handoff = {
+                local = local?.copy(background = true)
+                panel = null
+            })
+    }
     candidate?.takeIf { page != "权限管理" }?.let { alarm ->
         SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(),
             listOf(DialogAction("去授权"){page="权限管理"},
@@ -261,7 +399,7 @@ fun AlarmApp(foregroundEntry: Int) {
     }
     if (dialog == "删除") AlertDialog(onDismissRequest={dialog=""},title={ Text("删除闹钟？") },
         text={ Text("删除后无法撤销。") },
-        confirmButton={ TextButton({scope.launch{repository.deleteAlarm(draft.id);page="闹钟"};dialog=""}){Text("删除")} },
+        confirmButton={ TextButton({scope.launch{coordinator.deleteAlarm(draft.id);resetEditor();page="闹钟"};dialog=""}){Text("删除")} },
         dismissButton={TextButton({dialog=""}){Text("取消")}})
     else if (dialog.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
         Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {

@@ -20,23 +20,66 @@ class AlarmRepository(context: Context) {
     private val context = context.applicationContext
     private val store get() = Store.get(context)
 
-    suspend fun saveAlarm(alarm: Alarm): Boolean = ScheduleCoordinator.serial {
+    suspend fun saveAlarm(alarm: Alarm, ringtone: RingtoneEdit? = null): Boolean = ScheduleCoordinator.serial {
         val dao = store.dao()
         val saved = store.withTransaction {
             val previous = if (alarm.id == 0L) null else requireNotNull(dao.alarm(alarm.id))
+            val edit = ringtone ?: if (previous?.ringUri == alarm.ringUri && previous.singing == alarm.singing)
+                RingtoneEdit.Keep else RingtoneEdit.Select
+            val background = edit as? RingtoneEdit.Background
+            val ready = background != null && dao.track(background.targetUri)?.status == "就绪"
             val current = alarm.copy(
+                ringUri = edit.effectiveUri(alarm, previous, ready, Prefs.shared(context).getString("ringUri", "").orEmpty()),
                 pendingPermission = !alarm.enabled && alarm.pendingPermission,
                 revision = (previous?.revision ?: 0L) + 1L
             )
-            current.copy(id = dao.putAlarm(current))
+            val id = dao.putAlarm(current)
+            if (background != null && !ready) {
+                dao.putPending(PendingRingtone(id, background.requestId, background.targetUri, background.previousUri))
+            } else if (edit != RingtoneEdit.Keep) {
+                dao.clearPending(id)
+            }
+            dao.markSync(ScheduleSync(id, current.revision))
+            current.copy(id = id)
         }
         synchronize(saved)
     }
 
+    suspend fun completeRingtone(id: Long, requestId: String) = resolveRingtone(id, requestId, true)
+
+    suspend fun cancelRingtone(id: Long, requestId: String) = resolveRingtone(id, requestId, false)
+
+    private suspend fun resolveRingtone(id: Long, requestId: String, completed: Boolean) = ScheduleCoordinator.serial {
+        val dao = store.dao()
+        val updated = store.withTransaction {
+            val request = dao.pendingRingtone(id)?.takeIf { it.requestId == requestId } ?: return@withTransaction null
+            val latest = dao.alarm(id) ?: return@withTransaction null
+            val uri = if (completed) {
+                if (dao.track(request.targetUri)?.status != "就绪") return@withTransaction null
+                request.targetUri
+            } else {
+                request.previousUri.takeIf { resolveAlarmSoundType(it) != AlarmSoundType.CUSTOM_AUDIO || dao.track(it) != null }.orEmpty()
+            }
+            val row = latest.copy(ringUri = uri, revision = latest.revision + 1)
+            dao.putAlarm(row)
+            dao.clearPending(id)
+            dao.markSync(ScheduleSync(id, row.revision))
+            row
+        }
+        if (updated != null) synchronize(updated)
+    }
+
     internal suspend fun synchronize(alarm: Alarm): Boolean {
-        if (AlarmScheduler.sync(context, alarm)) return true
+        val dao = store.dao()
+        if (AlarmScheduler.sync(context, alarm)) {
+            dao.clearSynced(alarm.id, alarm.revision)
+            return true
+        }
         val pending = alarm.copy(enabled = false, pendingPermission = true, revision = alarm.revision + 1)
-        store.dao().putAlarm(pending)
+        store.withTransaction {
+            dao.putAlarm(pending)
+            dao.markSync(ScheduleSync(pending.id, pending.revision))
+        }
         AlarmScheduler.cancelAll(context, alarm.id)
         return false
     }
@@ -45,7 +88,7 @@ class AlarmRepository(context: Context) {
         val dao = store.dao()
         val rows = store.withTransaction {
             dao.updateAllVibration(enabled)
-            dao.alarms()
+            dao.alarms().onEach { dao.markSync(ScheduleSync(it.id, it.revision)) }
         }
         rows.forEach { synchronize(it) }
     }
@@ -56,6 +99,7 @@ class AlarmRepository(context: Context) {
             val changed = dao.withLabel(oldLabel)
             dao.renameLabel(oldLabel, newLabel.orEmpty())
             changed.map { it.copy(label = newLabel.orEmpty(), revision = it.revision + 1) }
+                .onEach { dao.markSync(ScheduleSync(it.id, it.revision)) }
         }
         rows.forEach { synchronize(it) }
     }
@@ -77,7 +121,12 @@ class AlarmRepository(context: Context) {
             cancel = { AlarmScheduler.cancelAll(context, id) },
             delete = {
                 if (unlocked) {
-                    store.dao().deleteAlarm(id)
+                    store.withTransaction {
+                        val dao = store.dao()
+                        dao.clearPending(id)
+                        dao.clearSynced(id, Long.MAX_VALUE)
+                        dao.deleteAlarm(id)
+                    }
                     check(context.index().edit().remove("deleting:$id").commit())
                 }
             }

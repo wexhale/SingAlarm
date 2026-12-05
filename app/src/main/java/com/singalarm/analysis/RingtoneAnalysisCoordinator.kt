@@ -1,0 +1,230 @@
+package com.singalarm.analysis
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.singalarm.audio.MelodyTemplate
+import com.singalarm.data.*
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal fun cleanInterruptedWrites(directory: File) {
+    directory.listFiles()?.filter {
+        it.isFile && it.name.startsWith("melody-") && it.name.endsWith(".tmp")
+    }?.forEach { check(it.delete()) { "无法清理临时模板" } }
+}
+
+internal interface AnalysisStorage {
+    suspend fun clean()
+    suspend fun tracks(): List<Track>
+    suspend fun track(uri: String): Track?
+    suspend fun reset(track: Track)
+    suspend fun ready(track: Track): Boolean
+    suspend fun submit(track: Track): Job
+    suspend fun cancel(uri: String)
+    suspend fun library(): List<String>
+    suspend fun request(track: Track, restart: Boolean)
+    suspend fun clearLibrary(uri: String)
+    suspend fun pending(): List<PendingRingtone>
+    suspend fun resolve(id: Long, requestId: String, success: Boolean)
+    suspend fun save(alarm: Alarm, edit: RingtoneEdit): Boolean
+    suspend fun delete(id: Long)
+}
+
+private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
+    private val store = Store.get(ctx)
+    private val dao = store.dao()
+    private val alarms = AlarmRepository(ctx)
+
+    override suspend fun clean() = cleanInterruptedWrites(File(ctx.filesDir, "templates"))
+    override suspend fun tracks() = dao.tracks().first()
+    override suspend fun track(uri: String) = dao.track(uri)
+    override suspend fun reset(track: Track) = dao.putTrack(track.copy(status = "未分析", detail = ""))
+    override suspend fun ready(track: Track): Boolean {
+        if (track.status != "就绪") return false
+        try {
+            MelodyTemplate.load(Prefs.template(ctx, track.uri))
+            return true
+        } catch (_: IOException) {
+        } catch (_: IllegalArgumentException) {
+        }
+        reset(track)
+        return false
+    }
+    override suspend fun submit(track: Track) = TrackAnalysis.submit(ctx, dao, track)
+    override suspend fun cancel(uri: String) = TrackAnalysis.cancel(uri)
+    override suspend fun library() = dao.libraryRequests()
+    override suspend fun request(track: Track, restart: Boolean): Unit = store.withTransaction {
+        dao.requestLibrary(LibraryAnalysis(track.uri))
+        if (restart) dao.putTrack(track.copy(status = "等待分析", detail = ""))
+    }
+    override suspend fun clearLibrary(uri: String) = dao.clearLibrary(uri)
+    override suspend fun pending() = dao.pendingRingtones()
+    override suspend fun resolve(id: Long, requestId: String, success: Boolean) {
+        if (success) alarms.completeRingtone(id, requestId) else alarms.cancelRingtone(id, requestId)
+    }
+    override suspend fun save(alarm: Alarm, edit: RingtoneEdit) = alarms.saveAlarm(alarm, edit)
+    override suspend fun delete(id: Long) = alarms.deleteAlarm(id)
+}
+
+internal enum class DraftAnalysisState { ANALYZING, READY, FAILED }
+internal data class DraftAnalysis(val uri: String, val state: DraftAnalysisState)
+
+internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage) {
+    companion object {
+        private var instance: RingtoneAnalysisCoordinator? = null
+        @Synchronized fun get(ctx: Context) = instance ?: RingtoneAnalysisCoordinator(RoomAnalysisStorage(ctx.applicationContext))
+            .also { instance = it }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val drafts = MutableStateFlow<Map<String, DraftAnalysis>>(emptyMap())
+    val draftStates = drafts.asStateFlow()
+    private val jobs = mutableMapOf<String, Job>()
+    private var restored = false
+
+    private suspend fun <T> command(block: suspend () -> T): T = mutex.withLock {
+        withContext(Dispatchers.IO + NonCancellable) {
+            if (!restored) {
+                restore()
+                restored = true
+            }
+            for ((uri, job) in jobs.toMap()) {
+                if (job.isCompleted) finish(uri, job)
+            }
+            block()
+        }
+    }
+
+    suspend fun recover() = command { Unit }
+
+    private suspend fun restore() {
+        storage.clean()
+        val owners = storage.library() + storage.pending().map { it.targetUri }
+        for (track in storage.tracks()) {
+            if (track.uri !in owners && track.status in listOf("等待分析", "分析中"))
+                storage.reset(track)
+        }
+        for (uri in owners.distinct()) {
+            if (storage.track(uri)?.status == "分析失败") resolve(uri, false) else ensureJob(uri)
+        }
+    }
+
+    private suspend fun ensureJob(uri: String) {
+        if (uri in jobs) return
+        val track = storage.track(uri)
+        if (track == null || storage.ready(track)) {
+            resolve(uri, track != null)
+            return
+        }
+        if (track.status == "分析失败") storage.reset(track)
+        val job = storage.submit(track)
+        jobs[uri] = job
+        scope.launch {
+            job.join()
+            mutex.withLock { finish(uri, job) }
+        }
+    }
+
+    private suspend fun finish(uri: String, job: Job) {
+        if (jobs[uri] !== job) return
+        resolve(uri, storage.track(uri)?.status == "就绪")
+        jobs.remove(uri)
+    }
+
+    private suspend fun resolve(uri: String, success: Boolean) {
+        drafts.value = drafts.value.mapValues { (_, draft) ->
+            if (draft.uri == uri && draft.state == DraftAnalysisState.ANALYZING)
+                draft.copy(state = if (success) DraftAnalysisState.READY else DraftAnalysisState.FAILED)
+            else draft
+        }
+        for (request in storage.pending().filter { it.targetUri == uri }) {
+            storage.resolve(request.alarmId, request.requestId, success)
+        }
+        storage.clearLibrary(uri)
+    }
+
+    private suspend fun stopUnused() {
+        val owners = drafts.value.values.filter { it.state == DraftAnalysisState.ANALYZING }.map { it.uri } +
+            storage.library() + storage.pending().map { it.targetUri }
+        for (uri in jobs.keys - owners.toSet()) {
+            jobs.remove(uri)
+            storage.cancel(uri)
+        }
+    }
+
+    suspend fun startLibrary(uri: String, replace: Boolean = false) = command {
+        val track = storage.track(uri) ?: return@command
+        storage.request(track, uri !in jobs && (replace || track.status == "分析失败"))
+        ensureJob(uri)
+    }
+
+    suspend fun cancelLibrary(uri: String) = command {
+        storage.clearLibrary(uri)
+        stopUnused()
+    }
+
+    suspend fun registerDraft(requestId: String, uri: String) = command {
+        drafts.value[requestId]?.let {
+            require(it.uri == uri)
+            return@command
+        }
+        drafts.value += requestId to DraftAnalysis(uri, DraftAnalysisState.ANALYZING)
+        ensureJob(uri)
+    }
+
+    suspend fun discardDraft(requestId: String) = command {
+        drafts.value -= requestId
+        stopUnused()
+    }
+
+    suspend fun save(alarm: Alarm, edit: RingtoneEdit, draftId: String? = null): Boolean = command {
+        val background = edit as? RingtoneEdit.Background
+        if (background != null) {
+            val draft = requireNotNull(drafts.value[background.requestId])
+            require(draft.uri == background.targetUri)
+            val track = storage.track(background.targetUri)
+            if (track == null || draft.state == DraftAnalysisState.FAILED || track.status == "分析失败") {
+                val previous = background.previousUri
+                val fallback = previous.takeIf {
+                    resolveAlarmSoundType(it) != AlarmSoundType.CUSTOM_AUDIO || storage.track(it) != null
+                }.orEmpty()
+                val result = storage.save(alarm.copy(ringUri = fallback), RingtoneEdit.Select)
+                drafts.value -= background.requestId
+                stopUnused()
+                return@command result
+            }
+        }
+        val result = storage.save(alarm, edit)
+        (background?.requestId ?: draftId)?.let { drafts.value -= it }
+        // Publication can finish on either side of the Room save transaction.
+        if (background != null) ensureJob(background.targetUri)
+        stopUnused()
+        result
+    }
+
+    suspend fun cancelSaved(alarmId: Long, requestId: String) = command {
+        storage.resolve(alarmId, requestId, false)
+        stopUnused()
+    }
+
+    suspend fun deleteAlarm(alarmId: Long) = command {
+        storage.delete(alarmId)
+        stopUnused()
+    }
+
+    suspend fun <T> removeTrack(uri: String, remove: suspend () -> T): T = command {
+        drafts.value = drafts.value.mapValues { (_, draft) ->
+            if (draft.uri == uri) draft.copy(state = DraftAnalysisState.FAILED) else draft
+        }
+        resolve(uri, false)
+        stopUnused()
+        remove()
+    }
+}
