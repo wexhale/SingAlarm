@@ -79,6 +79,24 @@ internal fun migrateLegacyIndex(values: Map<String, *>): List<ScheduleRecord> {
 }
 
 object AlarmScheduler {
+    @Synchronized internal fun hasNap(c: Context, id: Long) =
+        records(c)[id]?.napTriggerAtMillis != null
+
+    internal fun invalid(c: Context, alarm: Alarm) =
+        c.index().getLong("invalid:${alarm.id}", -1) >= alarm.revision
+
+    @Synchronized internal fun invalidate(c: Context, id: Long, revision: Long) {
+        val row = records(c)[id]
+        if (row == null || row.revision <= revision) {
+            cancelIntent(c, id, false)
+            cancelIntent(c, id, true)
+            row?.let { write(c, it.copy(nextTriggerAtMillis = null, napTriggerAtMillis = null, napCount = 0)) }
+        }
+        val active = c.index().getString("activeRing", null)
+        RingQueue(c.index()).edit { rows ->
+            rows.removeAll { it.cancelledByDeletion(id, revision, active) }
+        }
+    }
     private const val FIRE = "com.singalarm.FIRE"
     fun next(alarm: Alarm, after: Long = System.currentTimeMillis()) =
         nextInZone(alarm, after, ZoneId.systemDefault())
@@ -148,6 +166,7 @@ object AlarmScheduler {
     fun cancel(c: Context, id: Long) = cancelAll(c, id)
 
     @Synchronized fun sync(c: Context, alarm: Alarm): Boolean {
+        if (invalid(c, alarm)) return true
         if (c.index().contains("deleting:${alarm.id}")) return false
         if (alarm.pendingPermission) {
             cancelAll(c, alarm.id)
@@ -171,11 +190,11 @@ object AlarmScheduler {
     }
 
     @Synchronized internal fun mayRing(c: Context, alarm: Alarm): Boolean =
-        records(c)[alarm.id]?.revision == alarm.revision && AlarmAccess.read(c).missing(alarm.singing).isEmpty()
+        !invalid(c, alarm) && records(c)[alarm.id]?.revision == alarm.revision && AlarmAccess.read(c).missing(alarm.singing).isEmpty()
 
     @Synchronized internal fun schedule(c: Context, a: Alarm, at: Long, s: Boolean, count: Int): Boolean {
         val row = records(c)[a.id] ?: return false
-        if (a.revision != row.revision) return false
+        if (invalid(c, a) || a.revision != row.revision) return false
         if (!arm(c, row, at, s, count)) {
             revoke(c, a)
             return false
@@ -197,6 +216,7 @@ object AlarmScheduler {
     }
 
     suspend fun reconcile(c: Context) = ScheduleCoordinator.serial {
+        LibraryDeletion(c).apply { replay(); cleanup() }
         val unlocked = StorageEnvironment.isUserUnlockedSafe(c)
         val repository = AlarmRepository(c)
         c.index().all.keys.filter { it.startsWith("deleting:") }.forEach {
@@ -237,6 +257,7 @@ object AlarmScheduler {
         val at = i.getLongExtra("at", -1)
         if (!row.matchesTrigger(nap, at, i.getLongExtra("rev", -1))) return null
         val a = row.alarm()
+        if (invalid(c, a)) return null
         if (AlarmAccess.read(c).missing(a.singing).isNotEmpty()) {
             revoke(c, a)
             return null

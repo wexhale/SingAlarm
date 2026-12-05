@@ -219,6 +219,19 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
         stopUnused()
     }
 
+    suspend fun <T : Any> deleteLibrary(uri: String, operation: suspend () -> T?): T? = command {
+        TrackAnalysis.exclusive {
+            operation().also { refreshed ->
+                if (refreshed == null) {
+                    jobs.remove(uri)?.cancel()
+                    drafts.value = drafts.value.mapValues { (_, draft) ->
+                        if (draft.uri == uri) draft.copy(state = DraftAnalysisState.FAILED) else draft
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun <T> removeTrack(uri: String, remove: suspend () -> T): T = command {
         drafts.value = drafts.value.mapValues { (_, draft) ->
             if (draft.uri == uri) draft.copy(state = DraftAnalysisState.FAILED) else draft

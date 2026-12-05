@@ -71,6 +71,8 @@ internal class AnalysisQueue(dispatcher: CoroutineDispatcher) {
         job
     }
 
+    suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
+
     suspend fun cancel(uri: String) {
         val job = mutex.withLock { active[uri]?.second?.also { it.cancel() } }
         job?.join()
@@ -114,6 +116,8 @@ internal object TrackAnalysis {
                 publish
             }, cleanup = { progress.update { it - uri } })
     }
+
+    suspend fun <T> exclusive(block: suspend () -> T): T = queue.exclusive(block)
 
     suspend fun cancel(uri: String) = queue.cancel(uri)
 

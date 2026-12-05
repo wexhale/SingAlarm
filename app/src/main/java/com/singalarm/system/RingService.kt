@@ -292,7 +292,7 @@ class RingService : Service() {
         val alarm = if (Build.VERSION.SDK_INT >= 33) i?.getSerializableExtra("alarm", Alarm::class.java)
             else i?.getSerializableExtra("alarm") as? Alarm
         val rows = queue.edit { records ->
-            records.removeAll { !AlarmScheduler.mayRing(this, it.alarmSnapshot) }
+            records.removeAll { it.sessionKey != index().getString("activeRing", null) && !AlarmScheduler.mayRing(this, it.alarmSnapshot) }
             if (alarm != null && i != null && AlarmScheduler.mayRing(this, alarm)) records.add(queueRecord(alarm, i.getLongExtra("at", 0),
                 i.getIntExtra("count", 0).coerceAtLeast(0)))
         }
@@ -304,7 +304,21 @@ class RingService : Service() {
     }
 
     private fun advance(rows: List<RingQueueRecord>) {
-        val row = rows.firstOrNull()
+        val row = synchronized(AlarmScheduler) {
+            val active = index().getString("activeRing", null)
+            rows.firstOrNull { it.sessionKey == active } ?: rows.firstOrNull {
+                AlarmScheduler.mayRing(this, it.alarmSnapshot)
+            }?.also { next ->
+                val alarm = next.alarmSnapshot
+                val locked = !com.singalarm.data.StorageEnvironment.isUserUnlockedSafe(this)
+                if (!locked && alarm.singing && alarm.ringUri.isNotEmpty()) {
+                    val source = com.singalarm.data.Prefs.template(this, alarm.ringUri)
+                    if (source.isFile) source.copyTo(sessionTemplate(this, next.sessionKey), overwrite = true)
+                }
+                check(index().edit().putString("activeRing", next.sessionKey)
+                    .putString("activeMedia", alarm.ringUri).putBoolean("lockedRing", locked).commit())
+            }
+        }
         if (row == null) {
             RingSessionBus.publish(null)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -312,7 +326,7 @@ class RingService : Service() {
             return
         }
         val key = row.sessionKey
-        val a = row.alarmSnapshot.normalizeForRinging()
+        val a = row.alarmSnapshot.sessionAlarm(index().getBoolean("lockedRing", false))
         session = key
         totalMs = row.accumulatedMs
         snoozes = row.tries
@@ -437,7 +451,9 @@ class RingService : Service() {
         updateRecord { it.copy(accumulatedMs = ms) }
         publish()
     }
-    internal fun canSnooze() = snoozes < (sound?.alarm?.snoozeCount ?: 0)
+    internal fun canSnooze() = sound?.alarm?.let {
+        snoozes < it.snoozeCount && AlarmScheduler.mayRing(this, it)
+    } == true
     internal fun snooze(key:String):Boolean {
         if(key!=session || !canSnooze()) return false
         val a=sound?.alarm ?: return false
@@ -457,6 +473,8 @@ class RingService : Service() {
         sound?.release()
         sound = null
         session = ""
+        if (com.singalarm.data.StorageEnvironment.isUserUnlockedSafe(this)) sessionTemplate(this, key).delete()
+        sendBroadcast(Intent(this, AlarmReceiver::class.java).setAction("com.singalarm.RECONCILE"))
         advance(rows)
     }
 

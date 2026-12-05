@@ -24,6 +24,8 @@ internal class RingLayout(
 ) : LinearLayout(activity) {
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     private val labels = mutableMapOf<TextView, AppTheme.() -> Int>()
+    var snoozeView: TextView? = null
+        private set
     private val heartbeat = ImageView(context)
     private val slide = RingSlide(context, if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟", slideAction, colors)
     private val surface = GradientDrawable()
@@ -124,6 +126,7 @@ internal class RingLayout(
             val amount = if (seconds % 60 == 0) "${seconds / 60} 分钟" else "$seconds 秒"
             body.addView(text("${amount}后提醒", 15f, AppTheme::muted).apply {
                 isFocusable = true
+                snoozeView = this
                 setOnClickListener { snooze() }
                 setPadding(0, dp(10), 0, 0)
             }, -1, -2)

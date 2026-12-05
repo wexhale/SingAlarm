@@ -94,6 +94,8 @@ class RingActivity : ComponentActivity() {
                     lastVoiceEndNs = endNs
                 }
             }
+            if (!preview && AlarmScheduler.invalid(this@RingActivity, sound.alarm))
+                ringingLayout.snoozeView?.visibility = android.view.View.GONE
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
             val now = System.nanoTime()
@@ -204,7 +206,9 @@ class RingActivity : ComponentActivity() {
             }
         }
         if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
-            val loaded=runCatching { MelodyTemplate.load(Prefs.template(this,a.ringUri)) }.getOrNull()
+            val loaded = runCatching {
+                MelodyTemplate.load(if (preview) Prefs.template(this, a.ringUri) else sessionTemplate(this, session))
+            }.getOrNull()
             runOnUiThread {
                 if (!isDestroyed && !isFinishing && sound === boundSound) {
                     template = loaded

@@ -22,6 +22,7 @@ class AlarmRepository(context: Context) {
 
     suspend fun saveAlarm(alarm: Alarm, ringtone: RingtoneEdit? = null): Boolean = ScheduleCoordinator.serial {
         val dao = store.dao()
+        LibraryDeletion(context).replay()
         val saved = store.withTransaction {
             val previous = if (alarm.id == 0L) null else requireNotNull(dao.alarm(alarm.id))
             val edit = ringtone ?: if (previous?.ringUri == alarm.ringUri && previous.singing == alarm.singing)
@@ -33,6 +34,10 @@ class AlarmRepository(context: Context) {
                 pendingPermission = !alarm.enabled && alarm.pendingPermission,
                 revision = (previous?.revision ?: 0L) + 1L
             )
+            val invalidated = context.index().getLong("invalid:${alarm.id}", -1)
+            if (invalidated >= 0 && (alarm.revision <= invalidated ||
+                    current.singing && (current.enabled || current.pendingPermission) &&
+                    dao.track(current.ringUri)?.status != "就绪")) throw LibrarySongUnavailable()
             val id = dao.putAlarm(current)
             if (background != null && !ready) {
                 dao.putPending(PendingRingtone(id, background.requestId, background.targetUri, background.previousUri))
