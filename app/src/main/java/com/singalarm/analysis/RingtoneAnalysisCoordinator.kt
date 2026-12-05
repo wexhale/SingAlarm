@@ -219,7 +219,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
         stopUnused()
     }
 
-    suspend fun deleteLibrary(uri: String, operation: suspend () -> Set<Long>?): Set<Long>? = command {
+    suspend fun <T : Any> deleteLibrary(uri: String, operation: suspend () -> T?): T? = command {
         TrackAnalysis.exclusive {
             operation().also { refreshed ->
                 if (refreshed == null) {

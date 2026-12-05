@@ -37,6 +37,14 @@ class LibraryDeletionTest {
 
     private val singing = Alarm(id = 4, ringUri = "song", singing = true, label = "晨练")
 
+    @Test fun consumedSingleAppearsOnlyWhileRingingOrAwaitingNap() {
+        val consumed = singing.copy(enabled = false)
+        assertNull(consumed.deletionImpact(false, false))
+        assertFalse(consumed.deletionImpact(false, true)!!.willClose)
+        assertTrue(consumed.deletionImpact(true, false)!!.cancelNap)
+        assertTrue(consumed.copy(pendingPermission = true).deletionImpact(false, false)!!.willClose)
+    }
+
     @Test fun analysisDeletionPreservesConfiguration() {
         assertEquals(singing.copy(enabled = false, revision = 2), singing.afterLibraryDeletion("song", false))
         assertNull(singing.copy(singing = false).afterLibraryDeletion("song", false))

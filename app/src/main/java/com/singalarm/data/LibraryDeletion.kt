@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.room.withTransaction
 import com.singalarm.system.AlarmScheduler
+import com.singalarm.system.RingSessionBus
 import com.singalarm.system.index
 import org.json.JSONObject
 import java.util.UUID
@@ -29,20 +30,31 @@ internal suspend fun replayLibraryDeletion(
 
 internal class LibrarySongUnavailable : IllegalStateException()
 
+internal data class DeletionImpact(val alarm: Alarm, val willClose: Boolean, val cancelNap: Boolean)
+
+internal fun Alarm.deletionImpact(hasNap: Boolean, ringing: Boolean): DeletionImpact? {
+    val willClose = enabled || pendingPermission
+    return if (singing && (willClose || hasNap || ringing)) DeletionImpact(this, willClose, hasNap) else null
+}
+
 internal class LibraryDeletion(private val ctx: Context) {
     private val prefs get() = ctx.index()
     private val store get() = Store.get(ctx)
     private val dao get() = store.dao()
 
-    suspend fun affected(uri: String) = dao.alarms().filter {
-        it.ringUri == uri && it.singing && (it.enabled || it.pendingPermission || AlarmScheduler.hasNap(ctx, it.id))
-    }.map { it.id }.toSet()
+    suspend fun affected(uri: String): List<DeletionImpact> {
+        val alarms = dao.alarms()
+        val active = RingSessionBus.activeSession.value?.takeIf { it.singing && it.ringUri == uri && !it.isCompleted }
+        return alarms.filter { it.ringUri == uri && it.singing }
+            .sortedWith(compareBy(Alarm::hour, Alarm::minute, Alarm::id))
+            .mapNotNull { it.deletionImpact(AlarmScheduler.hasNap(ctx, it.id), active?.alarmId == it.id) }
+    }
 
     // Caller owns ScheduleCoordinator. A single outstanding journal entry serializes recovery.
-    suspend fun confirm(uri: String, remove: Boolean, shown: Set<Long>): Set<Long>? {
+    suspend fun confirm(uri: String, remove: Boolean, shown: Set<Long>): List<DeletionImpact>? {
         replay()
         val affected = affected(uri)
-        if (!shown.containsAll(affected)) return affected
+        if (affected.any { it.alarm.id !in shown }) return affected
         val rows = dao.alarms().filter { it.afterLibraryDeletion(uri, remove) != null }
         val versions = JSONObject()
         val edit = prefs.edit()

@@ -270,23 +270,25 @@ internal fun Library(
     }
 
     val deletion = remember(ctx) { LibraryDeletion(ctx) }
-    var confirmation by remember { mutableStateOf<Triple<Track, Boolean, Set<Long>>?>(null) }
+    var confirmation by remember { mutableStateOf<Triple<Track, Boolean, List<DeletionImpact>>?>(null) }
     fun previewDeletion(track: Track, remove: Boolean) {
         scope.launch {
             val affected = ScheduleCoordinator.serial { deletion.affected(track.uri) }
             confirmation = Triple(track, remove, affected)
         }
     }
-    confirmation?.let { (track, remove, ids) ->
-        val action = if (ids.isEmpty()) "删除" else "删除并关闭闹钟"
-        val title = if (ids.isEmpty()) "确认删除「${track.name}」${if (remove) "" else "的分析"}？"
-            else "删除后，使用这首歌的 ${ids.size} 个跟唱闹钟将关闭。"
+    confirmation?.let { (track, remove, impacts) ->
+        val session by RingSessionBus.activeSession.collectAsState()
+        val ringingId = session?.takeIf { it.singing && it.ringUri == track.uri && !it.isCompleted }?.alarmId
+        val visible = impacts.filter { it.willClose || it.cancelNap || it.alarm.id == ringingId }
+        val action = if (visible.any { it.willClose }) "删除并关闭闹钟" else "删除"
+        val title = if (remove) "从列表中删除「${track.name}」？" else "删除「${track.name}」的分析？"
         SingAlarmDialog(title, listOf(DialogAction("取消") { confirmation = null }, DialogAction(action) {
             confirmation = null
             scope.launch {
                 try {
                     val refreshed = coordinator.deleteLibrary(track.uri) {
-                        ScheduleCoordinator.serial { deletion.confirm(track.uri, remove, ids) }
+                        ScheduleCoordinator.serial { deletion.confirm(track.uri, remove, visible.map { it.alarm.id }.toSet()) }
                     }
                     if (refreshed != null) confirmation = Triple(track, remove, refreshed)
                     else {
@@ -298,7 +300,23 @@ internal fun Library(
                     Toast.makeText(ctx, "删除未完成，请重试", Toast.LENGTH_LONG).show()
                 }
             }
-        })) { confirmation = null }
+        }), body = {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)) {
+                visible.forEach { impact ->
+                    val alarm = impact.alarm
+                    val details = listOf(alarm.timeText(), alarm.label, alarm.ruleText())
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    val effects = buildList {
+                        if (impact.willClose) add("将关闭")
+                        if (impact.cancelNap) add("将取消稍后再响")
+                        if (alarm.id == ringingId) add("本次继续响")
+                    }
+                    Text("$details\n${effects.joinToString("，")}", Modifier.padding(bottom = 12.dp),
+                        color = Color(LocalAppTheme.current.foreground))
+                }
+            }
+        }) { confirmation = null }
     }
 
     val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

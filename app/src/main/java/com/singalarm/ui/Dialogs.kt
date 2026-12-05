@@ -24,7 +24,12 @@ import androidx.compose.ui.window.DialogProperties
 internal data class DialogAction(val label: String, val action: () -> Unit)
 
 @Composable
-internal fun SingAlarmDialog(title: String, actions: List<DialogAction>, onDismiss: () -> Unit) {
+internal fun SingAlarmDialog(title: String, actions: List<DialogAction>, onDismiss: () -> Unit) =
+    SingAlarmDialog(title, actions, {}, onDismiss)
+
+@Composable
+internal fun SingAlarmDialog(title: String, actions: List<DialogAction>,
+    body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit, onDismiss: () -> Unit) {
     val theme = LocalAppTheme.current
     val card = Color(theme.card)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
@@ -37,6 +42,7 @@ internal fun SingAlarmDialog(title: String, actions: List<DialogAction>, onDismi
                 lineHeight = 24.sp,
                 fontWeight = FontWeight.SemiBold
             )
+            body()
             actions.forEach { item ->
                 HorizontalDivider(color = Color(theme.foreground).copy(alpha = 51 / 255f))
                 Box(
