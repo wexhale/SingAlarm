@@ -261,39 +261,72 @@ internal fun Library(
     }
 
     val deletion = remember(ctx) { LibraryDeletion(ctx) }
-    var confirmation by remember { mutableStateOf<Triple<Track, Boolean, List<DeletionImpact>>?>(null) }
-    fun previewDeletion(track: Track, remove: Boolean) {
+    var picking by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var deleting by remember { mutableStateOf(false) }
+    fun toggle(uri: String) {
+        if (!deleting) selected = if (uri in selected) selected - uri else selected + uri
+    }
+    var confirmation by remember { mutableStateOf<Triple<List<Track>, Boolean, List<DeletionImpact>>?>(null) }
+    fun previewBatch(batch: List<Track>, remove: Boolean) {
+        if (deleting || batch.isEmpty()) return
+        deleting = true
         scope.launch {
-            val affected = ScheduleCoordinator.serial { deletion.affected(track.uri) }
-            confirmation = Triple(track, remove, affected)
+            try {
+                val affected = ScheduleCoordinator.serial { batch.flatMap { deletion.affected(it.uri) } }
+                confirmation = Triple(batch, remove, affected)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Toast.makeText(ctx, "无法读取关联闹钟，请重试", Toast.LENGTH_LONG).show()
+            } finally {
+                deleting = false
+            }
         }
     }
-    confirmation?.let { (track, remove, impacts) ->
+    fun previewDeletion(track: Track, remove: Boolean) = previewBatch(listOf(track), remove)
+    confirmation?.let { (batch, remove, impacts) ->
         val session by RingSessionBus.activeSession.collectAsState()
-        val ringingId = session?.takeIf { it.singing && it.ringUri == track.uri && !it.isCompleted }?.alarmId
+        val ringingId = session?.takeIf { active -> active.singing && !active.isCompleted && batch.any { it.uri == active.ringUri } }?.alarmId
         val visible = impacts.filter { it.willClose || it.cancelNap || it.alarm.id == ringingId }
         val action = if (visible.any { it.willClose }) "删除并关闭闹钟" else "删除"
-        val title = if (remove) "从列表中删除「${track.name}」？" else "删除「${track.name}」的分析？"
+        val title = if (remove) "从铃声库移除 ${batch.size} 首歌曲？" else "删除「${batch.single().name}」的分析？"
         SingAlarmDialog(title, listOf(DialogAction("取消") { confirmation = null }, DialogAction(action) {
             confirmation = null
+            deleting = true
             scope.launch {
                 try {
-                    val refreshed = coordinator.deleteLibrary(track.uri) {
-                        ScheduleCoordinator.serial { deletion.confirm(track.uri, remove, visible.map { it.alarm.id }.toSet()) }
-                    }
-                    if (refreshed != null) confirmation = Triple(track, remove, refreshed)
-                    else {
+                    val failed = deleteBatch(batch.map { it.uri }) { uri ->
+                        val track = batch.first { it.uri == uri }
+                        val shown = visible.filter { it.alarm.ringUri == uri }.map { it.alarm.id }.toSet()
+                        val refreshed = coordinator.deleteLibrary(uri) {
+                            ScheduleCoordinator.serial { deletion.confirm(uri, remove, shown) }
+                        }
+                        if (refreshed != null) {
+                            if (!picking) confirmation = Triple(batch, remove, refreshed)
+                            return@deleteBatch false
+                        }
                         if (playing == track.uri) stop()
                         if (remove && defaultUri == track.uri) defaultChanged("")
+                        true
                     }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Toast.makeText(ctx, "删除未完成，请重试", Toast.LENGTH_LONG).show()
+                    if (picking) {
+                        selected = failed
+                        picking = failed.isNotEmpty()
+                    }
+                    if (confirmation == null) {
+                        val result = "已删除 ${batch.size - failed.size} 首" +
+                            if (failed.isEmpty()) "" else "，${failed.size} 首未删除，可重试"
+                        Toast.makeText(ctx, result, Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    deleting = false
                 }
             }
         }), body = {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)) {
+                if (remove) Text("手机中的原始音频会保留。")
+                Text("将关闭 ${visible.count { it.willClose }} 个跟唱闹钟")
                 visible.forEach { impact ->
                     val alarm = impact.alarm
                     val details = listOf(alarm.timeText(), alarm.label, alarm.ruleText())
@@ -380,17 +413,29 @@ internal fun Library(
 
     val muted = Color(theme.muted)
     val shape = RoundedCornerShape(10.dp)
-    val matches = tracks.filter { it.name.contains(query.trim(), true) || it.artist.contains(query.trim(), true) }
+    val matches = matchingTracks(tracks, query)
     val ready = matches.filter { it.status == "就绪" }
     val pending = matches.filter { it.status != "就绪" }
 
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            if (picking) TextButton({ selected = matches.map { it.uri }.toSet() }, enabled = !deleting && matches.isNotEmpty()) {
+                Text("全选搜索结果")
+            }
+            TextButton({ picking = !picking; selected = emptySet() }, enabled = !deleting) {
+                Text(if (picking) "取消" else "选择")
+            }
+        }
         BasicTextField(
-            query, { query = it },
+            query, { value ->
+                query = value
+                selected = selected.intersect(matchingTracks(tracks, value).map { it.uri }.toSet())
+            },
             Modifier.fillMaxWidth()
                 .background(Color(theme.foreground).copy(alpha = 8 / 255f), shape)
                 .border(1.dp, Color(theme.border), shape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
+            enabled = !deleting,
             singleLine = true,
             textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(theme.accent)),
@@ -405,7 +450,7 @@ internal fun Library(
             }
         )
         Spacer(Modifier.height(10.dp))
-        Row(
+        if (!picking) Row(
             Modifier.fillMaxWidth().clip(shape)
                 .background(Color(theme.foreground).copy(alpha = 13 / 255f), shape)
                 .border(1.dp, Color(theme.border), shape)
@@ -443,10 +488,10 @@ internal fun Library(
                                 )
                                 .border(1.dp, if (active) Color(theme.accent).copy(alpha = 85 / 255f) else Color(theme.border).copy(alpha = 34 / 255f), card)
                                 .combinedClickable(
-                                    onClick = { play(track) },
+                                    onClick = { if (picking) toggle(track.uri) else play(track) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        menu = track
+                                        if (picking) toggle(track.uri) else menu = track
                                     },
                                     onLongClickLabel = "歌曲管理"
                                 )
@@ -464,7 +509,7 @@ internal fun Library(
                                     fontSize = 12.sp, color = muted
                                 )
                             }
-                            IconButton({ play(track) }) {
+                            if (picking) Checkbox(track.uri in selected, null) else IconButton({ play(track) }) {
                                 Icon(
                                     if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     (if (active) "暂停" else "试听") + track.name,
@@ -486,10 +531,10 @@ internal fun Library(
                                 .background(Brush.linearGradient(listOf(Color(theme.foreground).copy(alpha = 13 / 255f), Color(theme.muted).copy(alpha = 9 / 255f))))
                                 .border(1.dp, Color(theme.border).copy(alpha = 34 / 255f), card)
                                 .combinedClickable(
-                                    onClick = { startAnalysis(track) },
+                                    onClick = { if (picking) toggle(track.uri) else startAnalysis(track) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        menu = track
+                                        if (picking) toggle(track.uri) else menu = track
                                     },
                                     onLongClickLabel = "歌曲管理"
                                 )
@@ -511,7 +556,7 @@ internal fun Library(
                                     )
                                 }
                             }
-                            if (busy) {
+                            if (picking) Checkbox(track.uri in selected, null) else if (busy) {
                                 CircularProgressIndicator(
                                     Modifier.size(22.dp).padding(end = 6.dp),
                                     color = Color(theme.pending), strokeWidth = 2.dp
@@ -538,6 +583,12 @@ internal fun Library(
                         color = muted, fontSize = 13.sp
                     )
                 }
+            }
+        }
+        if (picking) {
+            val batch = matches.filter { it.uri in selected }
+            Button({ previewBatch(batch, true) }, Modifier.fillMaxWidth(), enabled = batch.isNotEmpty() && !deleting) {
+                Text("删除（${batch.size}）")
             }
         }
     }
