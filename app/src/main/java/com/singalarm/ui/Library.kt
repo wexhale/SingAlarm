@@ -104,41 +104,33 @@ internal object AnalysisJobs {
 private val imports = MutableStateFlow(0)
 
 @Composable
-internal fun LibraryImportButton(dao: AlarmDao, tracks: List<Track>) {
+internal fun LibraryImportButton(dao: AlarmDao) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                runCatching {
-                    ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    importTrack(ctx, dao, tracks.map { it.uri }.toMutableSet(), uri, persist = false)
-                }.getOrDefault(false)
-            }
-            if (added) imports.value++
+            val item = importDocuments(ctx, dao, listOf(uri)).items.single()
+            if (item.added) imports.value++
+            else if (item.track == null) Toast.makeText(ctx, "读取失败：" + item.name, Toast.LENGTH_LONG).show()
             else Toast.makeText(ctx, "该音频已在铃声库中", Toast.LENGTH_LONG).show()
         }
     }
     IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
-/** 导入单个音频；重复（同 URI 或同名）时返回 false。 */
+/** 保存扫描到的音频，同一 URI 只入库一次。 */
 private suspend fun importTrack(
     ctx: Context,
     dao: AlarmDao,
     existing: MutableSet<String>,
     uri: Uri,
-    persist: Boolean,
     knownName: String? = null,
     knownArtist: String? = null,
     knownDuration: Long = 0L
 ): Boolean = withContext(Dispatchers.IO) {
     val uriText = uri.toString()
     val name = knownName?.takeIf { it.isNotBlank() } ?: displayName(ctx, uri)
-    if (uriText in existing || existing.any { it.equals(name, ignoreCase = true) }) return@withContext false
-    if (persist) runCatching {
-        ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
+    if (uriText in existing) return@withContext false
     val metadata = if (knownDuration > 0 && !knownArtist.isNullOrBlank()) {
         (knownArtist to knownDuration)
     } else {
@@ -153,7 +145,6 @@ private suspend fun importTrack(
     )
     if (rowId != -1L) {
         existing += uriText
-        existing += name
         true
     } else false
 }
@@ -163,7 +154,7 @@ private suspend fun scanDeviceAudio(ctx: Context, dao: AlarmDao, tracks: List<Tr
     withContext(Dispatchers.IO) {
         var added = 0
         var skipped = 0
-        val existing = tracks.flatMap { listOf(it.uri, it.name) }.toMutableSet()
+        val existing = tracks.map { it.uri }.toMutableSet()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -191,7 +182,7 @@ private suspend fun scanDeviceAudio(ctx: Context, dao: AlarmDao, tracks: List<Tr
                     val artist = cursor.getString(artistColumn)
                         ?.takeUnless { it.isBlank() || it == MediaStore.UNKNOWN_STRING }.orEmpty()
                     val duration = cursor.getLong(durationColumn)
-                    if (importTrack(ctx, dao, existing, uri, persist = false, title, artist, duration)) added++ else skipped++
+                    if (importTrack(ctx, dao, existing, uri, title, artist, duration)) added++ else skipped++
                 }
             }
         }
@@ -312,19 +303,20 @@ internal fun Library(
     val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
             importing = true
-            var added = 0
-            var skipped = 0
             try {
-                val existing = tracks.flatMap { listOf(it.uri, it.name) }.toMutableSet()
-                for (uri in uris) {
-                    if (importTrack(ctx, dao, existing, uri, persist = true)) added++ else skipped++
+                val batch = importDocuments(ctx, dao, uris)
+                val added = batch.items.count { it.added }
+                if (added > 0) imports.value++
+                val message = buildString {
+                    append("已导入 $added 首")
+                    val skipped = batch.items.count { it.track != null && !it.added }
+                    if (skipped > 0) append("，跳过 $skipped 首重复")
+                    if (batch.failures.isNotEmpty()) append("，读取失败：" + batch.failures.joinToString("、"))
                 }
+                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
             } finally {
                 importing = false
             }
-            if (added > 0) imports.value++
-            val message = "已导入 $added 首" + if (skipped > 0) "，跳过 $skipped 首重复" else ""
-            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
         }
     }
 
