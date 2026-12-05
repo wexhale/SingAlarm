@@ -7,6 +7,19 @@ internal fun lockGradient(singing: Boolean) = if (singing)
     intArrayOf(0xff353849.toInt(),0xff20232a.toInt(),0xff15161c.toInt())
 else intArrayOf(0xff30423d.toInt(),0xff192222.toInt(),0xff111718.toInt())
 
+private fun Canvas.waveBar(paint: Paint, x: Float, center: Float, half: Float, step: Float,
+                           phase: Float, mixed: Boolean, voice: Boolean,
+                           musicColor: Int = 0xff79dfc9.toInt(), voiceColor: Int = 0xffb4a4ee.toInt()) {
+    val blend = if (mixed) 1f - abs(phase / .3f % 2f - 1f) else if (voice) 1f else 0f
+    paint.color = androidx.core.graphics.ColorUtils.blendARGB(musicColor, voiceColor, blend)
+    paint.strokeWidth = step * .60f
+    paint.alpha = 48
+    drawLine(x, center - half, x, center + half, paint)
+    paint.strokeWidth = step * .32f
+    paint.alpha = 255
+    drawLine(x, center - half, x, center + half, paint)
+}
+
 internal class SweepBars(private val mixed: Boolean, private val voice: Boolean) {
     companion object {
         const val COLUMNS = 125
@@ -58,20 +71,12 @@ internal class SweepBars(private val mixed: Boolean, private val voice: Boolean)
 
     fun draw(canvas: Canvas, width: Float, height: Float, elapsedNs: Long) {
         val step = width / COLUMNS
-        paint.strokeWidth = min(step * .52f, height * .8f)
         for (i in stamps.indices) {
             val fraction = position(i, elapsedNs)
             if (fraction < 0f || fraction >= 1f) continue
-            paint.color = when {
-                voice -> 0xffb4a4ee.toInt()
-                !mixed -> 0xff79dfc9.toInt()
-                else -> androidx.core.graphics.ColorUtils.blendARGB(0xff79dfc9.toInt(), 0xffb4a4ee.toInt(),
-                    (1f - cos(i * PI / 16).toFloat()) / 2)
-            }
-            val x = fraction * width
-            val half = halfHeight(i, height, paint.strokeWidth)
-            if (half == 0f) canvas.drawPoint(x, height / 2, paint)
-            else canvas.drawLine(x, height / 2 - half, x, height / 2 + half, paint)
+            val phase = (i + .5f) / COLUMNS
+            val half = max(step * .12f, halfHeight(i, height, step * .60f))
+            canvas.waveBar(paint, fraction * width, height / 2, half, step, phase, mixed, voice)
         }
     }
 }
@@ -120,16 +125,10 @@ internal class PreviewBars(val mixed: Boolean, val voice: Boolean = false) {
              progress: Float, musicColor: Int = 0xff79dfc9.toInt(), voiceColor: Int = 0xffb4a4ee.toInt()) {
         val step = width / levels.size
         for (i in levels.indices) {
-            val blend = if (mixed) (1f - abs((i + .5f) / levels.size / .3f % 2f - 1f)) else if (voice) 1f else 0f
-            paint.color = androidx.core.graphics.ColorUtils.blendARGB(musicColor, voiceColor, blend)
-            val x = ((i + .5f) / levels.size + progress) % 1f * width
+            val phase = (i + .5f) / levels.size
+            val x = (phase + progress) % 1f * width
             val half = max(step * .12f, height * .40f * levelAt(i).coerceIn(0f,1f))
-            paint.strokeWidth = step * .60f
-            paint.alpha = 48
-            canvas.drawLine(x,height/2-half,x,height/2+half,paint)
-            paint.strokeWidth = step * .32f
-            paint.alpha = 255
-            canvas.drawLine(x,height/2-half,x,height/2+half,paint)
+            canvas.waveBar(paint, x, height / 2, half, step, phase, mixed, voice, musicColor, voiceColor)
         }
     }
 }
