@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,16 +19,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
+import com.singalarm.R
 
 private const val feedbackEmail = "F_bearing@outlook.com"
 
@@ -56,24 +56,22 @@ internal fun AboutScreen() {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull()?.takeIf { it.isNotBlank() }
     }
-    val icon = remember(context) {
-        runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap().asImageBitmap() }
-            .getOrNull()
-    }
     var detail by rememberSaveable { mutableStateOf<AboutItem?>(null) }
     val colors = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.large, color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            icon?.let {
-                val shape = RoundedCornerShape(25)
-                Image(it, null, Modifier.fillMaxWidth(0.2f).aspectRatio(1f)
-                    .shadow(10.dp, shape, clip = false, ambientColor = colors.primary,
-                        spotColor = colors.primary)
-                    .clip(shape).border(1.dp, colors.outlineVariant, shape))
-                Spacer(Modifier.height(16.dp))
-            }
+            val shape = RoundedCornerShape(23)
+            val glow = Color(0xFFACE5E8)
+            Image(
+                painter = painterResource(R.drawable.about_clock),
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth(0.2f).aspectRatio(1f)
+                    .shadow(3.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
+                    .clip(shape)
+            )
+            Spacer(Modifier.height(16.dp))
             Text("SingAlarm", style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
