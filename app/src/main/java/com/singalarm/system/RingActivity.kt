@@ -71,6 +71,7 @@ class RingActivity : ComponentActivity() {
     }
 
     private var permissionSession: String? = null
+    private var permissionCode = 13
     private var capturing = false
     private var started = false
     private var visible = false
@@ -118,6 +119,8 @@ class RingActivity : ComponentActivity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        permissionSession = state?.getString("permissionSession")
+        permissionCode = state?.getInt("permissionCode", 13) ?: 13
         refreshTheme()
         window.setBackgroundDrawable(windowBackground)
         @Suppress("DEPRECATION")
@@ -158,6 +161,7 @@ class RingActivity : ComponentActivity() {
                     stopCapture()
                     dialog?.dismiss()
                     session = active.sessionId
+                    if (permissionSession != session) permissionSession = null
                     sound = output
                     accumulated = active.accumulatedMs
                     completed = active.isCompleted
@@ -227,17 +231,22 @@ class RingActivity : ComponentActivity() {
         total.text=if(sound.alarm.singing) "有效跟唱 %.1f / %d 秒".format(accumulated/1000.0,sound.alarm.targetSeconds) else ""
     }
     private fun requestCapture() {
+        if (completed || capturing || permissionSession != null) return
+        if (!preview && RingSessionBus.activeSession.value?.sessionId != session) return
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
             permissionSession = session
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),13); return
+            permissionCode = if (permissionCode >= 65535) 13 else permissionCode + 1
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), permissionCode)
+            return
         }
         started=true; capture()
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
-        if (code != 13 || permissionSession != session) return
+        if (code != permissionCode || permissionSession != session) return
         permissionSession = null
-        if(code==13 && results.firstOrNull()==PackageManager.PERMISSION_GRANTED) { started=true; capture() }
+        if (completed || (!preview && RingSessionBus.activeSession.value?.sessionId != session)) return
+        if(results.firstOrNull()==PackageManager.PERMISSION_GRANTED) { started=true; capture() }
         else status.text="麦克风未授权，可重试或强制关闭"
     }
     private fun capture() {
@@ -360,12 +369,21 @@ class RingActivity : ComponentActivity() {
     }
     private fun end(message:String="闹钟已关闭") {
         if(completed) return
+        val endingSession = session
+        val service = RingService.current
+        if (!preview && (service?.session != endingSession || service.sound == null ||
+                RingSessionBus.activeSession.value?.sessionId != endingSession)) return
+        val notifyDismissal = !preview && !sound.alarm.singing
         completed=true
         stopCapture()
         if(preview) {
             handler.removeCallbacks(tick); sound.release(); ringingLayout.showFinished(message){finish()}
         } else {
-            RingService.current?.finishSession(session)
+            service?.finishSession(endingSession)
+            if (notifyDismissal && service?.session != endingSession &&
+                RingSessionBus.activeSession.value?.sessionId != endingSession) {
+                Toast.makeText(applicationContext, "闹钟已关闭", Toast.LENGTH_SHORT).show()
+            }
             if (RingSessionBus.activeSession.value == null) finish()
         }
     }
@@ -394,6 +412,8 @@ class RingActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onSaveInstanceState(out:Bundle) {
+        out.putString("permissionSession", permissionSession)
+        out.putInt("permissionCode", permissionCode)
         out.putString("session", session)
         out.putBoolean("completed", completed)
         out.putLong("progress",accumulated); out.putBoolean("started",started); super.onSaveInstanceState(out)
