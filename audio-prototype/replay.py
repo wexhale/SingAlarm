@@ -1,6 +1,7 @@
 """Offline P00 baseline. Inputs must be time-matched PCM16 WAV clips."""
 
 import argparse
+from bisect import bisect_right
 import hashlib
 import json
 import math
@@ -297,6 +298,7 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
 def settle(rows, model, difficulty, natural_end, decisions):
     groups = phrases(model)
     targets = [(p, n, note) for p, group in enumerate(groups) for n, note in enumerate(group)]
+    starts = [note[0] for _, _, note in targets]
     matches = [[[] for _ in group] for group in groups]
     intervals = [[] for _ in groups]
     delays = [0 for _ in groups]
@@ -308,17 +310,21 @@ def settle(rows, model, difficulty, natural_end, decisions):
         t = row["clipMs"]
         if hz is None:
             previous = None
-        elif previous is None or abs(1200 * math.log2(hz/previous)) > 75:
-            candidates = [(t-note[0], k) for k, (_, _, note) in enumerate(targets)
-                          if k > last and 0 <= t-note[0] <= LAG_MS]
-            owner = None
-            if candidates:
-                _, last = min(candidates)
-                p,n,_ = targets[last]
-                owner = matches[p][n]
-                if n == len(groups[p])-1:
-                    delays[p] = t-targets[last][2][0]
-            previous = hz
+        else:
+            onset = previous is None or abs(1200 * math.log2(hz/previous)) > 75
+            i = bisect_right(starts, t) - 1
+            if onset:
+                owner = None
+                previous = hz
+            if i > last and t-starts[i] <= LAG_MS:
+                cents = abs(1200 * math.log2(hz/targets[i][2][2]))
+                if onset or min(cents, abs(cents-1200)) <= 50 + 1e-9:
+                    previous = hz
+                    last = i
+                    p,n,_ = targets[last]
+                    owner = matches[p][n]
+                    if n == len(groups[p])-1:
+                        delays[p] = t-starts[i]
         if hz is not None and owner is not None and t < targets[last][2][1]+LAG_MS:
             owner.append(hz)
         if row["valid"]:

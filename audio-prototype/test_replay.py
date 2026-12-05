@@ -65,6 +65,17 @@ class SyntheticReplay(unittest.TestCase):
 
 
 class CandidateReplay(unittest.TestCase):
+    def test_self_pitch_across_note_and_phrase_boundaries(self):
+        from replay import settle
+        cents = [0, 60, 80, 100] + [120] * 50
+        pitches = [400 * 2**(c/1200) for c in cents]
+        model = dict(frameMs=40, frames=[dict(timeMs=i*40, hz=h) for i, h in enumerate(pitches)])
+        rows = [dict(clipMs=t, firstSample=t*16, endSample=(t+10)*16, generation=0,
+                     hz=pitches[t//40], valid=True, intervals=[]) for t in range(0, len(cents)*40, 10)]
+        decisions = []
+        settle(rows, model, 100, True, decisions)
+        self.assertEqual([p["passed"] for p in decisions], [True, True])
+
     def test_phrase_volume_credit(self):
         import runpy
         from replay import replay_v2

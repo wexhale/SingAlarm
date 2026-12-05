@@ -8,6 +8,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingingMatcherTest {
+    @Test fun selfPitchAcrossNoteAndPhraseBoundaries() {
+        val pitches = FloatArray(54) { i ->
+            val cents = listOf(0, 60, 80, 100).getOrElse(i) { 120 }
+            (400 * Math.pow(2.0, cents / 1200.0)).toFloat()
+        }
+        val base = pcm("speaker")
+        val ref = pcm("reference")
+        val reference = ShortArray(pitches.size * 320) { ref[it % ref.size] }
+        var phase = 0.0
+        val recording = ShortArray(reference.size * 2) { i ->
+            // Brief reference-only slices refresh alignment during the sustained note.
+            val refresh = i < 160 || (i / 160 >= 30 && (i / 160 - 30) % 40 == 0)
+            val voice = if (refresh) 0.0 else 8192 * sin(phase)
+            val sample = base[i % base.size] + voice
+            phase += 2 * PI * pitches[i / 640] / 16000
+            sample.toInt().toShort()
+        }
+        val matcher = StreamingSingingMatcher(reference, pitches, 40, 0, 100, 10000)
+        val passed = mutableListOf<Boolean>()
+        matcher.process(recording, 0, recording.size, 0, 0, 0.0, true) { row ->
+            passed += row.phrases.map { it.passed }
+        }
+        assertEquals(listOf(true, true), passed)
+    }
+
     @Test fun phraseVolumeCredit() {
         val recording = pcm("speaker")
         for (i in 3200 until 11200) {
