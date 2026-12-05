@@ -254,7 +254,7 @@ fun AlarmApp(foregroundEntry: Int) {
                 toast("请选择已完成旋律分析的歌曲")
             else save(draft.copy(skipAt=0),true)
         },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
-            action={if(page=="铃声库") LibraryImportButton(dao, tracks)})
+            action={if(page=="铃声库") LibraryImportButton(dao)})
         val isRingtone = page=="闹钟铃声" || page=="默认铃声"
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportHeight=maxHeight
@@ -323,7 +323,9 @@ fun AlarmApp(foregroundEntry: Int) {
                             RingtoneRow(track, track.uri == selectedUri) { choose(track) }
                             Spacer(Modifier.height(14.dp))
                         }
-                        RingtoneGroups(tracks, row)
+                        key(page, if (edit) draft.id else null) {
+                            RingtoneGroups(dao, tracks, ::choose, row)
+                        }
                     }
                     "铃声库" -> Library(dao,tracks,defaultUri){ uri ->
                         defaultUri=uri;prefs.edit().putString("ringUri",uri).apply()
