@@ -76,11 +76,22 @@ class RingActivity : Activity() {
     private var accumulated = 0L
     @Volatile private var recordTrial = false
     private var sweepStart = 0L
+    private var lastVoiceEndNs = 0L
+    private fun showVoice(block: ShortArray, endNs: Long) {
+        val rate = StreamingSingingMatcher.SAMPLE_RATE
+        voice.bars.microphone(block, endNs - sweepStart - block.size * 1_000_000_000L / rate, rate)
+        voice.invalidate()
+    }
     private var lastSlot = -1L
     private val tick = object : Runnable {
         override fun run() {
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-            if (!preview) RingService.current?.voiceSamples?.let { voice.show(it, 0) }
+            if (!preview) RingService.current?.takeIf { it.session == session }?.voiceSamples?.let { (endNs, block) ->
+                if (endNs > lastVoiceEndNs) {
+                    showVoice(block, endNs)
+                    lastVoiceEndNs = endNs
+                }
+            }
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
             val ref=template?.reference
             val now = System.nanoTime()
@@ -154,7 +165,6 @@ class RingActivity : Activity() {
     private fun renderSession(active: ActiveRingSession) {
         accumulated = active.accumulatedMs
         ringingLayout.showCapture(active.singingStarted)
-        voice.moving = active.microphoneActive
         status.text = active.singingMessage.ifEmpty { sound.status }
         renderProgress()
     }
@@ -249,13 +259,13 @@ class RingActivity : Activity() {
         val scorer = RingScorer(playback, ref, settings, remaining, trial)
         loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
             captureLoop.start({ block ->
+                val endNs = System.nanoTime()
                 val rows = scorer.score(block, challenge)
                 val unlocked = rows.any { it.unlocked }
                 val row = rows.lastOrNull()
                 runOnUiThread {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
-                        voice.bars.microphone(block, readNs - sweepStart - n * 1_000_000_000L / rate, rate)
-                        voice.invalidate()
+                        showVoice(block, endNs)
                         if (row != null) {
                             status.text = row.feedback()
                             accumulated = base + row.totalMs

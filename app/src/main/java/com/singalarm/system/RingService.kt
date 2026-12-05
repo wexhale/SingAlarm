@@ -239,7 +239,7 @@ class RingService : Service() {
     private val queue by lazy { RingQueue(index()) }
     private var startedAt = 0L
     private val capture = SingingCapture<CaptureLoop> { it.requestStop() }
-    internal var voiceSamples: ShortArray? = null
+    internal var voiceSamples: Pair<Long, ShortArray>? = null
         private set
     private var singingMessage = ""
     @Volatile private var challenge = false
@@ -399,11 +399,14 @@ class RingService : Service() {
         publish()
         var firstBlock = true
         loop.start({ block ->
+            val endNs = System.nanoTime()
             val rows = scorer.score(block, challenge || !output.original || soundState != RingSoundStatus.PLAYING)
             val row = rows.lastOrNull()
-            if (firstBlock || row != null) handler.post {
+            val updateStatus = firstBlock || row != null
+            handler.post {
+                if (capture.owns(loop)) voiceSamples = endNs to block
+                if (!updateStatus) return@post
                 capture.onAudio(loop, row?.unlocked == true, {
-                    voiceSamples = block
                     singingMessage = row?.feedback() ?: "跟唱中"
                     if (row != null) progress(key, base + row.totalMs)
                     publish()
