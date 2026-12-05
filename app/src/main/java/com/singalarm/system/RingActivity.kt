@@ -10,6 +10,8 @@ import android.graphics.drawable.ColorDrawable
 import android.os.*
 import android.view.*
 import android.widget.*
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import com.singalarm.audio.*
 import com.singalarm.data.*
 import java.time.LocalTime
@@ -18,7 +20,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 import kotlin.math.*
 
-class RingActivity : Activity() {
+class RingActivity : ComponentActivity() {
     companion object {
         private val sessionSettings = java.util.WeakHashMap<RingSound, SingingSettings>()
         fun preview(context: Context, alarm: Alarm, settingsBars: Boolean = false) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm).putExtra("settingsBars",settingsBars))
@@ -121,6 +123,9 @@ class RingActivity : Activity() {
             else intent.getSerializableExtra("preview") as? Alarm)?.normalizeForRinging()
         preview = sample != null
         if (!preview) {
+            onBackPressedDispatcher.addCallback(this) {
+                // System Back leaves the active alarm session on screen.
+            }
             setShowWhenLocked(true)
             setTurnScreenOn(true)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -224,7 +229,7 @@ class RingActivity : Activity() {
         }
         started=true; capture()
     }
-    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if (code != 13 || permissionSession != session) return
         permissionSession = null
