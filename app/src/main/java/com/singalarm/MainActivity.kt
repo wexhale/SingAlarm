@@ -17,7 +17,13 @@ import android.view.WindowInsetsController
 import com.singalarm.ui.AppTheme
 import com.singalarm.ui.LocalAppTheme
 import com.singalarm.ui.AlarmApp
-import com.singalarm.ui.BRAND_LAUNCH_ANIMATION_KEY
+import com.singalarm.ui.brand.IntroEntry
+import com.singalarm.ui.brand.IntroPrompt
+import com.singalarm.ui.brand.LaunchIntro
+import com.singalarm.data.StorageEnvironment
+import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import com.singalarm.data.Prefs
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -29,6 +35,52 @@ class MainActivity : ComponentActivity() {
     }
 
     private var showBrand by mutableStateOf(false)
+    private enum class Page { Waiting, Retry, Prompt, App }
+    private var page by mutableStateOf(Page.Waiting)
+    private var style by mutableStateOf(LaunchStyle.Ring)
+    private var splashGone by mutableStateOf(false)
+    private var resumed by mutableStateOf(false)
+    private var mayAnimate = false
+    private var coldMain = false
+    private var busy by mutableStateOf(false)
+
+    private fun readEntry() {
+        if (busy || !StorageEnvironment.isUserUnlockedSafe(this)) return
+        busy = true
+        lifecycleScope.launch {
+            try {
+                val decision = LaunchIntro.read(applicationContext)
+                style = decision.style
+                val first = decision.entry == IntroEntry.CreatePending
+                page = if (first || decision.entry == IntroEntry.Prompt) Page.Prompt else Page.App
+                showBrand = mayAnimate && ValueAnimator.areAnimatorsEnabled() &&
+                    (first || (page == Page.App && coldMain && decision.enabled))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                page = Page.Retry
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun confirmIntro() {
+        if (busy) return
+        busy = true
+        lifecycleScope.launch {
+            try {
+                LaunchIntro.confirm(applicationContext)
+                page = Page.App
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
     private var themeChoice by mutableStateOf(AppTheme.Midnight)
     private val themePrefs by lazy { Prefs.dpSettings(this) }
     private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -51,6 +103,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        mayAnimate = false
         showBrand = false
     }
 
@@ -73,19 +126,26 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        resumed = true
+        if (page == Page.Waiting) readEntry()
         visitingSystemSettings = false
         lifecycleScope.launch { AlarmScheduler.reconcile(this@MainActivity) }
+    }
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         refreshTheme()
-        showBrand = firstMainEntry && savedInstanceState == null && isTaskRoot &&
-            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
-            ValueAnimator.areAnimatorsEnabled() && Prefs.shared(this).getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true)
+        val desktop = isTaskRoot && intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        mayAnimate = desktop && savedInstanceState == null
+        coldMain = mayAnimate && firstMainEntry
+        if (!desktop) page = Page.App
         firstMainEntry = false
-        var splashGone by mutableStateOf(false)
-        if (showBrand) splashScreen.setOnExitAnimationListener {
+        if (mayAnimate) splashScreen.setOnExitAnimationListener {
             it.remove()
             splashGone = true
         }
@@ -94,8 +154,20 @@ class MainActivity : ComponentActivity() {
             val palette = themeChoice.scheme
             MaterialTheme(colorScheme=palette) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalAppTheme provides themeChoice, LocalContentColor provides palette.onBackground) {
-                    val style = androidx.compose.runtime.remember { LaunchStyle.saved(Prefs.shared(this)) }
-                    BrandLaunch(showBrand, splashGone, style, { showBrand = false }) { AlarmApp(foregroundEntry) }
+                    Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
+                        if (!showBrand || (splashGone && resumed)) {
+                            BrandLaunch(showBrand, splashGone, style, { showBrand = false }) {
+                                when (page) {
+                                    Page.Waiting -> Unit
+                                    Page.Retry -> AlertDialog(onDismissRequest = {},
+                                        text = { Text("读取启动设置失败") },
+                                        confirmButton = { TextButton(onClick = ::readEntry, enabled = !busy) { Text("重试") } })
+                                    Page.Prompt -> if (!showBrand) IntroPrompt(busy, ::confirmIntro) else Unit
+                                    Page.App -> AlarmApp(foregroundEntry)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

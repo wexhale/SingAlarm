@@ -48,6 +48,7 @@ import com.singalarm.system.SingingSettings
 import com.singalarm.system.RING_CHANNEL_ID
 import com.singalarm.system.ensureRingChannel
 import com.singalarm.ui.brand.BrandLaunch
+import com.singalarm.ui.brand.brandAnimationEnabled
 import com.singalarm.ui.brand.LaunchStyle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -196,7 +197,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     Spacer(Modifier.height(10.dp))
     card {
         var animationEnabled by remember(prefs) {
-            mutableStateOf(prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, true))
+            mutableStateOf(brandAnimationEnabled(prefs))
         }
         item("开屏动画", Icons.Outlined.Animation,
             Modifier.toggleable(value = animationEnabled, role = Role.Switch) { enabled ->
