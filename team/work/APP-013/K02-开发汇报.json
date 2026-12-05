@@ -1,0 +1,39 @@
+{
+  "addedDependenciesOrPermissions": [],
+  "blockers": [],
+  "commandsRun": [
+    {
+      "command": "git show 43a35d6:app/src/main/java/com/singalarm/ui/AboutScreen.kt",
+      "evidence": "核对了已确认的隐私文案、反馈邮箱、邮件主题和复制回退行为。",
+      "exitCode": 0
+    },
+    {
+      "command": "python3（比对 releaseRuntimeClasspath 与离线许可资产）",
+      "evidence": "清单覆盖全部 94 个解析坐标，其中 63 项有缓存 AAR 或 JAR，31 项为依赖元数据。Apache 2.0 与字体 OFL 1.1 正文均可从本地资产读取。",
+      "exitCode": 0
+    },
+    {
+      "command": "git diff --check",
+      "evidence": "已跟踪文件的差异检查通过。",
+      "exitCode": 0
+    },
+    {
+      "command": "git status --short --untracked-files=all",
+      "evidence": "工作区仅有下列四个白名单文件发生变化。",
+      "exitCode": 0
+    }
+  ],
+  "modifiedFiles": [
+    "app/src/main/java/com/singalarm/ui/AlarmApp.kt",
+    "app/src/main/java/com/singalarm/ui/AboutScreen.kt",
+    "app/src/main/assets/licenses/Components.txt",
+    "app/src/main/assets/licenses/Notices.txt"
+  ],
+  "status": "COMPLETED",
+  "summary": "已从设置接入新版「关于 SingAlarm」。居中品牌卡展示实际应用图标、安装版本、口号和简介。下方四行依次进入帮助、反馈、隐私和开源许可。三个详情弹层支持独立滚动与阅读位置恢复，反馈沿用带版本主题的邮件草稿，无邮件客户端时可复制邮箱。许可清单和正文支持离线阅读，并复用已有 Oxanium 字体许可。",
+  "taskId": "APP-013-K02",
+  "unverifiedItems": [
+    "按分工由主控运行 Gradle 构建和单测、核对最终 APK 内的许可资产并提交。",
+    "待模拟器和真机验证主题、双倍字号、旋转恢复、返回手势、读屏，以及有无邮件客户端时的反馈路径。"
+  ]
+}
