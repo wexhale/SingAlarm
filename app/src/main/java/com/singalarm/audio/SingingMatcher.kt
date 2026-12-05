@@ -237,17 +237,22 @@ class StreamingSingingMatcher(
             return
         }
         val prior = previousHz
-        if (prior == null || abs(1200 * log2(hz/prior)) > 75) {
-            val found = notes.binarySearch { it.start.compareTo(row.clipMs) }
-            val i = if (found >= 0) found else -found-2
+        val onset = prior == null || abs(1200 * log2(hz/prior)) > 75
+        if (onset) {
             owner = -1
-            if (i > lastNote && notes[i].group >= nextGroup && row.clipMs-notes[i].start <= LAG) {
+            previousHz = hz
+        }
+        val found = notes.binarySearch { it.start.compareTo(row.clipMs) }
+        val i = if (found >= 0) found else -found-2
+        if (i > lastNote && notes[i].group >= nextGroup && row.clipMs-notes[i].start <= LAG) {
+            val cents = abs(1200 * log2(hz/notes[i].hz))
+            if (onset || min(cents, abs(cents-1200)) <= 50.000000001) {
+                previousHz = hz
                 lastNote = i
                 owner = i
                 val group = notes[i].group
                 if (i == groups[group].last) delays[group] = row.clipMs - notes[i].start
             }
-            previousHz = hz
         }
         if (owner >= 0 && notes[owner].group >= nextGroup && row.clipMs < notes[owner].end + LAG) {
             matches.getOrPut(owner) { ArrayList() }.add(hz)
