@@ -234,14 +234,14 @@ fun AlarmApp(foregroundEntry: Int) {
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置", "权限管理", "首次授权" -> MaterialTheme.colorScheme.background
+        "设置", "权限管理", "首次授权", "关于" -> MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         val permissionGuide = page == "首次授权"
         val headerTitle = if (permissionGuide) "权限管理" else page
-        AppHeader(headerTitle, side, onBack={back()}, onAdd={
+        if (page == "关于") AboutHeader { back() } else AppHeader(headerTitle, side, onBack={back()}, onAdd={
             resetEditor()
             draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
@@ -338,7 +338,7 @@ fun AlarmApp(foregroundEntry: Int) {
                         Permissions(firstLaunch = permissionGuide)
                         if (permissionGuide) TextButton(onClick = { back() }) { Text("进入闹钟") }
                     }
-                    "关于" -> Text("SingAlarm · 跟唱闹钟\n版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}")
+                    "关于" -> AboutScreen()
                 }
                 if(page!="铃声库") Spacer(Modifier.height(16.dp))
             } }
