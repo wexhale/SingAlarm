@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>选歌导入 · SingAlarm</title>
+<style>
+*{box-sizing:border-box}body{margin:32px auto;padding:0 20px;max-width:440px;color:#202623;background:#f7f8f5;font:16px/1.6 system-ui}button,select{font:inherit;padding:6px 12px}header,label{display:flex;align-items:center;gap:10px}header{justify-content:space-between}label{padding:10px 0;border-bottom:1px solid #ccd2cd}dialog{width:min(90%,360px);border:1px solid #a6ada7;border-radius:8px}dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+</style>
+<select aria-label="评审入口" id="origin"><option>闹钟铃声</option><option>默认铃声</option></select>
+<h1 id="title"></h1><header><strong>本地歌曲</strong><button id="add" aria-label="导入本地歌曲"></button></header>
+<section id="songs"></section><p role="status" id="message"></p>
+<dialog id="picker"><form method="dialog"><strong>选择音频文件（模拟）</strong>
+<label><input type="checkbox" value="晴天.mp3">晴天.mp3</label>
+<label><input type="checkbox" value="夜曲.mp3">夜曲.mp3</label>
+<label><input type="checkbox" value="损坏文件.mp3" data-fail>损坏文件.mp3</label>
+<footer><button value="cancel">取消</button><button value="import">导入</button></footer></form></dialog>
+<script>
+const get = id => document.getElementById(id);
+let tracks = [];
+const selected = new Map();
+function render() {
+  const origin = get('origin').value;
+  get('title').textContent = origin;
+  get('add').textContent = tracks.length ? '＋' : '导入本地歌曲';
+  get('songs').replaceChildren();
+  for (const name of ['系统闹钟铃声', ...tracks]) {
+    const label = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'track';
+    radio.checked = name === (selected.get(origin) || '系统闹钟铃声');
+    radio.onchange = () => selected.set(origin, name);
+    label.append(radio, name);
+    get('songs').append(label);
+  }
+}
+get('origin').onchange = () => { get('message').textContent = ''; render(); };
+get('add').onclick = () => {
+  get('picker').querySelector('form').reset();
+  get('picker').returnValue = 'cancel';
+  get('picker').showModal();
+};
+get('picker').onclose = () => {
+  if (get('picker').returnValue !== 'import') return;
+  const batch = [...get('picker').querySelectorAll('input:checked')];
+  const usable = batch.filter(item => !item.hasAttribute('data-fail')).map(item => item.value);
+  const failed = batch.filter(item => item.hasAttribute('data-fail')).map(item => item.value);
+  tracks = [...new Set([...usable, ...tracks])];
+  if (batch.length === 1 && usable.length) selected.set(get('origin').value, usable[0]);
+  get('message').textContent = failed.length ? '读取失败：' + failed.join('、') : '';
+  render();
+};
+render();
+</script></html>
