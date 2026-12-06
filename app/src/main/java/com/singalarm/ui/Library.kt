@@ -15,6 +15,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -115,8 +117,11 @@ internal fun LibraryImportButton(dao: AlarmDao) {
             else Toast.makeText(ctx, "该音频已在铃声库中", Toast.LENGTH_LONG).show()
         }
     }
-    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频", tint = ProtoAccent) }
 }
+
+internal fun libraryHeaderCountText(picking: Boolean, matches: Int, selected: Int) =
+    if (picking) "已选 ${selected} 首" else "共 ${matches} 首"
 
 /** 保存扫描到的音频，同一 URI 只入库一次。 */
 private suspend fun importTrack(
@@ -418,12 +423,24 @@ internal fun Library(
     val pending = matches.filter { it.status != "就绪" }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (picking) TextButton({ selected = matches.map { it.uri }.toSet() }, enabled = !deleting && matches.isNotEmpty()) {
-                Text("全选搜索结果")
-            }
-            TextButton({ picking = !picking; selected = emptySet() }, enabled = !deleting) {
-                Text(if (picking) "取消" else "选择")
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(libraryHeaderCountText(picking, matches.size, selected.size),
+                color = if (picking) Color(theme.foreground) else muted, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (picking) TextButton({ selected = matches.map { it.uri }.toSet() }, enabled = !deleting && matches.isNotEmpty()) {
+                    Text(if (query.isNotBlank()) "全选搜索结果" else "全选")
+                }
+                OutlinedButton(onClick = { picking = !picking; selected = emptySet() }, enabled = !deleting,
+                    shape = CircleShape, border = BorderStroke(1.dp, ProtoAccent.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = ProtoAccent.copy(alpha = 0.10f), contentColor = ProtoAccent),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    if (!picking) {
+                        Icon(Icons.Default.FormatListBulleted, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(if (picking) "取消" else "管理")
+                }
             }
         }
         BasicTextField(
