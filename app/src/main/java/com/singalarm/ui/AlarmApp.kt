@@ -35,6 +35,17 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.sin
 
+internal fun resolveLibraryBackTarget(origin: String) = when (origin) {
+    "闹钟铃声", "默认铃声" -> origin
+    else -> "设置"
+}
+
+internal fun reconcileDraftRingUri(draft: Alarm, tracks: List<Track>, defaultUri: String): Alarm {
+    fun available(uri: String) = resolveAlarmSoundType(uri) != AlarmSoundType.CUSTOM_AUDIO || tracks.any { it.uri == uri }
+    if (available(draft.ringUri)) return draft
+    return draft.copy(ringUri = defaultUri.takeIf(::available).orEmpty()).normalizeForRinging()
+}
+
 internal fun Alarm.timeText() = "%02d:%02d".format(hour, minute)
 internal fun Alarm.ruleText() = when (repeat) {
     "每隔N天" -> "每隔 ${interval} 天"
@@ -76,10 +87,12 @@ fun AlarmApp(foregroundEntry: Int) {
     val activeSession by RingSessionBus.activeSession.collectAsState()
     val prefs = remember { Prefs.shared(ctx) }
     val alarms by dao.observeAlarms().collectAsState(emptyList())
-    val tracks by dao.tracks().collectAsState(emptyList())
+    val loadedTracks by remember(dao) { dao.tracks() }.collectAsState(initial = null)
+    val tracks = loadedTracks.orEmpty()
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf(if (prefs.getBoolean("permissionGuideShown", false)) "闹钟" else "首次授权") }
     var draft by rememberSaveable { mutableStateOf(Alarm()) }
+    var libraryOrigin by rememberSaveable { mutableStateOf("设置") }
     var repeatDraft by rememberSaveable { mutableStateOf(Alarm()) }
     var dialog by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(Alarm()) }
@@ -117,6 +130,15 @@ fun AlarmApp(foregroundEntry: Int) {
     DisposableEffect(ctx) {
         onDispose {
             if ((ctx as? android.app.Activity)?.isFinishing == true) releaseLocal()
+        }
+    }
+    LaunchedEffect(loadedTracks, defaultUri) {
+        val current = loadedTracks ?: return@LaunchedEffect
+        draft = reconcileDraftRingUri(draft, current, defaultUri)
+        if (local?.let { request -> current.none { it.uri == request.target } } == true) {
+            releaseLocal()
+            askedUri = null
+            panel = null
         }
     }
     LaunchedEffect(local?.id) {
@@ -249,7 +271,8 @@ fun AlarmApp(foregroundEntry: Int) {
         "首次授权" -> "闹钟"
         "识别参数" -> "设置"
         "新增闹钟", "编辑闹钟", "设置" -> "闹钟"
-        "默认铃声", "铃声库", "预览", "权限管理", "关于" -> "设置"
+        "铃声库" -> resolveLibraryBackTarget(libraryOrigin)
+        "默认铃声", "预览", "权限管理", "关于" -> "设置"
         "响铃日历" -> "重复"
         else -> if (draft.id == 0L) "新增闹钟" else "编辑闹钟"
     } }
@@ -278,7 +301,22 @@ fun AlarmApp(foregroundEntry: Int) {
                 toast("请选择已完成旋律分析的歌曲")
             else save(draft.copy(skipAt=0),true)
         },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
-            action={if(page=="铃声库") LibraryImportButton(dao)})
+            action={
+                if (page == "铃声库") LibraryImportButton(dao)
+                if (page == "默认铃声" || page == "闹钟铃声") {
+                    OutlinedButton(
+                        onClick = { libraryOrigin = page; page = "铃声库" },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(theme.border)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(theme.card), contentColor = ProtoAccent),
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        Icon(Icons.Default.FormatListBulleted, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("铃声库")
+                    }
+                }
+            })
         val isRingtone = page=="闹钟铃声" || page=="默认铃声"
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportHeight=maxHeight
@@ -354,7 +392,10 @@ fun AlarmApp(foregroundEntry: Int) {
                     "铃声库" -> Library(dao,tracks,defaultUri){ uri ->
                         defaultUri=uri;prefs.edit().putString("ringUri",uri).apply()
                     }
-                    "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{page=it},{ enabled ->
+                    "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{
+                        if (it == "铃声库") libraryOrigin = "设置"
+                        page = it
+                    },{ enabled ->
                         scope.launch { repository.updateAllVibration(enabled);prefs.edit().putBoolean("vibration",enabled).apply() }
                     })
                     "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks),defaultUri){ singing ->

@@ -23,8 +23,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Add
 import androidx.lifecycle.ViewModelProvider
 import android.widget.Toast
-import android.net.Uri
-import java.io.File
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
 
 internal fun groupRingtones(tracks: List<Track>, query: String): Map<Boolean, List<Track>> {
     val keyword = query.trim()
@@ -47,7 +52,7 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
     DisposableEffect(activity) {
         onDispose { if (!activity.isChangingConfigurations) vm.finish(request) }
     }
-    val practice = remember { Uri.fromFile(File(activity.filesDir, "singalarm-practice.wav")).toString() }
+    val theme = LocalAppTheme.current
     val launch = {
         vm.begin()?.let {
             request = it
@@ -60,11 +65,14 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
         }
         Unit
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        if (tracks.any { it.uri != practice }) {
-            IconButton(launch, enabled = vm.request == null) { Icon(Icons.Default.Add, "导入本地歌曲") }
-        } else {
-            Button(launch, enabled = vm.request == null) { Text("导入本地歌曲") }
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("选择铃声", color = Color(theme.foreground), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold)
+        FilledIconButton(onClick = launch, enabled = vm.request == null, shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = ProtoAccent,
+                contentColor = Color(theme.background), disabledContainerColor = ProtoAccent.copy(alpha = 0.38f))) {
+            Icon(Icons.Default.Add, "导入音频")
         }
     }
     var query by rememberSaveable { mutableStateOf("") }
@@ -88,20 +96,30 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
     val byUri = remember(tracks) { tracks.associateBy { it.uri } }
     val top = pinned.mapNotNull(byUri::get).filter { it.name.contains(query.trim(), true) }
     val groups = remember(tracks, pinned, query) { groupRingtones(tracks.filterNot { it.uri in pinned }, query) }
-    val theme = LocalAppTheme.current
-    OutlinedTextField(
+    val shape = RoundedCornerShape(10.dp)
+    BasicTextField(
         value = query,
         onValueChange = { query = it },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().background(Color(theme.foreground).copy(alpha = 8 / 255f), shape)
+            .border(1.dp, Color(theme.border), shape).padding(horizontal = 12.dp),
         singleLine = true,
-        placeholder = { Text("搜索铃声名称") },
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                Icon(Icons.Default.Close, "清除搜索")
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color(theme.foreground)),
+        cursorBrush = SolidColor(ProtoAccent),
+        decorationBox = { inner ->
+            Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = Color(theme.muted))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text("搜索铃声名称", color = Color(theme.muted))
+                    inner()
+                }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Default.Close, "清除搜索", tint = Color(theme.muted))
+                }
             }
         }
     )
+    Spacer(Modifier.height(6.dp))
     LazyColumn(Modifier.fillMaxWidth().imePadding(), state = state) {
         if (top.isNotEmpty()) {
             item { Text("本次导入", Modifier.padding(vertical = 12.dp)) }
