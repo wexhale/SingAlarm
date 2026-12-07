@@ -20,6 +20,8 @@ internal fun cleanInterruptedWrites(directory: File) {
 }
 
 internal interface AnalysisStorage {
+    fun pendingDefault(): DefaultRequest?
+    fun writeDefault(selected: String?, pending: DefaultRequest?)
     suspend fun clean()
     suspend fun tracks(): List<Track>
     suspend fun track(uri: String): Track?
@@ -37,6 +39,18 @@ internal interface AnalysisStorage {
 }
 
 private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
+    private val prefs = Prefs.shared(ctx)
+    override fun pendingDefault(): DefaultRequest? {
+        val id = prefs.getString("defaultAnalysisId", null) ?: return null
+        val uri = prefs.getString("defaultAnalysisUri", null) ?: return null
+        return DefaultRequest(id, uri, background = true)
+    }
+    override fun writeDefault(selected: String?, pending: DefaultRequest?) {
+        val edit = prefs.edit().putString("defaultAnalysisId", pending?.id)
+            .putString("defaultAnalysisUri", pending?.uri)
+        if (selected != null) edit.putString("ringUri", selected)
+        edit.apply()
+    }
     private val store = Store.get(ctx)
     private val dao = store.dao()
     private val alarms = AlarmRepository(ctx)
@@ -74,6 +88,10 @@ private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
 
 internal enum class DraftAnalysisState { ANALYZING, READY, FAILED }
 internal data class DraftAnalysis(val uri: String, val state: DraftAnalysisState)
+internal data class DefaultRequest(
+    val id: String, val uri: String, val background: Boolean = false,
+    val state: DraftAnalysisState = DraftAnalysisState.ANALYZING
+)
 
 internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage) {
     companion object {
@@ -87,6 +105,8 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     private val drafts = MutableStateFlow<Map<String, DraftAnalysis>>(emptyMap())
     val draftStates = drafts.asStateFlow()
     private val jobs = mutableMapOf<String, Job>()
+    private val default = MutableStateFlow<DefaultRequest?>(null)
+    val defaultRequest = default.asStateFlow()
     private var restored = false
 
     private suspend fun <T> command(block: suspend () -> T): T = mutex.withLock {
@@ -106,7 +126,8 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
 
     private suspend fun restore() {
         storage.clean()
-        val owners = storage.library() + storage.pending().map { it.targetUri }
+        default.value = storage.pendingDefault()
+        val owners = storage.library() + storage.pending().map { it.targetUri } + listOfNotNull(default.value?.uri)
         for (track in storage.tracks()) {
             if (track.uri !in owners && track.status in listOf("等待分析", "分析中"))
                 storage.reset(track)
@@ -139,6 +160,13 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     }
 
     private suspend fun resolve(uri: String, success: Boolean) {
+        default.value?.takeIf { it.uri == uri && it.state == DraftAnalysisState.ANALYZING }?.let {
+            if (it.background && success) {
+                setDefault(uri, null)
+            } else {
+                setDefault(null, it.copy(state = if (success) DraftAnalysisState.READY else DraftAnalysisState.FAILED))
+            }
+        }
         drafts.value = drafts.value.mapValues { (_, draft) ->
             if (draft.uri == uri && draft.state == DraftAnalysisState.ANALYZING)
                 draft.copy(state = if (success) DraftAnalysisState.READY else DraftAnalysisState.FAILED)
@@ -152,10 +180,50 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
 
     private suspend fun stopUnused() {
         val owners = drafts.value.values.filter { it.state == DraftAnalysisState.ANALYZING }.map { it.uri } +
-            storage.library() + storage.pending().map { it.targetUri }
+            storage.library() + storage.pending().map { it.targetUri } +
+            listOfNotNull(default.value?.takeIf { it.state == DraftAnalysisState.ANALYZING }?.uri)
         for (uri in jobs.keys - owners.toSet()) {
             jobs.remove(uri)
             storage.cancel(uri)
+        }
+    }
+
+    private fun setDefault(selected: String?, request: DefaultRequest?) {
+        storage.writeDefault(selected, request?.takeIf { it.background && it.state == DraftAnalysisState.ANALYZING })
+        default.value = request
+    }
+
+    suspend fun selectDefault(uri: String) = command {
+        setDefault(uri, null)
+        stopUnused()
+    }
+
+    suspend fun startDefault(uri: String, retryId: String? = null) = command {
+        if (retryId != null && default.value?.id != retryId) return@command
+        setDefault(null, DefaultRequest(java.util.UUID.randomUUID().toString(), uri))
+        stopUnused()
+        ensureJob(uri)
+    }
+
+    suspend fun cancelDefault(id: String) = command {
+        if (default.value?.id == id) {
+            setDefault(null, null)
+            stopUnused()
+        }
+    }
+
+    suspend fun confirmDefault(id: String) = command {
+        val request = default.value ?: return@command
+        if (request.id == id && request.state == DraftAnalysisState.READY) setDefault(request.uri, null)
+    }
+
+    suspend fun backgroundDefault(id: String) = command {
+        val request = default.value ?: return@command
+        if (request.id != id) return@command
+        when (request.state) {
+            DraftAnalysisState.READY -> setDefault(request.uri, null)
+            DraftAnalysisState.ANALYZING -> setDefault(null, request.copy(background = true))
+            DraftAnalysisState.FAILED -> Unit
         }
     }
 
@@ -223,6 +291,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
         TrackAnalysis.exclusive {
             operation().also { refreshed ->
                 if (refreshed == null) {
+                    if (default.value?.uri == uri) setDefault(null, null)
                     jobs.remove(uri)?.cancel()
                     drafts.value = drafts.value.mapValues { (_, draft) ->
                         if (draft.uri == uri) draft.copy(state = DraftAnalysisState.FAILED) else draft
@@ -233,6 +302,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     }
 
     suspend fun <T> removeTrack(uri: String, remove: suspend () -> T): T = command {
+        if (default.value?.uri == uri) setDefault(null, null)
         drafts.value = drafts.value.mapValues { (_, draft) ->
             if (draft.uri == uri) draft.copy(state = DraftAnalysisState.FAILED) else draft
         }

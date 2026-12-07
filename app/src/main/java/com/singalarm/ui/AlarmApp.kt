@@ -98,6 +98,17 @@ fun AlarmApp(foregroundEntry: Int) {
     var selected by rememberSaveable { mutableStateOf(Alarm()) }
     var saving by remember { mutableStateOf(false) }
     var defaultUri by remember { mutableStateOf(prefs.getString("ringUri", "") ?: "") }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { settings, key ->
+            if (key == "ringUri") defaultUri = settings.getString(key, "").orEmpty()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        defaultUri = prefs.getString("ringUri", "").orEmpty()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val defaultRequest by coordinator.defaultRequest.collectAsState()
+    var defaultAsked by rememberSaveable { mutableStateOf<String?>(null) }
+    var defaultPanel by rememberSaveable(defaultRequest?.id) { mutableStateOf<AnalysisPanel?>(null) }
     var local by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var persisted by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var changed by rememberSaveable { mutableStateOf(false) }
@@ -353,7 +364,11 @@ fun AlarmApp(foregroundEntry: Int) {
                         val edit=page=="闹钟铃声"
                         fun choose(track:Track) {
                             if(!edit) {
-                                defaultUri=track.uri;prefs.edit().putString("ringUri",track.uri).apply()
+                                when {
+                                    track.status == "就绪" -> scope.launch { coordinator.selectDefault(track.uri) }
+                                    defaultRequest?.uri == track.uri -> defaultPanel = AnalysisPanel.PROGRESS
+                                    else -> defaultAsked = track.uri
+                                }
                                 return
                             }
                             if (request?.target == track.uri) {
@@ -365,14 +380,16 @@ fun AlarmApp(foregroundEntry: Int) {
                                 selectUri(track.uri)
                             }
                         }
-                        if (edit && request?.background == true) {
-                            val song = ringtoneDisplayName(request.target, tracks)
+                        val progressUri = if (edit) request?.takeIf { it.background }?.target
+                            else defaultRequest?.takeIf { it.background }?.uri
+                        if (progressUri != null) {
+                            val song = ringtoneDisplayName(progressUri, tracks)
                             ListItem(
                                 headlineContent = { Text("查看分析进度") },
                                 supportingContent = { Text(song, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 trailingContent = { Icon(Icons.Default.ChevronRight, null) },
                                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                                    panel = AnalysisPanel.PROGRESS
+                                    if (edit) panel = AnalysisPanel.PROGRESS else defaultPanel = AnalysisPanel.PROGRESS
                                 }.semantics {
                                     contentDescription = "查看分析进度"
                                     stateDescription = song
@@ -389,9 +406,7 @@ fun AlarmApp(foregroundEntry: Int) {
                             RingtoneGroups(dao, tracks, ::choose, row)
                         }
                     }
-                    "铃声库" -> Library(dao,tracks,defaultUri){ uri ->
-                        defaultUri=uri;prefs.edit().putString("ringUri",uri).apply()
-                    }
+                    "铃声库" -> Library(dao,tracks,defaultUri){ }
                     "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{
                         if (it == "铃声库") libraryOrigin = "设置"
                         page = it
@@ -419,6 +434,34 @@ fun AlarmApp(foregroundEntry: Int) {
         if(root) AppNav(page){page=it}
     }
     val target = askedUri ?: request?.target
+    if (page == "默认铃声") {
+        val active = defaultRequest
+        val ask = defaultAsked
+        val uri = ask ?: active?.uri
+        val visible = when {
+            ask != null -> AnalysisPanel.ASK
+            active == null || (active.background && defaultPanel == null) -> null
+            active.state == DraftAnalysisState.FAILED -> AnalysisPanel.FAILED
+            active.state == DraftAnalysisState.READY -> AnalysisPanel.READY
+            else -> defaultPanel ?: AnalysisPanel.PROGRESS
+        }
+        if (uri != null && visible != null) {
+            val track = tracks.firstOrNull { it.uri == uri }
+            RingtoneAnalysisDialog(visible, ringtoneDisplayName(uri, tracks), active?.background == true,
+                progress[uri] ?: 0.takeIf { track?.status == "分析中" }, track?.detail.orEmpty(),
+                show = { next ->
+                    if (ask != null) defaultAsked = null else defaultPanel = next
+                },
+                start = {
+                    scope.launch { coordinator.startDefault(uri, active?.id.takeIf { ask == null }) }
+                    defaultAsked = null
+                },
+                cancel = { active?.let { scope.launch { coordinator.cancelDefault(it.id) } } },
+                use = { active?.let { scope.launch { coordinator.confirmDefault(it.id) } } },
+                handoff = { active?.let { scope.launch { coordinator.backgroundDefault(it.id) } }; defaultPanel = null },
+                currentDefault = ringtoneDisplayName(defaultUri, tracks))
+        }
+    }
     panel?.takeIf { target != null && candidate == null && page in listOf("闹钟铃声", "新增闹钟", "编辑闹钟") }?.let { current ->
         val uri = requireNotNull(target)
         val track = tracks.firstOrNull { it.uri == uri }
