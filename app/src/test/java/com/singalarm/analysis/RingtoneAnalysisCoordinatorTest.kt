@@ -7,6 +7,13 @@ import org.junit.Test
 
 class RingtoneAnalysisCoordinatorTest {
     private class Storage : AnalysisStorage {
+        var selectedDefault = "A"
+        var background: DefaultRequest? = null
+        override fun pendingDefault() = background
+        override fun writeDefault(selected: String?, pending: DefaultRequest?) {
+            if (selected != null) selectedDefault = selected
+            background = pending
+        }
         var row = Track("song", "Song", "未分析")
         val requests = mutableMapOf<Long, PendingRingtone>()
         val saved = mutableMapOf<Long, String>()
@@ -54,6 +61,68 @@ class RingtoneAnalysisCoordinatorTest {
             row = row.copy(status = status)
             worker.complete()
         }
+    }
+
+    @Test fun foregroundFailureRetryAndConfirmationAreRequestScoped() = runBlocking {
+        val storage = Storage()
+        val coordinator = RingtoneAnalysisCoordinator(storage)
+        coordinator.startDefault("song")
+        val first = coordinator.defaultRequest.value!!.id
+        storage.finish("分析失败")
+        coordinator.recover()
+        assertEquals(DraftAnalysisState.FAILED, coordinator.defaultRequest.value?.state)
+        coordinator.startDefault("song", first)
+        val retry = coordinator.defaultRequest.value!!.id
+        assertNotEquals(first, retry)
+        storage.finish("就绪")
+        coordinator.recover()
+        coordinator.cancelDefault(first)
+        coordinator.confirmDefault(first)
+        assertEquals("A", storage.selectedDefault)
+        coordinator.confirmDefault(retry)
+        assertEquals("song", storage.selectedDefault)
+        assertNull(coordinator.defaultRequest.value)
+    }
+
+    @Test fun restoredBackgroundOwnerSharesJobAndHonorsLaterChoice() = runBlocking {
+        for (action in listOf("complete", "cancel", "select", "replace")) {
+            val storage = Storage()
+            storage.background = DefaultRequest("saved", "song", background = true)
+            val coordinator = RingtoneAnalysisCoordinator(storage)
+            coordinator.recover()
+            coordinator.registerDraft("alarm", "song")
+            assertEquals(1, storage.starts)
+            when (action) {
+                "cancel" -> coordinator.cancelDefault("saved")
+                "select" -> coordinator.selectDefault("C")
+                "replace" -> coordinator.startDefault("C")
+            }
+            assertTrue(storage.worker.isActive)
+            storage.finish("就绪")
+            coordinator.recover()
+            assertEquals(DraftAnalysisState.READY, coordinator.draftStates.value["alarm"]?.state)
+            val expected = when (action) {
+                "complete" -> "song"
+                "select" -> "C"
+                else -> "A"
+            }
+            assertEquals(expected, storage.selectedDefault)
+            assertNull(storage.background)
+        }
+    }
+
+    @Test fun handoffPersistsRequestAndCancelKeepsPreviousSelection() = runBlocking {
+        val storage = Storage()
+        val coordinator = RingtoneAnalysisCoordinator(storage)
+        coordinator.startDefault("song")
+        val id = coordinator.defaultRequest.value!!.id
+        coordinator.backgroundDefault(id)
+        assertEquals(DefaultRequest(id, "song", background = true), storage.background)
+        assertEquals("A", storage.selectedDefault)
+        coordinator.cancelDefault(id)
+        assertTrue(storage.worker.isCancelled)
+        assertNull(storage.background)
+        assertEquals("A", storage.selectedDefault)
     }
 
     @Test fun publicationBeforeAndAfterSaveConverge() = runBlocking {

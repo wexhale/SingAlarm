@@ -33,7 +33,7 @@ internal enum class AnalysisPanel { ASK, PROGRESS, HANDOFF, CANCEL, READY, FAILE
 internal fun RingtoneAnalysisDialog(
     panel: AnalysisPanel, name: String, background: Boolean, progress: Int?, detail: String,
     show: (AnalysisPanel?) -> Unit, start: () -> Unit, cancel: () -> Unit,
-    use: () -> Unit, handoff: () -> Unit
+    use: () -> Unit, handoff: () -> Unit, currentDefault: String? = null
 ) {
     val resume = { show(AnalysisPanel.PROGRESS) }
     val close = { show(null) }
@@ -59,10 +59,12 @@ internal fun RingtoneAnalysisDialog(
             },
             dismissButton = { TextButton(onClick = cancel) { Text(stop.label) } }
         )
-        AnalysisPanel.HANDOFF -> SingAlarmDialog("分析期间，此闹钟将使用默认铃声。分析完成后会自动换成《${name}》。",
+        AnalysisPanel.HANDOFF -> SingAlarmDialog(if (currentDefault == null) "分析期间，此闹钟将使用默认铃声。分析完成后会自动换成《${name}》。"
+            else "分析期间继续使用《${currentDefault}》，成功后默认铃声会自动换成《${name}》。",
             listOf(DialogAction("转入后台", handoff), DialogAction("留在当前页", resume)), resume)
         AnalysisPanel.CANCEL -> SingAlarmDialog("取消分析？", listOf(DialogAction("继续分析", resume), stop), resume)
-        AnalysisPanel.READY -> SingAlarmDialog("《${name}》分析完成，设为此闹钟的铃声？",
+        AnalysisPanel.READY -> SingAlarmDialog(if (currentDefault == null) "《${name}》分析完成，设为此闹钟的铃声？"
+            else "《${name}》分析完成，设为默认铃声？",
             listOf(DialogAction("使用这首歌", use), DialogAction("暂不使用", cancel)), cancel)
         AnalysisPanel.FAILED -> SingAlarmDialog("分析失败：" + detail.ifBlank { "无法读取音频" },
             listOf(DialogAction("重试", start), DialogAction("返回选歌", cancel)), cancel)
