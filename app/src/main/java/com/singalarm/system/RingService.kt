@@ -408,7 +408,10 @@ class RingService : Service() {
             publish()
             return
         }
-        val scorer = RingScorer(output, template, settings, remaining)
+        val audio = getSystemService(AudioManager::class.java)
+        val scorer = RingScorer(output, template, settings, remaining) {
+            audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: -1
+        }
         singingMessage = "正在启动麦克风"
         publish()
         var firstBlock = true
@@ -458,8 +461,10 @@ class RingService : Service() {
         if(key!=session || !canSnooze()) return false
         val a=sound?.alarm ?: return false
         if(index().getString("alarm${a.id}",null)?.unpack()?.revision!=a.revision) return false
-        val at=System.currentTimeMillis()+a.snoozeSeconds.coerceAtLeast(1)*1000L
+        val seconds = a.snoozeSeconds.coerceAtLeast(1)
+        val at=System.currentTimeMillis()+seconds*1000L
         if(!AlarmScheduler.schedule(this,a,at,true,snoozes+1)) return false
+        SnoozeNotification.show(this, a, at, seconds)
         finishSession(key)
         return true
     }

@@ -20,7 +20,7 @@ data class Alarm(
     val anchorDay: Long = LocalDate.now().toEpochDay(), val skipAt: Long = 0,
     val label: String = "", val ringUri: String = "", val vibration: Boolean = true,
     val singing: Boolean = false, val targetSeconds: Int = 10, val durationSeconds: Int = 300,
-    val snoozeSeconds: Int = 300, val snoozeCount: Int = 0, val revision: Long = 1,
+    val snoozeSeconds: Int = 300, val snoozeCount: Int = 3, val revision: Long = 1,
     @ColumnInfo(defaultValue = "0") val pendingPermission: Boolean = false
 ) : Serializable {
     companion object {

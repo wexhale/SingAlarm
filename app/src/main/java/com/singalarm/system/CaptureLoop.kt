@@ -13,7 +13,7 @@ internal data class SingingSettings(val volume: Int, val pitch: Int) {
         const val VOLUME = "singVolumeV2"
         const val PITCH = "singPitchV2"
         fun read(get: (String, Int) -> Int) =
-            SingingSettings(get(VOLUME, 0).coerceIn(0, 100), get(PITCH, 60).coerceIn(0, 100))
+            SingingSettings(get(VOLUME, 0).coerceIn(0, 100), get(PITCH, 35).coerceIn(0, 100))
     }
 }
 

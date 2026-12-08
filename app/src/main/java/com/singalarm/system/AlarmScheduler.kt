@@ -55,6 +55,9 @@ internal fun plan(alarm: Alarm, old: ScheduleRecord?, now: Long, zone: ZoneId): 
         consumed, date?.toString(), date?.let { zone.id })
 }
 
+internal fun clearNap(row: ScheduleRecord): ScheduleRecord =
+    row.copy(napTriggerAtMillis = null, napCount = 0)
+
 internal fun ScheduleRecord.matchesTrigger(nap: Boolean, at: Long, requestedRevision: Long): Boolean =
     revision == requestedRevision && at == (if (nap) napTriggerAtMillis else nextTriggerAtMillis)
 
@@ -90,6 +93,7 @@ object AlarmScheduler {
         if (row == null || row.revision <= revision) {
             cancelIntent(c, id, false)
             cancelIntent(c, id, true)
+            SnoozeNotification.cancel(c, id)
             row?.let { write(c, it.copy(nextTriggerAtMillis = null, napTriggerAtMillis = null, napCount = 0)) }
         }
         val active = c.index().getString("activeRing", null)
@@ -158,10 +162,20 @@ object AlarmScheduler {
         check(edit.commit())
     }
 
+    @Synchronized internal fun cancelSnooze(c: Context, id: Long): Boolean {
+        cancelIntent(c, id, true)
+        SnoozeNotification.cancel(c, id)
+        val row = records(c)[id] ?: return false
+        if (row.napTriggerAtMillis == null && row.napCount == 0) return false
+        write(c, clearNap(row))
+        return true
+    }
+
     @Synchronized fun cancelAll(c: Context, id: Long) {
         removeRecord(c, id, false)
         cancelIntent(c, id, false)
         cancelIntent(c, id, true)
+        SnoozeNotification.cancel(c, id)
     }
     fun cancel(c: Context, id: Long) = cancelAll(c, id)
 
@@ -179,7 +193,8 @@ object AlarmScheduler {
         write(c, row)
         val regular = row.nextTriggerAtMillis?.let { arm(c, row, it, false, 0) }
             ?: run { cancelIntent(c, alarm.id, false); true }
-        val nap = row.napTriggerAtMillis?.let { arm(c, row, it, true, row.napCount) } ?: true
+        val nap = row.napTriggerAtMillis?.let { arm(c, row, it, true, row.napCount) }
+            ?: run { SnoozeNotification.cancel(c, alarm.id); true }
         return regular && nap
     }
 
@@ -265,6 +280,7 @@ object AlarmScheduler {
         val next = if (!nap && a.repeat != "仅一次") next(a, maxOf(at, System.currentTimeMillis())) else null
         val updated = if (nap) row.copy(napTriggerAtMillis = null) else row.copy(
             nextTriggerAtMillis = next, consumedRevision = if (a.repeat == "仅一次") a.revision else row.consumedRevision)
+        if (nap) SnoozeNotification.cancel(c, a.id)
         write(c, updated)
         if (next != null && !arm(c, updated, next, false, 0)) {
             revoke(c, a)
@@ -279,17 +295,24 @@ class AlarmReceiver : BroadcastReceiver() {
         val token = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (i.action == "com.singalarm.FIRE") ScheduleCoordinator.serial {
-                    val a = AlarmScheduler.fire(c,i) ?: return@serial
-                    val ring = Intent(c,RingService::class.java).putExtra("alarm",a)
-                        .putExtra("at",i.getLongExtra("at",0)).putExtra("count",i.getIntExtra("count",0))
-                    c.startForegroundService(ring)
-                    if(a.repeat == "仅一次" && c.getSystemService(UserManager::class.java).isUserUnlocked) {
-                        val dao = Store.get(c).dao()
-                        val stored = dao.alarm(a.id)
-                        if(stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled=false))
+                when (i.action) {
+                    "com.singalarm.FIRE" -> ScheduleCoordinator.serial {
+                        val a = AlarmScheduler.fire(c,i) ?: return@serial
+                        val ring = Intent(c,RingService::class.java).putExtra("alarm",a)
+                            .putExtra("at",i.getLongExtra("at",0)).putExtra("count",i.getIntExtra("count",0))
+                        c.startForegroundService(ring)
+                        if(a.repeat == "仅一次" && c.getSystemService(UserManager::class.java).isUserUnlocked) {
+                            val dao = Store.get(c).dao()
+                            val stored = dao.alarm(a.id)
+                            if(stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled=false))
+                        }
                     }
-                } else AlarmScheduler.reconcile(c)
+                    ACTION_CANCEL_SNOOZE -> ScheduleCoordinator.serial {
+                        val id = i.getLongExtra("id", -1L)
+                        if (id >= 0L) AlarmScheduler.cancelSnooze(c, id)
+                    }
+                    else -> AlarmScheduler.reconcile(c)
+                }
             } finally { token.finish() }
         }
     }

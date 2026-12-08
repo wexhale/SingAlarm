@@ -8,140 +8,119 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingingMatcherTest {
-    @Test fun selfPitchAcrossNoteAndPhraseBoundaries() {
-        val pitches = FloatArray(54) { i ->
-            val cents = listOf(0, 60, 80, 100).getOrElse(i) { 120 }
-            (400 * Math.pow(2.0, cents / 1200.0)).toFloat()
-        }
-        val base = pcm("speaker")
-        val ref = pcm("reference")
-        val reference = ShortArray(pitches.size * 320) { ref[it % ref.size] }
-        var phase = 0.0
-        val recording = ShortArray(reference.size * 2) { i ->
-            // Brief reference-only slices refresh alignment during the sustained note.
-            val refresh = i < 160 || (i / 160 >= 30 && (i / 160 - 30) % 40 == 0)
-            val voice = if (refresh) 0.0 else 8192 * sin(phase)
-            val sample = base[i % base.size] + voice
-            phase += 2 * PI * pitches[i / 640] / 16000
-            sample.toInt().toShort()
-        }
-        val matcher = StreamingSingingMatcher(reference, pitches, 40, 0, 100, 10000)
-        val passed = mutableListOf<Boolean>()
-        matcher.process(recording, 0, recording.size, 0, 0, 0.0, true) { row ->
-            passed += row.phrases.map { it.passed }
-        }
-        assertEquals(listOf(true, true), passed)
-    }
+    private fun app021Resource(name: String) =
+        requireNotNull(javaClass.getResourceAsStream("/APP-021/$name"))
 
-    @Test fun phraseVolumeCredit() {
-        val recording = pcm("speaker")
-        for (i in 3200 until 11200) {
-            val voice = if (i < 4800) (8192 * sin(2*PI*400*(i-3200)/16000)).toInt()
-                else if (i % 2 == 0) 8192 else -8192
-            recording[i] = (recording[i] + voice).toShort()
-        }
-        for ((pitch, expected) in listOf(400f to 6400L, 530f to 0L)) {
-            val pitches = FloatArray(100) { if (it in 20 until 60) pitch else 0f }
-            val matcher = StreamingSingingMatcher(pcm("reference"), pitches, 10, 0, 1, 10000)
-            matcher.process(recording, 0, recording.size, 0, 0, 0.0, true) {}
-            assertEquals(expected, matcher.totalSamples)
-        }
-        val base = pcm("speaker")
-        val ref = pcm("reference")
-        val adjacent = ShortArray(base.size*3) { base[it % base.size] }
-        for (i in 33600 until 35200) {
-            adjacent[i] = (adjacent[i] + if (i % 2 == 0) 8192 else -8192).toShort()
-        }
-        for (start in listOf(3200, 35200)) recording.copyInto(adjacent, start, 3200, 9600)
-        val matcher = StreamingSingingMatcher(ShortArray(ref.size*3) { ref[it % ref.size] },
-            FloatArray(300) { if (it in 20 until 260) 400f else 0f }, 10, 0, 1, 10000)
-        val intervals = mutableListOf<SingingInterval>()
-        matcher.process(adjacent, 0, adjacent.size, 0, 0, 0.0, true) { intervals += it.intervals }
-        assertEquals(listOf(3200L until 9600L, 33600L until 41600L).flatMap { range ->
-            (range step 160).map { SingingInterval(it, it+160) }
-        }, intervals)
-    }
-
-    @Test fun expiredAlignmentAndStaleGenerationCannotCreditSamples() {
-        val reference = ShortArray(12000) { random.nextInt(4000).toShort() }
-        val matcher = StreamingSingingMatcher(reference, floatArrayOf(), 10, 0, 0, 10000)
-        val ring = ShortArray(160) { i ->
-            if (i % 2 == 0) reference[i/2]
-            else ((reference[i/2] + reference[i/2+1]) / 2).toShort()
-        }
-        matcher.process(ring, 0, 160, 0, 0, 0.0) { assertNotNull(it.offsetMs) }
-        val noise = ShortArray(160) { if (it % 2 == 0) 16000 else -16000 }
-        for (i in 1..60) {
-            matcher.process(noise, 0, 160, 0, i*160L, i*10.0) {
-                assertEquals(minOf(i, 50)*160L, it.totalSamples)
-                assertEquals(i <= 50, it.valid)
-            }
-        }
-        matcher.process(ring, 0, 160, 1, 0, 0.0) { assertEquals(8000L, it.totalSamples) }
-        matcher.process(noise, 0, 160, 0, 9760, 610.0) { fail("stale generation emitted") }
-        matcher.process(noise, 0, 160, 1, 160, 10.0) { assertEquals(8160L, it.totalSamples) }
-    }
-
-    private fun resource(name: String) = requireNotNull(javaClass.getResourceAsStream("/APP-007/$name"))
-    private val waves by lazy {
-        java.util.zip.ZipInputStream(resource("audio.zip")).use { zip ->
+    private val app021Pcm by lazy {
+        java.util.zip.ZipInputStream(app021Resource("audio.zip")).use { zip ->
             buildMap { while (true) put((zip.nextEntry ?: break).name, zip.readBytes()) }
         }
     }
-    private fun pcm(name: String): ShortArray {
-        val buffer = java.nio.ByteBuffer.wrap(waves.getValue("$name.wav")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        buffer.position(44) // K01 emits canonical mono PCM16 WAVE
-        return ShortArray(buffer.remaining() / 2) { buffer.short }
+
+    private fun readPcm16(name: String): ShortArray {
+        val bytes = app021Pcm.getValue(name)
+        val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return ShortArray(bytes.size / 2) { buf.short }
     }
 
-    @Test fun lowOctaveSinging() {
-        val recording = pcm("speaker")
-        for (i in 0 until 6400) {
-            recording[3200+i] = (recording[3200+i] + 8192 * sin(2*PI*80*i/16000)).toInt().toShort()
-        }
-        val pitches = FloatArray(100) { if (it in 20 until 60) 160f else 0f }
-        val matcher = StreamingSingingMatcher(pcm("reference"), pitches, 10, 0, 60, 10000)
-        matcher.process(recording, 0, recording.size, 0, 0, 0.0, naturalEnd = true) {}
-        assertTrue("credited samples = ${matcher.totalSamples}", matcher.totalSamples > 5000)
+    @Test fun app021ParameterVersionAndToleranceEndpoints() {
+        assertEquals("app-021-candidate-1", StreamingSingingMatcher.PARAMETER_VERSION)
+        assertEquals(150.0, StreamingSingingMatcher.tolCents(1), 1e-6)
+        assertEquals(120.0, StreamingSingingMatcher.tolCents(30), 1e-6)
+        assertEquals(120.0, StreamingSingingMatcher.tolCents(31), 1e-6)
+        assertEquals(85.0, StreamingSingingMatcher.tolCents(60), 1e-6)
+        assertEquals(85.0, StreamingSingingMatcher.tolCents(61), 1e-6)
+        assertEquals(50.0, StreamingSingingMatcher.tolCents(100), 1e-6)
     }
 
-    // oracle.txt projects the K01 input/expected JSON without Android's JVM JSON stubs.
-    @Test fun frozenPythonReplays() {
-        val reference = pcm("reference")
-        for (line in resource("oracle.txt").bufferedReader().use { it.readLines() }) {
-            val (name, difficulty, pitches, segments, totals) = line.split('|')
-            val expected = totals.split(',').map(String::toLong)
-            val anchors = segments.split(';').map { it.split(',').map(String::toInt) }
-            val recording = pcm(name)
-            for (chunk in listOf(137, 1024)) for (duration in listOf(80L, 10000L)) {
-                val matcher = StreamingSingingMatcher(reference, pitches.split(',').map(String::toFloat).toFloatArray(),
-                    10, 0, difficulty.toInt(), duration)
-                var frame = 0
-                val phrases = mutableListOf<String>()
-                for ((index, a) in anchors.withIndex()) {
-                    val stop = anchors.getOrNull(index + 1)?.first() ?: recording.size
-                    for (pos in a[0] until stop step chunk) {
-                        val size = minOf(chunk, stop - pos)
-                        val delta = pos - a[0]
-                        matcher.process(recording, pos, size, a[2].toLong(), a[1].toLong() + delta,
-                            a[3] + delta / 16.0, a[4] == 1 && pos + size == stop) { row ->
-                            val cap = duration * 16
-                            val total = expected[frame].coerceAtMost(cap)
-                            assertEquals("$name frame $frame", total, row.totalSamples)
-                            assertEquals("$name unlock $frame", total == cap &&
-                                (expected.getOrNull(frame - 1) ?: 0) < cap, row.unlocked)
-                            for (p in row.phrases) phrases += listOf(p.startMs, p.endMs,
-                                if (p.passed) 1 else 0, row.generation, row.endSample).joinToString(",")
-                            frame++
-                        }
-                        matcher.process(recording, pos, size, a[2].toLong(), a[1].toLong() + delta,
-                            a[3] + delta / 16.0) { fail("duplicate input") }
+    @Test fun app021GoldenVectorsMatchPythonSliceBySlice() {
+        val lines = app021Resource("golden.txt").bufferedReader().use { it.readLines() }
+            .filter { it.isNotBlank() }
+        assertTrue(lines.size >= 6)
+        for (line in lines) {
+            val parts = line.split('|')
+            val name = parts[0]
+            val vol = parts[1].toInt()
+            val diff = parts[2].toInt()
+            val durMs = parts[3].toLong()
+            val pitches = parts[4].split(',').map(String::toFloat).toFloatArray()
+            val expectedSlices = parts[5].split(';')
+            val ref = readPcm16("${name}_ref.pcm")
+            val mic = readPcm16("${name}_mic.pcm")
+            for (chunk in listOf(320, 1024)) {
+                val matcher = StreamingSingingMatcher(ref, pitches, 40, vol, diff, durMs)
+                val rows = mutableListOf<SingingSlice>()
+                for (pos in 0 until mic.size step chunk) {
+                    val size = minOf(chunk, mic.size - pos)
+                    matcher.process(mic, pos, size, 0L, pos.toLong(), pos / 16.0, pos + size == mic.size) {
+                        rows += it
+                    }
+                    // Duplicate block must be ignored
+                    matcher.process(mic, pos, size, 0L, pos.toLong(), pos / 16.0) {
+                        fail("duplicate block emitted for $name")
                     }
                 }
-                assertEquals(expected.size, frame)
-                assertEquals(name, line.substringAfterLast('|'), phrases.joinToString(";"))
+                assertEquals("$name chunk=$chunk slice count", expectedSlices.size, rows.size)
+                for (i in expectedSlices.indices) {
+                    val (expValid, expTotal, expUnlocked, expIvs) = expectedSlices[i].split(':')
+                    val row = rows[i]
+                    assertEquals("$name[$i] valid", expValid == "1", row.valid)
+                    assertEquals("$name[$i] totalSamples", expTotal.toLong(), row.totalSamples)
+                    assertEquals("$name[$i] unlocked", expUnlocked == "1", row.unlocked)
+                    val actualIvs = row.intervals.joinToString("&") { "${it.firstSample}-${it.endSample}" }
+                    assertEquals("$name[$i] intervals", expIvs, actualIvs)
+                }
             }
         }
+    }
+
+    @Test fun app021StaleGenerationAndEmptyNaturalEndHandledSafely() {
+        val ref = readPcm16("late_std_v20_d35_ref.pcm")
+        val mic = readPcm16("late_std_v20_d35_mic.pcm")
+        val pitches = FloatArray(90) { i ->
+            val tMs = i * 40
+            when {
+                tMs in 1400 until 2200 -> 220f
+                tMs in 2240 until 3000 -> 260f
+                else -> 0f
+            }
+        }
+        val matcher = StreamingSingingMatcher(ref, pitches, 40, 20, 35, 10000)
+        val phrases = mutableListOf<SingingPhrase>()
+        matcher.process(mic, 0, mic.size, 1L, 0L, 0.0, naturalEnd = false) { phrases += it.phrases }
+        // Empty-read naturalEnd settles any pending phrase exactly once
+        matcher.process(mic, 0, 0, 1L, mic.size.toLong(), mic.size / 16.0, naturalEnd = true) { phrases += it.phrases }
+        val settledCount = phrases.size
+        matcher.process(mic, 0, 0, 1L, mic.size.toLong(), mic.size / 16.0, naturalEnd = true) {
+            fail("ended generation must not emit again")
+        }
+        matcher.process(mic, 0, 160, 0L, 0L, 0.0) {
+            fail("stale generation must not emit")
+        }
+        assertEquals(2, settledCount)
+        assertTrue(phrases.all { it.passed })
+    }
+
+    @Test fun app021RealTimeLatencyWithinBudget() {
+        val ref = readPcm16("vibrato_v0_d5_ref.pcm")
+        val mic = readPcm16("vibrato_v0_d5_mic.pcm")
+        val noise = ShortArray(mic.size) { ((it * 1103515245 + 12345) ushr 16).toShort() }
+        val pitches = FloatArray(80) { 220f }
+
+        // Locked workload (200 slices = 2.0 s audio)
+        val lockedMatcher = StreamingSingingMatcher(ref, pitches, 40, 0, 5, 10000)
+        val t0 = System.nanoTime()
+        lockedMatcher.process(mic, 0, mic.size, 0L, 0L, 0.0, true) {}
+        val lockedMsPerSlice = (System.nanoTime() - t0) / 1_000_000.0 / (mic.size / 160)
+
+        // Continuously unaligned workload (200 slices = 2.0 s audio)
+        val unalignedMatcher = StreamingSingingMatcher(ref, pitches, 40, 0, 5, 10000)
+        val t1 = System.nanoTime()
+        unalignedMatcher.process(noise, 0, noise.size, 0L, 0L, 0.0, true) {}
+        val unalignedMsPerSlice = (System.nanoTime() - t1) / 1_000_000.0 / (noise.size / 160)
+
+        assertTrue("locked latency ${lockedMsPerSlice}ms/slice exceeds budget", lockedMsPerSlice < 5.0)
+        assertTrue("unaligned latency ${unalignedMsPerSlice}ms/slice exceeds budget", unalignedMsPerSlice < 5.0)
     }
     private val random = Random(31)
     private val reference = ShortArray(80000) { (random.nextInt(20000) - 10000).toShort() }

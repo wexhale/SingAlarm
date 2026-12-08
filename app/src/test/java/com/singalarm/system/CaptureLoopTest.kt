@@ -87,4 +87,23 @@ class CaptureLoopTest {
         assertEquals(40L, frame(60240, 220, 0, true).totalMs)
         assertTrue(frame(60280, 220, 0).unlocked)
     }
+
+    @Test fun alarmVolumeChangeAdvancesGenerationForRecalibration() {
+        val random = Random(11)
+        val ref = MelodyTemplate(ShortArray(16000) { (random.nextInt(16000) - 8000).toShort() }, FloatArray(50) { 220f })
+        var posMs = 0L
+        var streamVol = 5
+        val scorer = RingScorer(object : PlaybackClock {
+            override fun currentPositionMs(nowMonoNs: Long) = posMs
+        }, ref, SingingSettings(0, 0), 5000L) { streamVol }
+        val block = ShortArray(640)
+        val first = scorer.score(block, false)
+        posMs += 40
+        val same = scorer.score(block, false)
+        assertEquals(first.last().generation, same.last().generation)
+        streamVol = 10
+        posMs += 40
+        val recal = scorer.score(block, false)
+        assertTrue("volume change must advance generation", recal.last().generation > same.last().generation)
+    }
 }

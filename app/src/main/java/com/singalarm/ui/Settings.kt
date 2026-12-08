@@ -81,13 +81,13 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                     color = colors.primary, fontWeight = FontWeight.SemiBold)
             }
             val hint = when (key) {
-                SingingSettings.VOLUME -> if (value == 0) "声音略高于当前铃声即可。" else "档位越高，你的声音需要越响。"
+                SingingSettings.VOLUME -> if (value == 0) "声音清晰可辨即可，无需压过铃声。" else "档位越高，需要唱得越响。"
                 SingingSettings.PITCH -> when (value) {
                     0 -> "只看音量。说话、拍手都可以累计达标时长。"
-                    in 1..59 -> "每句唱准部分音即可，可以整句高或低一个八度。"
-                    60 -> "跟上旋律即可，整句高或低一个八度都可以。"
-                    100 -> "按原曲实际音高唱，允许轻微偏差。"
-                    else -> "难度越高，每句需要唱在原曲实际八度上的音越多。"
+                    in 1..30 -> "宽松模式，跟着大致旋律哼唱即可累计时长。"
+                    in 31..60 -> "标准模式，跟上主旋律即可，允许高或低一个八度。"
+                    100 -> "挑战模式，按原曲音高准确跟唱。"
+                    else -> "严格模式，音准要求更高，需更多音符唱在原八度。"
                 }
                 else -> null
             }

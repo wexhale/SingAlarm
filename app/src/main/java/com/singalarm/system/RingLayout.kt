@@ -27,6 +27,7 @@ internal class RingLayout(
     private val labels = mutableMapOf<TextView, AppTheme.() -> Int>()
     var snoozeView: TextView? = null
         private set
+    private var snoozeBackground: GradientDrawable? = null
     private val heartbeat = ImageView(context)
     private val slide = RingSlide(context, if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟", slideAction, colors)
     private val surface = GradientDrawable()
@@ -123,21 +124,27 @@ internal class RingLayout(
         body.addView(song, -1, -2)
 
         if (canSnooze) {
-            val seconds = alarm.snoozeSeconds.coerceAtLeast(1)
-            val amount = if (seconds % 60 == 0) "${seconds / 60} 分钟" else "$seconds 秒"
-            body.addView(text("${amount}后提醒", 15f, AppTheme::muted).apply {
+            val pill = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+            }
+            snoozeBackground = pill
+            body.addView(text(SnoozeNotification.buttonText(alarm.snoozeSeconds), 14f, AppTheme::foreground).apply {
+                isClickable = true
                 isFocusable = true
+                background = pill
+                minHeight = dp(44)
+                setPadding(dp(20), dp(10), dp(20), dp(10))
                 snoozeView = this
                 setOnClickListener { snooze() }
-                setPadding(0, dp(10), 0, 0)
-            }, -1, -2)
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            })
         }
 
         body.addView(Space(context), LayoutParams(1, 0, 0.65f))
 
         val waves = column()
         val ringtoneLabel = text("铃声", 13f, AppTheme::muted).apply { gravity = Gravity.START }
-        if (alarm.singing) waves.addView(text("原型实现（T-001 V4 标定前）", 13f, AppTheme::muted), -1, -2)
         waves.addView(ringtoneLabel, -1, -2)
 
         waves.addView(music, LayoutParams(-1, dp(86)))
@@ -184,6 +191,11 @@ internal class RingLayout(
         progress.progressTintList = ColorStateList.valueOf(theme.accent)
         progress.progressBackgroundTintList = ColorStateList.valueOf(theme.border)
 
+        snoozeBackground?.apply {
+            setColor(theme.card)
+            setStroke(dp(1).coerceAtLeast(1), theme.border)
+        }
+
         slide.colors = theme
         slide.invalidate()
     }
@@ -195,6 +207,7 @@ internal class RingLayout(
     }
 
     fun showFinished(message: String, back: () -> Unit) {
+        snoozeView?.visibility = GONE
         gesture.visibility = GONE
         progressGroup.visibility = GONE
         music.advance(-1)

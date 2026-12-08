@@ -134,58 +134,177 @@ def verify_bundle(reference, recording, trial_id, hashes):
             raise ValueError(f"input.json {role} sha256 mismatch")
 
 
-CANDIDATE = "app-007-candidate-1"
+CANDIDATE = "app-021-candidate-1"
 SLICE = 160
-LAG_MS = 120
+WIN = 640
+ACQ_WIN_8K = 4000
+SEARCH_MIN_8K = -4800
+SEARCH_MAX_8K = 1200
+FFT_N = 16384
+GCC_BIN_LO = 512
+GCC_BIN_HI = 7168
+GCC_SIGMA_MIN = 8.0
+TAPS = 32
+PRE_TAPS = 4
+NLMS_MU = 0.25
+NLMS_EPS = 1e-4
+WEIGHT_MAX_NORM_SQ = 16.0
+ENV_SLICES = 10
+CAL_MIN_SLICES = 40
+CAL_MAX_SLICES = 200
+NOISE_FLOOR_DBFS = -52.0
+PRE_MARGIN_MS = 80.0
+POST_MARGIN_MS = 150.0
+MAX_PHRASE_MS = 1500
+SLIDING_WIN = 32
+SLIDING_MIN_VALID = 16
+
+
+def _biquad_hpf(fc, fs):
+    k = math.tan(math.pi * fc / fs)
+    norm = 1.0 / (1.0 + math.sqrt(2.0) * k + k * k)
+    return (norm, -2.0 * norm, norm, 2.0 * (k * k - 1.0) * norm,
+            (1.0 - math.sqrt(2.0) * k + k * k) * norm)
+
+
+def _biquad_lpf(fc, fs):
+    k = math.tan(math.pi * fc / fs)
+    norm = 1.0 / (1.0 + math.sqrt(2.0) * k + k * k)
+    b0 = k * k * norm
+    return (b0, 2.0 * b0, b0, 2.0 * (k * k - 1.0) * norm,
+            (1.0 - math.sqrt(2.0) * k + k * k) * norm)
+
+
+_HPF_COEFF = _biquad_hpf(80.0, 16000.0)
+_LPF_COEFF = _biquad_lpf(1800.0, 16000.0)
+_LP600_COEFF = _biquad_lpf(600.0, 16000.0)
+
+
+def _split_band_slice(samples, state):
+    b0, b1, b2, a1, a2 = _LP600_COEFF
+    x1, x2, y1, y2 = state
+    lo_sum = 0.0
+    hi_sum = 0.0
+    for i in range(len(samples)):
+        x0 = float(samples[i])
+        y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        h0 = x0 - y0
+        lo_sum += y0 * y0
+        hi_sum += h0 * h0
+        x2, x1 = x1, x0
+        y2, y1 = y1, y0
+    return lo_sum / len(samples), hi_sum / len(samples), (x1, x2, y1, y2)
+
+
+def _apply_biquad(samples, coeff):
+    b0, b1, b2, a1, a2 = coeff
+    x1 = x2 = y1 = y2 = 0.0
+    out = np.empty(len(samples), dtype=np.float64)
+    for i in range(len(samples)):
+        x0 = float(samples[i])
+        y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        out[i] = y0
+        x2, x1 = x1, x0
+        y2, y1 = y1, y0
+    return out
+
+
+def folded_cents(hz, target_hz):
+    cents = 1200.0 * math.log2(hz / target_hz)
+    m = ((cents % 1200.0) + 1200.0) % 1200.0
+    return min(m, 1200.0 - m)
+
+
+def tol_cents(difficulty):
+    if difficulty <= 30:
+        return 150.0 - 30.0 * (difficulty - 1) / 29.0
+    if difficulty <= 60:
+        return 120.0 - 35.0 * (difficulty - 31) / 29.0
+    return 85.0 - 35.0 * (difficulty - 61) / 39.0
 
 
 def phrases(model):
-    """Split template frames on rests, stable pitch changes and two-second limits."""
+    """Split template frames on rests, stable pitch changes and 1.5-second limits."""
     result = []
     notes = []
     for frame in model["frames"]:
         start = frame["timeMs"]
         hz = frame["hz"]
-        if notes and (not hz or start >= notes[0][0] + 2000 or start != notes[-1][1]):
+        if notes and (not hz or start >= notes[0][0] + MAX_PHRASE_MS or start != notes[-1][1]):
             result.append(notes)
             notes = []
         if hz:
             end = start + model["frameMs"]
-            if notes and abs(1200 * math.log2(hz / notes[-1][2])) <= 50:
+            if notes and abs(1200.0 * math.log2(hz / notes[-1][2])) <= 50.0:
                 notes[-1][1] = end
             else:
-                notes.append([start, end, hz])
+                notes.append([start, end, float(hz)])
     if notes:
         result.append(notes)
     return result
 
 
 def score_phrase(notes, matches, difficulty):
-    cents = [1200 * math.log2(float(np.median(hzs)) / note[2])
+    tol = tol_cents(difficulty) + 1e-9
+    cents = [1200.0 * math.log2(float(np.median(hzs)) / note[2])
              for note, hzs in zip(notes, matches) if hzs]
     def hits(offset):
-        return sum(abs(c - offset) <= 50 + 1e-9 for c in cents)
-    original, lower, upper = map(hits, (0, -1200, 1200))
+        return sum(abs(c - offset) <= tol for c in cents)
+    original, lower, upper = hits(0.0), hits(-1200.0), hits(1200.0)
+    n = len(notes)
+    best_single = max(original, lower, upper)
     if difficulty <= 60:
-        return max(original, lower, upper) >= math.ceil(len(notes) * difficulty / 60)
-    return (original + max(lower, upper) == len(notes) and
-            original >= math.ceil(len(notes) * (difficulty - 60) / 40))
+        ratio = 0.30 + 0.25 * (difficulty - 31) / 29.0
+        return best_single >= math.ceil(n * ratio)
+    total_hits = original + max(lower, upper)
+    total_ratio = 0.55 + 0.30 * (difficulty - 61) / 39.0
+    orig_ratio = 0.30 + 0.70 * (difficulty - 61) / 39.0
+    return (best_single >= math.ceil(n * 0.55) and
+            total_hits >= math.ceil(n * total_ratio) and
+            original >= math.ceil(total_hits * orig_ratio))
 
 
 def fundamental(samples):
-    # Interpolate upward crossings. Require a repeatable period within the slice.
-    indices = np.flatnonzero((samples[:-1] <= 0) & (samples[1:] > 0))
-    if len(indices) < 2:
+    """2nd-order Butterworth bandpass (80-1800 Hz, 4th-order LPF) + 8 kHz YIN (65-1600 Hz)."""
+    if len(samples) < WIN:
         return None
-    crossings = indices - samples[indices] / (samples[indices+1] - samples[indices])
-    periods = np.diff(crossings)
-    period = np.median(periods)
-    hz = 16000 / period
-    return float(hz) if 65 <= hz <= 1600 and np.max(abs(periods-period)) < .18*period else None
+    bp = _apply_biquad(_apply_biquad(_apply_biquad(samples, _HPF_COEFF), _LPF_COEFF), _LPF_COEFF)
+    buf8k = 0.5 * (bp[0::2] + bp[1::2])
+    w_len = 160
+    tau_min = 5
+    tau_max = 123
+    d = np.zeros(tau_max + 2, dtype=np.float64)
+    cmndf = np.ones(tau_max + 2, dtype=np.float64)
+    running = 0.0
+    for tau in range(1, tau_max + 2):
+        diff = buf8k[:w_len] - buf8k[tau:tau + w_len]
+        val = float(diff @ diff)
+        d[tau] = val
+        running += val
+        cmndf[tau] = val * tau / running if running > 1e-12 else 1.0
+    best_tau = -1
+    for tau in range(tau_min, tau_max + 1):
+        if cmndf[tau] < 0.25 and cmndf[tau] <= cmndf[tau - 1] and cmndf[tau] < cmndf[tau + 1]:
+            best_tau = tau
+            break
+    if best_tau < 0:
+        cand = tau_min + int(np.argmin(cmndf[tau_min:tau_max + 1]))
+        if cmndf[cand] < 0.20:
+            best_tau = cand
+        else:
+            return None
+    denom = 2.0 * (cmndf[best_tau - 1] - 2.0 * cmndf[best_tau] + cmndf[best_tau + 1])
+    if abs(denom) >= 1e-12:
+        delta = max(-0.5, min(0.5, (cmndf[best_tau - 1] - cmndf[best_tau + 1]) / denom))
+    else:
+        delta = 0.0
+    tau_star = best_tau + delta
+    hz = 8000.0 / tau_star
+    return float(hz) if 65.0 <= hz <= 1600.0 else None
 
 
 def dbfs(power):
-    return 10 * math.log10(power) if power > 0 else None
+    return 10.0 * math.log10(power) if power > 0.0 else None
 
 
 def slices(mic, start, stop, chunk_size):
@@ -200,6 +319,30 @@ def slices(mic, start, stop, chunk_size):
         pending = data[used:]
 
 
+def _ref16(ref_arr, idx):
+    if 0 <= idx < len(ref_arr):
+        return float(ref_arr[idx])
+    return 0.0
+
+
+def _gcc_phat_8k(mic8, ref8):
+    """Band-limited (250-3500 Hz) GCC-PHAT over [SEARCH_MIN_8K, SEARCH_MAX_8K] at 8 kHz."""
+    X = np.fft.rfft(ref8, FFT_N) * np.conj(np.fft.rfft(mic8, FFT_N))
+    mag = np.abs(X)
+    W = np.zeros_like(X)
+    sl = slice(GCC_BIN_LO, GCC_BIN_HI + 1)
+    valid = mag[sl] > 1e-12
+    W[sl] = np.where(valid, X[sl] / np.where(valid, mag[sl], 1.0), 0.0)
+    cc = np.fft.irfft(W, FFT_N)
+    valid_len = SEARCH_MAX_8K - SEARCH_MIN_8K + 1
+    seg = cc[:valid_len]
+    std = float(np.sqrt(np.mean(seg * seg)))
+    if std < 1e-12:
+        return 0, 0.0
+    idx = int(np.argmax(np.abs(seg)))
+    return SEARCH_MIN_8K + idx, float(abs(seg[idx]) / std)
+
+
 def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
     volume = settings["singVolumeV2"]
     difficulty = settings["singPitchV2"]
@@ -209,6 +352,9 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
     if cap <= 0 or chunk_size <= 0:
         raise ValueError("invalid duration or chunk size")
     ref = np.interp(np.arange(len(reference)*2)/2, np.arange(len(reference)), reference)
+    ref_len = len(ref)
+    groups = phrases(model) if difficulty > 0 else []
+    notes = [(g, note[0], note[1], note[2]) for g, group in enumerate(groups) for note in group]
     trace, decisions = [], []
     total = 0
     segments = []
@@ -234,62 +380,207 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
         if generation < last_generation:
             continue
         last_generation = generation
-        offset, gain, missed = 0, None, 0
-        powers, rows = [], []
-        pitch_history = np.empty(0)
+        offset = 0
+        aligned = False
+        acq_counter = 0
+        mic8_buf = np.zeros(ACQ_WIN_8K, dtype=np.float64)
+        mic8_filled = 0
+        m_st = (0.0, 0.0, 0.0, 0.0)
+        r_st = (0.0, 0.0, 0.0, 0.0)
+        m_lo_p, m_hi_p, r_lo_p, r_hi_p = [], [], [], []
+        r_lo_dec = 0.0
+        r_hi_dec = 0.0
+        cal_lo, cal_hi = [], []
+        base_lo, base_hi = None, None
+        w = np.zeros(TAPS, dtype=np.float64)
+        res_win = np.zeros(WIN, dtype=np.float64)
+        res_filled = 0
+        rows = []
+        ring = []
         for pos, frame in slices(recording, start, stop, chunk_size):
-            initial = round(anchor["clipMs"]*16) + pos-start
-            left, right = max(0, initial-1600), min(len(ref), initial+1600+SLICE)
-            search = ref[left:right]
-            if len(search) >= SLICE:
-                try:
-                    at, confidence = locate(search, frame)
-                except ValueError:
-                    confidence = 0
-                if confidence >= .85:
-                    path = search[at:at+SLICE]
-                    gain = float(frame @ path / (path @ path))
-                    offset = left+at-initial
-                    missed = 0
-                else:
-                    missed += 1
+            initial = round(anchor["clipMs"] * 16) + pos - start
+            f8 = 0.5 * (frame[0::2] + frame[1::2])
+            if mic8_filled < ACQ_WIN_8K:
+                mic8_buf[mic8_filled:mic8_filled + 80] = f8
+                mic8_filled += 80
             else:
-                missed += 1
-            loc = initial+offset
-            trusted = gain is not None and missed <= 50 and 0 <= loc <= len(ref)-SLICE
-            predicted = ref[loc:loc+SLICE]*gain if trusted else np.zeros(SLICE)
-            residual = frame-predicted
-            powers.append(float(np.mean(predicted**2)))
-            level = dbfs(sum(powers[-10:])/min(len(powers), 10))
-            db = dbfs(float(np.mean(residual**2)))
-            valid = bool(trusted and db is not None and
-                         db > max(level if level is not None else -math.inf, -60)+1+.11*volume)
-            sample = anchor["firstSample"]+pos-start
+                mic8_buf[:-80] = mic8_buf[80:]
+                mic8_buf[-80:] = f8
+
+            if not aligned and mic8_filled == ACQ_WIN_8K:
+                if acq_counter % 25 == 0:
+                    win_start_8 = (initial - (2 * ACQ_WIN_8K - SLICE)) // 2
+                    r_lo = win_start_8 + SEARCH_MIN_8K
+                    r_hi = win_start_8 + ACQ_WIN_8K + SEARCH_MAX_8K
+                    ref8 = np.zeros(r_hi - r_lo, dtype=np.float64)
+                    src_lo = max(0, r_lo)
+                    src_hi = min(len(reference), r_hi)
+                    if src_hi > src_lo:
+                        ref8[src_lo - r_lo:src_hi - r_lo] = reference[src_lo:src_hi]
+                    off8, sigma = _gcc_phat_8k(mic8_buf, ref8)
+                    if sigma >= GCC_SIGMA_MIN:
+                        aligned = True
+                        offset = off8 * 2
+                        w.fill(0.0)
+                        m_lo_p.clear(); m_hi_p.clear(); r_lo_p.clear(); r_hi_p.clear()
+                        r_lo_dec = 0.0; r_hi_dec = 0.0
+                        cal_lo.clear(); cal_hi.clear()
+                        base_lo = base_hi = None
+                        m_st = r_st = (0.0, 0.0, 0.0, 0.0)
+                acq_counter += 1
+
+            at = initial + offset
+            in_bounds = 0 <= at <= ref_len - SLICE
+            ml, mh, m_st = _split_band_slice(frame, m_st)
+            if aligned and in_bounds:
+                rl, rh, r_st = _split_band_slice(ref[at:at + SLICE], r_st)
+                r_lo_dec = max(rl, r_lo_dec * 0.90)
+                r_hi_dec = max(rh, r_hi_dec * 0.90)
+                m_lo_p.append(ml); m_hi_p.append(mh); r_lo_p.append(r_lo_dec); r_hi_p.append(r_hi_dec)
+                if len(m_lo_p) > ENV_SLICES:
+                    m_lo_p.pop(0); m_hi_p.pop(0); r_lo_p.pop(0); r_hi_p.pop(0)
+            env_ready = aligned and in_bounds and len(m_lo_p) == ENV_SLICES
+            ml_db = dbfs(sum(m_lo_p) / ENV_SLICES) if env_ready else None
+            mh_db = dbfs(sum(m_hi_p) / ENV_SLICES) if env_ready else None
+            rl_db = dbfs(sum(r_lo_p) / ENV_SLICES) if env_ready else None
+            rh_db = dbfs(sum(r_hi_p) / ENV_SLICES) if env_ready else None
+
+            if env_ready:
+                if ml_db is not None and rl_db is not None and rl_db > -45.0:
+                    rat = ml_db - rl_db
+                    if base_lo is None:
+                        cal_lo.append(rat)
+                        if len(cal_lo) >= CAL_MIN_SLICES:
+                            s = sorted(cal_lo)
+                            base_lo = s[int(0.90 * (len(s) - 1))]
+                    elif rat <= base_lo + 0.5:
+                        cal_lo.append(rat)
+                        if len(cal_lo) > CAL_MAX_SLICES:
+                            cal_lo.pop(0)
+                        s = sorted(cal_lo)
+                        base_lo = max(base_lo - 0.005, s[int(0.90 * (len(s) - 1))])
+                if mh_db is not None and rh_db is not None and rh_db > -45.0:
+                    rat = mh_db - rh_db
+                    if base_hi is None:
+                        cal_hi.append(rat)
+                        if len(cal_hi) >= CAL_MIN_SLICES:
+                            s = sorted(cal_hi)
+                            base_hi = s[int(0.90 * (len(s) - 1))]
+                    elif rat <= base_hi + 0.5:
+                        cal_hi.append(rat)
+                        if len(cal_hi) > CAL_MAX_SLICES:
+                            cal_hi.pop(0)
+                        s = sorted(cal_hi)
+                        base_hi = max(base_hi - 0.005, s[int(0.90 * (len(s) - 1))])
+
+            trusted = bool(env_ready and base_lo is not None and base_hi is not None)
+            margin_db = 2.0 + 0.06 * volume
+            tot_margin_db = 1.5 + 0.03 * volume
+            exp_lo = max(-55.0, (rl_db if rl_db is not None else -55.0) + base_lo) if trusted else -55.0
+            exp_hi = max(NOISE_FLOOR_DBFS, (rh_db if rh_db is not None else NOISE_FLOOR_DBFS) + base_hi) if trusted else NOISE_FLOOR_DBFS
+            expected_echo_db = 10.0 * math.log10(10.0 ** (exp_lo / 10.0) + 10.0 ** (exp_hi / 10.0)) if trusted else NOISE_FLOOR_DBFS
+            mic_env_db = dbfs((sum(m_lo_p) + sum(m_hi_p)) / ENV_SLICES) if env_ready else None
+            valid_lo = bool(trusted and ml_db is not None and ml_db > exp_lo + margin_db)
+            valid_hi = bool(trusted and mh_db is not None and mh_db > exp_hi + margin_db + 1.5)
+            valid = bool((valid_lo or valid_hi) and mic_env_db is not None and mic_env_db > expected_echo_db + tot_margin_db)
+
+            # 32-tap causal NLMS for residual pitch extraction (adapts only on clean playback slices)
+            slice_lo_db = dbfs(ml)
+            slice_hi_db = dbfs(mh)
+            nlms_learn = bool(
+                aligned and in_bounds and not valid and
+                (not trusted or (
+                    (slice_lo_db is None or slice_lo_db <= exp_lo + 0.5) and
+                    (slice_hi_db is None or slice_hi_db <= exp_hi + 1.0)
+                ))
+            )
+            residual = np.empty(SLICE, dtype=np.float64)
+            if aligned and in_bounds:
+                x_vec = np.empty(TAPS, dtype=np.float64)
+                for s in range(SLICE):
+                    base_idx = at + s + PRE_TAPS
+                    x_norm_sq = 0.0
+                    pred = 0.0
+                    for k in range(TAPS):
+                        xv = _ref16(ref, base_idx - k)
+                        x_vec[k] = xv
+                        x_norm_sq += xv * xv
+                        pred += w[k] * xv
+                    err = float(frame[s]) - pred
+                    residual[s] = err
+                    if nlms_learn:
+                        step = NLMS_MU * err / (NLMS_EPS + x_norm_sq)
+                        sum_sq = 0.0
+                        for k in range(TAPS):
+                            w[k] += step * x_vec[k]
+                            sum_sq += w[k] * w[k]
+                        if sum_sq > WEIGHT_MAX_NORM_SQ:
+                            w *= 4.0 / math.sqrt(sum_sq)
+            else:
+                residual[:] = frame
+
+            sample = anchor["firstSample"] + pos - start
             hz = None
-            if valid and difficulty:
-                pitch_history = np.concatenate((pitch_history, residual))[-640:]
-                hz = fundamental(residual)
-                if hz is None:
-                    hz = fundamental(pitch_history)
+            if valid and difficulty > 0:
+                if res_filled < WIN:
+                    res_win[res_filled:res_filled + SLICE] = residual
+                    res_filled += SLICE
+                else:
+                    res_win[:-SLICE] = res_win[SLICE:]
+                    res_win[-SLICE:] = residual
+                if res_filled == WIN:
+                    hz = fundamental(res_win)
             else:
-                pitch_history = np.empty(0)
+                res_filled = 0
+            clip_ms = at / 16.0
+            row_intervals = []
+            if difficulty == 0 and valid:
+                row_intervals.append([sample, sample + SLICE])
+            elif 1 <= difficulty <= 30:
+                in_target = False
+                pitch_hit = False
+                tol = tol_cents(difficulty) + 1e-9
+                best_fc = math.inf
+                for _, n_start, n_end, n_hz in notes:
+                    if n_start - PRE_MARGIN_MS <= clip_ms <= n_end + POST_MARGIN_MS:
+                        in_target = True
+                        if hz is not None:
+                            fc = folded_cents(hz, n_hz)
+                            if fc < best_fc:
+                                best_fc = fc
+                if in_target and best_fc <= tol:
+                    pitch_hit = True
+                ring.append(dict(firstSample=sample, endSample=sample + SLICE,
+                                 validTarget=bool(valid and in_target),
+                                 pitchHit=bool(valid and in_target and pitch_hit),
+                                 credited=False))
+                if len(ring) > SLIDING_WIN:
+                    ring.pop(0)
+                vt_count = sum(1 for r in ring if r["validTarget"])
+                ph_count = sum(1 for r in ring if r["pitchHit"])
+                min_ratio = 0.10 + 0.20 * (difficulty - 1) / 29.0
+                if vt_count >= SLIDING_MIN_VALID and ph_count >= max(2, math.ceil(vt_count * min_ratio)):
+                    for slot in ring:
+                        if slot["validTarget"] and not slot["credited"]:
+                            slot["credited"] = True
+                            row_intervals.append([slot["firstSample"], slot["endSample"]])
             rows.append(dict(generation=generation, firstSample=sample, endSample=sample+SLICE,
-                             clipMs=loc/16, offsetMs=offset/16 if trusted else None,
-                             residualDbfs=db if trusted else None, playbackDbfs=level if trusted else None,
-                             valid=valid, hz=hz,
-                             intervals=[]))
-        if difficulty and rows:
+                             clipMs=clip_ms, offsetMs=offset/16.0 if trusted else None,
+                             residualDbfs=mic_env_db if trusted else None,
+                             playbackDbfs=expected_echo_db if trusted else None,
+                             valid=valid, hz=hz, intervals=row_intervals))
+        if difficulty > 30 and rows:
             settle(rows, model, difficulty, anchor.get("naturalEnd", False), decisions)
         for row in rows:
-            if not difficulty and row["valid"]:
-                row["intervals"].append([row["firstSample"], row["endSample"]])
+            before = total
             credited = []
-            for a,b in row["intervals"]:
-                end = min(b, a+cap-total)
+            for a, b in row["intervals"]:
+                end = min(b, a + cap - total)
                 if end > a:
-                    credited.append([a,end])
-                    total += end-a
-            row.update(intervals=credited, totalSamples=total, totalMs=total/16)
+                    credited.append([a, end])
+                    total += end - a
+            row.update(intervals=credited, totalSamples=total, totalMs=total/16.0,
+                       unlocked=bool(before < cap and total == cap))
         trace.extend(rows)
     return dict(parameterVersion=CANDIDATE, settings=settings, trace=trace,
                 phrases=decisions, totalSamples=total, reached=total >= cap)
@@ -297,62 +588,71 @@ def replay_v2(reference, recording, model, settings, anchors, chunk_size=1024):
 
 def settle(rows, model, difficulty, natural_end, decisions):
     groups = phrases(model)
+    if not groups:
+        return
     targets = [(p, n, note) for p, group in enumerate(groups) for n, note in enumerate(group)]
-    starts = [note[0] for _, _, note in targets]
     matches = [[[] for _ in group] for group in groups]
     intervals = [[] for _ in groups]
-    delays = [0 for _ in groups]
-    previous = None
-    owner = None
-    last = -1
+    next_group = 0
+    first_clip = rows[0]["clipMs"]
+    while next_group < len(groups) and groups[next_group][0][0] < first_clip:
+        next_group += 1
     for row in rows:
-        hz = row["hz"]
         t = row["clipMs"]
-        if hz is None:
-            previous = None
-        else:
-            onset = previous is None or abs(1200 * math.log2(hz/previous)) > 75
-            i = bisect_right(starts, t) - 1
-            if onset:
-                owner = None
-                previous = hz
-            if i > last and t-starts[i] <= LAG_MS:
-                cents = abs(1200 * math.log2(hz/targets[i][2][2]))
-                if onset or min(cents, abs(cents-1200)) <= 50 + 1e-9:
-                    previous = hz
-                    last = i
-                    p,n,_ = targets[last]
-                    owner = matches[p][n]
-                    if n == len(groups[p])-1:
-                        delays[p] = t-starts[i]
-        if hz is not None and owner is not None and t < targets[last][2][1]+LAG_MS:
-            owner.append(hz)
+        hz = row["hz"]
+        if row["valid"] and hz is not None:
+            best_key = None
+            best_target = None
+            for idx, (p, n, note) in enumerate(targets):
+                if p < next_group:
+                    continue
+                if note[0] - PRE_MARGIN_MS <= t <= note[1] + POST_MARGIN_MS:
+                    exact = 0 if note[0] <= t < note[1] else 1
+                    fc = folded_cents(hz, note[2])
+                    dist = abs(t - 0.5 * (note[0] + note[1]))
+                    key = (exact, fc, dist, idx)
+                    if best_key is None or key < best_key:
+                        best_key = key
+                        best_target = (p, n)
+            if best_target is not None:
+                matches[best_target[0]][best_target[1]].append(hz)
         if row["valid"]:
-            for p, group in enumerate(groups):
-                begin = group[0][0]
-                if begin >= t+10:
+            for p in range(next_group, len(groups)):
+                begin = groups[p][0][0]
+                if begin >= t + 10.0:
                     break
-                end = group[-1][1]+delays[p]
-                if p+1 < len(groups):
-                    end = min(end, groups[p+1][0][0])
-                a = max(0, round((begin-t)*16))
-                b = min(SLICE, round((end-t)*16))
+                end = groups[p][-1][1] + POST_MARGIN_MS
+                if p + 1 < len(groups):
+                    end = min(end, groups[p + 1][0][0])
+                a = max(0, round((begin - t) * 16.0))
+                b = min(SLICE, round((end - t) * 16.0))
                 if a < b:
-                    intervals[p].append([row["firstSample"]+a, row["firstSample"]+b])
-    for group, pairs, pending in zip(groups, matches, intervals):
-        begin, end = group[0][0], group[-1][1]
-        if rows[0]["clipMs"] > begin or rows[-1]["clipMs"]+10 < end:
-            continue
-        closing = next((r for r in rows if r["clipMs"]+10 >= end+LAG_MS), None)
-        if closing is None and natural_end:
-            closing = rows[-1]
-        if closing is None:
-            continue
-        passed = score_phrase(group, pairs, difficulty)
-        decisions.append(dict(startMs=begin, endMs=end, passed=passed,
-                              generation=closing["generation"], settledAt=closing["endSample"]))
-        if passed:
-            closing["intervals"].extend(pending)
+                    intervals[p].append([row["firstSample"] + a, row["firstSample"] + b])
+        while next_group < len(groups):
+            group = groups[next_group]
+            end = group[-1][1]
+            if t + 10.0 < end + POST_MARGIN_MS:
+                break
+            passed = score_phrase(group, matches[next_group], difficulty)
+            decisions.append(dict(startMs=group[0][0], endMs=end, passed=passed,
+                                  generation=row["generation"], settledAt=row["endSample"]))
+            if passed:
+                row["intervals"].extend(intervals[next_group])
+            next_group += 1
+    if natural_end and rows:
+        closing = rows[-1]
+        t = closing["clipMs"]
+        while next_group < len(groups):
+            group = groups[next_group]
+            end = group[-1][1]
+            if t + 10.0 < end:
+                break
+            passed = score_phrase(group, matches[next_group], difficulty)
+            decisions.append(dict(startMs=group[0][0], endMs=end, passed=passed,
+                                  generation=closing["generation"], settledAt=closing["endSample"]))
+            if passed:
+                closing["intervals"].extend(intervals[next_group])
+            next_group += 1
 
 
 def main():

@@ -282,12 +282,23 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                         bars.draw(drawContext.canvas.nativeCanvas, size.width, size.height, waveProgress)
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Color(0x77101a1b),CircleShape).border(1.dp,Color(0x38799b95),CircleShape).padding(6.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    Spacer(Modifier.size(26.dp).background(Brush.radialGradient(listOf(Color(0xfff1fff6),Color(0xff96e6d2),Color(0xff4f9297))),CircleShape))
-                    Spacer(Modifier.weight(1f))
-                    Text(if(singing)"滑动开始跟唱" else "滑动关闭闹钟",color=Color(0xffabc0b9),fontSize=12.sp)
-                    Icon(Icons.Outlined.ChevronRight,null,Modifier.size(18.dp),tint=Color(0xffbed8d1))
+                val theme = LocalAppTheme.current
+                Row(
+                    Modifier.fillMaxWidth().background(Color(theme.card), CircleShape)
+                        .border(1.dp, Color(theme.border), CircleShape).padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(36.dp).background(Color(theme.gradientStart), CircleShape)
+                            .border(1.5.dp, Color(theme.accent), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.ArrowForward, null, Modifier.size(16.dp), tint = Color(theme.accent))
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Text(if (singing) "滑动开始跟唱" else "滑动关闭闹钟", color = Color(theme.muted), fontSize = 12.sp)
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = Color(theme.muted))
                 }
             }
         }

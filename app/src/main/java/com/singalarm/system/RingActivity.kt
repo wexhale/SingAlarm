@@ -274,7 +274,10 @@ class RingActivity : ComponentActivity() {
         val rate = StreamingSingingMatcher.SAMPLE_RATE
         val playback: PlaybackClock = sound
         val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, settings, remaining) else null
-        val scorer = RingScorer(playback, ref, settings, remaining, trial)
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        val scorer = RingScorer(playback, ref, settings, remaining, trial) {
+            audio?.getStreamVolume(android.media.AudioManager.STREAM_ALARM) ?: -1
+        }
         loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
             captureLoop.start({ block ->
                 val endNs = System.nanoTime()

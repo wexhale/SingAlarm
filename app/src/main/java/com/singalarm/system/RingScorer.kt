@@ -15,12 +15,14 @@ internal class RingScorer(
     ref: MelodyTemplate,
     settings: SingingSettings,
     remaining: Long,
-    private val trial: TrialCapture? = null
+    private val trial: TrialCapture? = null,
+    private val alarmVolume: () -> Int = { -1 }
 ) {
     private val matcher = StreamingSingingMatcher(ref, settings.volume, settings.pitch, remaining)
     private val timeline = CaptureTimeline(ref.reference.size / 8L)
     private var previous: CaptureAnchor? = null
     private var previousSize = 0
+    private var lastVolume = -1
 
     fun score(block: ShortArray, paused: Boolean): List<SingingSlice> {
         val n = block.size
@@ -31,6 +33,12 @@ internal class RingScorer(
             previous = null
             return emptyList()
         }
+        val vol = alarmVolume()
+        if (lastVolume >= 0 && vol >= 0 && vol != lastVolume) {
+            timeline.interrupt()
+            previous = null
+        }
+        if (vol >= 0) lastVolume = vol
         val anchor = timeline.block(clip, n)
         val rows = ArrayList<SingingSlice>()
         if (anchor.endsPrevious) previous?.let {

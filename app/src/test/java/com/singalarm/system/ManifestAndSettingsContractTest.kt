@@ -34,7 +34,7 @@ class ManifestAndSettingsContractTest {
     @Test fun sliderRangesRetainExistingLimits() {
         assertEquals(5..60, SettingsRanges.durationSeconds)
         val old = mapOf("pitch" to 20, "minimum" to 55)
-        assertEquals(SingingSettings(0, 60), SingingSettings.read { key, fallback -> old[key] ?: fallback })
+        assertEquals(SingingSettings(0, 35), SingingSettings.read { key, fallback -> old[key] ?: fallback })
         val saved = mapOf("singVolumeV2" to 90, "singPitchV2" to 0)
         assertEquals(SingingSettings(90, 0), SingingSettings.read { key, fallback -> saved[key] ?: fallback })
         assertEquals(0..100, SettingsRanges.percent)

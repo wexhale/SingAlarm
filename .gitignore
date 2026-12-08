@@ -24,3 +24,14 @@ trials/
 *.p12
 .env
 .env.*
+node_modules/
+singalarm-promo-video/out/
+team/
+SingAlarm_Promo/
+singalarm-promo-video/
+配色对照/
+docs/
+AGENTS.md
+AI协作流程.md
+未命名2.md
+PROJECT_INTRO.md
