@@ -7,9 +7,9 @@
 > 用你喜欢的歌叫醒你。点一下、滑一下都关不掉，<br/>
 > **要跟着旋律唱满几秒（默认 10 秒），它才会停。**
 
-`Android 12+` · `本地离线` · `Kotlin / Jetpack Compose` · [最新调试版 v0.1.0](https://github.com/wexhale/SingAlarm/releases/latest)
+`Android 12+` · `本地离线` · `Kotlin / Jetpack Compose` · `Source Available · 仅限非商业使用` · [最新调试版 v0.1.0](https://github.com/wexhale/SingAlarm/releases/latest)
 
-[下载体验 (Releases)](https://github.com/wexhale/SingAlarm/releases/latest) · [界面预览](#界面预览与演示) · [核心体验](#核心体验)
+[下载体验 (Releases)](https://github.com/wexhale/SingAlarm/releases/latest) · [界面预览](#界面预览与演示) · [核心体验](#核心体验) · [许可与版权](#许可与版权说明--license--legal)
 
 </div>
 
@@ -25,6 +25,8 @@
 
 > [!NOTE]
 > **当前进度**：核心功能均已进入 `v0.1.0` 早期调试版，但**尚未正式发布**。目前仅在荣耀手机上做过真机测试，真机外放环境下的跟唱识别效果、锁屏响铃以及其他品牌机型的适配仍在持续复测与调整中。
+>
+> **使用与渠道提醒**：本项目为源代码公开、**仅限非商业使用**的软件（[LICENSE](LICENSE)），请勿用于任何商业用途。唯一官方发布入口为 [GitHub Releases](https://github.com/wexhale/SingAlarm/releases)，请勿轻信第三方渠道分发的安装包。
 
 ---
 
@@ -134,6 +136,44 @@
 - `audio-prototype/`：音频算法离线实验脚本与测试数据
 - `assets/`：README 使用的界面截图与演示视频
 - `gradle/`、`build.gradle.kts`、`settings.gradle.kts`：Gradle 构建配置
+- `LICENSE`、`BRAND.md`、`NOTICE`、`CONTRIBUTING.md`：非商业许可协议、品牌声明、第三方版权清单与贡献规范
+
+---
+
+## 许可与版权说明 / License & Legal
+
+### 许可协议 / License
+
+本项目采用自定义的 **SingAlarm 非商业使用许可协议（Source Available, Non-Commercial Only）**，**并非** OSI 定义的开源软件许可证。详情请阅读完整 [LICENSE](LICENSE)。
+
+- **允许**：个人学习、学术研究、技术交流以及非商业目的的源码阅读、运行、修改与合规再分发。
+- **禁止**：未经版权所有者事先书面授权，严禁将本软件或其任何衍生版本用于销售、商业经营、收费服务、广告/订阅变现、集成至商业产品或其他直接/间接商业用途。
+
+This project is released under a **custom Source-Available Non-Commercial License** (not an OSI-approved open-source license). Personal learning, academic research, technical exchange, and non-commercial use/modification are permitted. **Any direct or indirect commercial use is strictly prohibited without prior written authorization from the copyright holder.** See [LICENSE](LICENSE) for full terms.
+
+### 品牌与 Logo 使用说明 / Brand & Logo Policy
+
+`SingAlarm` 项目名称、Logo、应用图标、品牌视觉设计及官方宣传素材独立于软件源代码授权，暂未申请注册商标（请勿使用 `®` 标识）。未经书面许可，不得将其用于其他产品、商业宣传或冒充官方版本与发行渠道。允许在非商业技术讨论与学习交流中合理提及项目名称。详情见 [BRAND.md](BRAND.md)。
+
+The `SingAlarm` name, logo, app icon, visual design, and official promotional assets are separate from the source code license and may not be used for other products, commercial promotion, or impersonation of official releases without prior written permission. No trademark is currently registered. See [BRAND.md](BRAND.md).
+
+### 第三方版权声明 / Third-Party Notices
+
+本项目所依赖的第三方组件（如 AndroidX / Jetpack Compose / Room / Kotlin / Gradle Wrapper 等）、内置字体（Oxanium，SIL OFL 1.1）及演示视频内嵌第三方音频均受其各自原始许可证与版权声明约束，不自动适用本项目自定义许可。完整清单见 [NOTICE](NOTICE) 及应用内 `app/src/main/assets/licenses/`。
+
+Third-party libraries, bundled fonts (Oxanium under SIL OFL 1.1), and third-party audio embedded in the promo video remain under their respective original licenses. See [NOTICE](NOTICE) and `app/src/main/assets/licenses/`.
+
+### 参与贡献 / Contributing
+
+欢迎非商业目的的 Bug 修复、真机适配反馈与技术交流。提交贡献不会自动转让版权，项目维护者也不会默认获得贡献者的商业使用权；请确保提交内容不侵犯任何第三方版权。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+Non-commercial bug fixes, device feedback, and technical contributions are welcome. Contributions do not transfer copyright, and maintainers do not acquire commercial rights without separate authorization. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### 官方仓库与发行渠道 / Official Repository & Releases
+
+- **官方源码仓库 / Official Repository**：https://github.com/wexhale/SingAlarm
+- **官方版本发布 / Official Releases**：https://github.com/wexhale/SingAlarm/releases
+- **商业与品牌授权联系 / Licensing Contact**：`F_bearing@outlook.com`
 
 ---
 
