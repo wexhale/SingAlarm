@@ -23,12 +23,17 @@ class RingtoneMigrationTest : InstrumentationTestCase() {
                 db.version = 3
             }
             fun open() = Room.databaseBuilder(ctx, Store::class.java, name)
-                .addMigrations(Store.ringtoneRequests).build()
+                .addMigrations(Store.ringtoneRequests, Store.clipMetadata).build()
             runBlocking {
                 val first = open()
                 try {
                     val store = first
                     val dao = store.dao()
+                    val legacy = requireNotNull(dao.track("就绪"))
+                    assertEquals("就绪", legacy.status)
+                    assertFalse(legacy.isClip)
+                    assertEquals(0L, legacy.clipStartMs)
+                    assertEquals(0L, legacy.clipEndMs)
                     val alarm = requireNotNull(dao.alarm(9))
                     assertEquals("original", alarm.ringUri)
                     assertTrue(alarm.enabled)
