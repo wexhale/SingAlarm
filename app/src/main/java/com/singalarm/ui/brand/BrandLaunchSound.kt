@@ -86,7 +86,7 @@ private class Mix(val rate: Int, duration: Int) {
             val click = if (stop < 0) 0.0 else
                 .28 * sin(TAU * (high * 1.12) * stop) * exp(-1700 * stop) +
                     .20 * sin(TAU * (mid * 1.18) * stop) * exp(-420 * stop)
-            (strike + click) * gain
+            tanh((strike + click) * 1.45) / tanh(1.45) * gain
         }
     }
 
@@ -148,7 +148,7 @@ private class Mix(val rate: Int, duration: Int) {
             val sheen = highAir - previousAir
             previousAir = highAir * .86
             mono[i] = (.52 * body * envelope + 1.35 * rumble * envelope +
-                .62 * band * (.25 + .75 * envelope) + .24 * sheen * sweep.pow(1.3)) * .47
+                .62 * band * (.25 + .75 * envelope) + .24 * sheen * sweep.pow(1.3)) * .235
 
             val s = u.pow(.82)
             val pan = -1 + 2 * (3 * s * s - 2 * s * s * s)
@@ -170,9 +170,9 @@ private class Mix(val rate: Int, duration: Int) {
                 .30 * sin(TAU * 1850 * t) * exp(-320 * t) + .16 * noise.next() * exp(-1600 * t)
             val lock = t - .022
             val click = if (lock >= 0) .32 * sin(TAU * 3100 * lock) * exp(-520 * lock) else 0.0
-            (sub + snap + click) * min(1.0, t / .002) * .76
+            tanh((sub + snap + click) * 1.35) / tanh(1.35) * min(1.0, t / .002) * 1.14
         }
-        val chord = listOf(329.63 to .154, 493.88 to .140, 739.99 to .119, 830.61 to .098, 987.77 to .098)
+        val chord = listOf(329.63 to .077, 493.88 to .070, 739.99 to .060, 830.61 to .049, 987.77 to .049)
         chord.forEachIndexed { index, (freq, gain) ->
             add(timing.titleStart + index * 24.0, 1450) { t, _ ->
                 val modulation = 1.4 * exp(-6 * t) + .15
@@ -184,7 +184,7 @@ private class Mix(val rate: Int, duration: Int) {
         val shimmer = listOf(1318.51 to -.62, 1661.22 to -.20, 1975.53 to .20, 2637.02 to .62)
         shimmer.forEachIndexed { index, (freq, pan) ->
             add(timing.titleEnd + index * 112.5, 420, pan) { t, _ ->
-                sin(TAU * freq * t) * min(1.0, t / .008) * exp(-7.5 * t) * .11 * (.9 - .1 * index)
+                sin(TAU * freq * t) * min(1.0, t / .008) * exp(-7.5 * t) * .055 * (.9 - .1 * index)
             }
         }
     }
@@ -205,7 +205,7 @@ private class Mix(val rate: Int, duration: Int) {
         finishChannel(left, doubleArrayOf(.017, .037, .067, .109, .163))
         finishChannel(right, doubleArrayOf(.019, .041, .071, .113, .167))
         val peak = max(left.maxOf { abs(it) }, right.maxOf { abs(it) })
-        val scale = if (peak > 1e-6) .84 / peak else 1.0
+        val scale = if (peak > 1e-6) .88 / peak else 1.0
         val denominator = tanh(1.18)
         fun encode(sample: Double) = round(tanh(sample * scale * 1.18) / denominator * 32767).toInt().toShort()
         val pcm = ShortArray(left.size * 2)
@@ -222,13 +222,13 @@ internal fun synthesizeLaunchSoundPcm(style: LaunchStyle, sampleRate: Int = RATE
     val timing = BrandTiming(style)
     return with(Mix(sampleRate, timing.duration)) {
         if (style == LaunchStyle.Sequential) {
-            tick(500, 1.10, 1.0)
+            tick(500, 1.65, 1.0)
             servo()
         } else {
             val ring = style == LaunchStyle.Ring
-            if (ring) tick(177, .52, .75)
-            tick(if (ring) 807 else 605, .89, .92)
-            tick(if (ring) 1599 else 1199, 1.30, 1.10)
+            if (ring) tick(177, .78, .75)
+            tick(if (ring) 807 else 605, 1.35, .92)
+            tick(if (ring) 1599 else 1199, 1.95, 1.10)
         }
         if (style != LaunchStyle.Ring) whoosh(style.drawEnd)
         logo(style.flashStart, timing)
