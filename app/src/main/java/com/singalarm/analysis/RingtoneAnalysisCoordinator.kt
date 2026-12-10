@@ -29,6 +29,8 @@ internal interface AnalysisStorage {
     suspend fun ready(track: Track): Boolean
     suspend fun submit(track: Track): Job
     suspend fun cancel(uri: String)
+    suspend fun discardClip(uri: String)
+    suspend fun rename(uri: String, name: String)
     suspend fun library(): List<String>
     suspend fun request(track: Track, restart: Boolean)
     suspend fun clearLibrary(uri: String)
@@ -55,7 +57,10 @@ private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
     private val dao = store.dao()
     private val alarms = AlarmRepository(ctx)
 
-    override suspend fun clean() = cleanInterruptedWrites(File(ctx.filesDir, "templates"))
+    override suspend fun clean() {
+        cleanInterruptedWrites(File(ctx.filesDir, "templates"))
+        cleanInterruptedClips(Prefs.clipsDir(ctx))
+    }
     override suspend fun tracks() = dao.tracks().first()
     override suspend fun track(uri: String) = dao.track(uri)
     override suspend fun reset(track: Track) = dao.putTrack(track.copy(status = "未分析", detail = ""))
@@ -70,8 +75,20 @@ private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
         reset(track)
         return false
     }
-    override suspend fun submit(track: Track) = TrackAnalysis.submit(ctx, dao, track)
+    // Analysis writes snapshots across several transactions while a clip can be renamed.
+    private val analysisDao = object : AlarmDao by dao {
+        override suspend fun putTrack(track: Track) = store.withTransaction {
+            dao.track(track.uri)?.let { current -> dao.putTrack(track.copy(name = current.name)) }
+            Unit
+        }
+    }
+    override suspend fun submit(track: Track) = TrackAnalysis.submit(ctx, analysisDao, track)
+    override suspend fun rename(uri: String, name: String) = dao.renameTrack(uri, name)
     override suspend fun cancel(uri: String) = TrackAnalysis.cancel(uri)
+    override suspend fun discardClip(uri: String) = ScheduleCoordinator.serial {
+        check(Prefs.clipFileForUri(ctx, uri) != null)
+        check(LibraryDeletion(ctx).confirm(uri, remove = true, shown = emptySet()) == null)
+    }
     override suspend fun library() = dao.libraryRequests()
     override suspend fun request(track: Track, restart: Boolean): Unit = store.withTransaction {
         dao.requestLibrary(LibraryAnalysis(track.uri))
@@ -236,6 +253,27 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     suspend fun cancelLibrary(uri: String) = command {
         storage.clearLibrary(uri)
         stopUnused()
+    }
+
+    suspend fun discardNewClip(uri: String) = command {
+        val track = storage.track(uri) ?: return@command
+        if (!track.isClip || track.status == "就绪") return@command
+        if (uri in jobs) {
+            storage.cancel(uri)
+            val job = jobs.getValue(uri)
+            finish(uri, job)
+        }
+        if (storage.track(uri)?.status == "就绪") return@command
+        if (default.value?.uri == uri) setDefault(null, null)
+        drafts.value = drafts.value.filterValues { it.uri != uri }
+        resolve(uri, false)
+        storage.discardClip(uri)
+    }
+
+    suspend fun renameTrack(uri: String, name: String) = command {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty())
+        if (storage.track(uri)?.isClip == true) storage.rename(uri, trimmed)
     }
 
     suspend fun registerDraft(requestId: String, uri: String) = command {

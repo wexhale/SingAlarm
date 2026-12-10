@@ -9,6 +9,26 @@ import com.singalarm.system.RingSessionBus
 import com.singalarm.system.index
 import org.json.JSONObject
 import java.util.UUID
+import java.io.File
+
+internal fun deleteLibraryFile(file: File) {
+    for (part in listOf(File(file.parentFile, file.name + ".tmp"), file)) {
+        check(part.delete() || !part.exists())
+    }
+}
+
+internal fun releaseLibraryMedia(uri: String, activeMedia: String?, hasTrack: Boolean,
+                                clip: File?, releaseGrant: () -> Unit): Boolean {
+    if (activeMedia == uri) return false
+    if (!hasTrack) {
+        if (clip != null) {
+            deleteLibraryFile(clip)
+        } else if (uri.startsWith("content://")) {
+            releaseGrant()
+        }
+    }
+    return true
+}
 
 internal fun Alarm.afterLibraryDeletion(uri: String, remove: Boolean): Alarm? {
     if (ringUri != uri || (!singing && !remove)) return null
@@ -99,8 +119,7 @@ internal class LibraryDeletion(private val ctx: Context) {
         }, {
             for (id in ids) dao.alarm(id)?.takeIf { it.revision == versions.getLong(id.toString()) + 1 }
                 ?.let { AlarmRepository(ctx).synchronize(it) }
-            val template = Prefs.template(ctx, uri)
-            check(!template.exists() || template.delete())
+            deleteLibraryFile(Prefs.template(ctx, uri))
             if (remove) {
                 val settings = Prefs.shared(ctx)
                 if (settings.getString("ringUri", "") == uri) check(settings.edit().putString("ringUri", "").commit())
@@ -119,12 +138,12 @@ internal class LibraryDeletion(private val ctx: Context) {
         }
         for (key in prefs.all.keys.filter { it.startsWith("release:") }) {
             val uri = key.removePrefix("release:")
-            if (prefs.getString("activeMedia", null) == uri) continue
-            if (dao.track(uri) == null) {
+            val released = releaseLibraryMedia(uri, prefs.getString("activeMedia", null),
+                dao.track(uri) != null, Prefs.clipFileForUri(ctx, uri)) {
                 try { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 catch (_: SecurityException) { /* Already released or imported without a grant. */ }
             }
-            check(prefs.edit().remove(key).commit())
+            if (released) check(prefs.edit().remove(key).commit())
         }
     }
 }
