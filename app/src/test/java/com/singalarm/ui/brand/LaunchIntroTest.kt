@@ -30,12 +30,25 @@ class LaunchIntroTest {
         val rate = 44100
         for (style in LaunchStyle.entries) {
             val pcm = synthesizeLaunchSoundPcm(style, rate)
-            assertEquals(rate * BrandTiming(style).duration / 1000, pcm.size)
+            assertEquals(2 * (rate * BrandTiming(style).duration / 1000), pcm.size)
             assertTrue(pcm.maxOf { abs(it.toInt()) } in 20000..32000)
-            assertTrue(pcm.takeLast(rate / 100).all { abs(it.toInt()) < 32 })
+            assertTrue(pcm.takeLast(2 * rate / 100).all { abs(it.toInt()) < 32 })
+            fun energy(startMs: Int, endMs: Int, channel: Int): Double =
+                (rate * startMs / 1000 until rate * endMs / 1000).sumOf { frame ->
+                    val sample = pcm[2 * frame + channel].toDouble()
+                    sample * sample
+                }
+            if (style != LaunchStyle.Sequential) {
+                assertEquals("$style quiet gap", 0.0, energy(420, 520, 0) + energy(420, 520, 1), 0.0)
+            }
             if (style != LaunchStyle.Ring) {
-                val scan = style.drawEnd * rate / 1000 until style.flashStart * rate / 1000
-                assertTrue(scan.map { abs(pcm[it].toInt()) }.average() > 1000)
+                val start = style.drawEnd
+                val end = style.flashStart
+                val mid = (start + end) / 2
+                assertTrue("$style scan starts left", energy(start, mid, 0) > energy(start, mid, 1))
+                // The reference pans across the 130 ms tail as well as the visible scan.
+                val exit = (mid + end) / 2
+                assertTrue("$style scan ends right", energy(exit, end, 1) > energy(exit, end, 0))
             }
         }
     }
