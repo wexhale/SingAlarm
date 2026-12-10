@@ -201,15 +201,15 @@ private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> F
                     center, end, width.dp.toPx(), StrokeCap.Round, alpha = alpha)
             }
         }
-        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.6f, accent)
-        hand(90f + (seconds - clockDuration) / 10f, .76f, 3.3f, Color(0xff41ccff))
+        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.0f, accent)
+        hand(90f + (seconds - clockDuration) / 10f, .76f, 2.8f, Color(0xff41ccff))
         for (i in 4 downTo 1) {
             val delayed = (time / 1000f - i * .075f).coerceIn(0f, clockDuration)
-            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.4f, accent, (5 - i) * .055f)
+            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.2f, accent, (5 - i) * .055f)
         }
-        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 2.0f, Color(0xff86fffa))
-        drawCircle(accent, 7.2.dp.toPx(), center, alpha = light * .19f)
-        drawCircle(Color(0xffd7fffa), 3.6.dp.toPx(), center, alpha = light)
+        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.6f, Color(0xff86fffa))
+        drawCircle(accent, 6.0.dp.toPx(), center, alpha = light * .19f)
+        drawCircle(Color(0xffd7fffa), 3.0.dp.toPx(), center, alpha = light)
     }
 }
 
@@ -242,6 +242,18 @@ private val waveTangents = DoubleArray(wavePoints.size).apply {
     }
 }
 
+internal fun sampleLinearWaveY(x: Float): Float {
+    val index = wavePoints.binarySearch { it.first.toFloat().compareTo(x) }
+    if (index >= 0) return wavePoints[index].second.toFloat()
+    val hi = -index - 1
+    if (hi == 0) return wavePoints.first().second.toFloat()
+    if (hi == wavePoints.size) return wavePoints.last().second.toFloat()
+    val (x0, y0) = wavePoints[hi - 1]
+    val (x1, y1) = wavePoints[hi]
+    val fraction = (x - x0) / (x1 - x0)
+    return y0 + fraction * (y1 - y0)
+}
+
 internal fun sampleWaveY(x: Float): Float {
     val index = wavePoints.binarySearch { it.first.toFloat().compareTo(x) }
     if (index >= 0) return wavePoints[index].second.toFloat()
@@ -270,7 +282,7 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
         var previous = Offset.Zero
         for (column in lengths.indices) {
             val x = 8f + column * .25f
-            val y = sampleWaveY(x)
+            val y = if (circular) sampleWaveY(x) else sampleLinearWaveY(x)
             val radius = 125f + (40f - y) * .82f
             val angle = Math.toRadians(247.475 - 90 + column * 360.0 / lengths.lastIndex)
             val point = if (!circular) Offset(x, y) else Offset(160f + radius * cos(angle).toFloat(), 160f + radius * sin(angle).toFloat())
@@ -309,22 +321,22 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
         val light = timing.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(lit, accent, alpha = .04f * light, style = stroke(18f))
-            drawPath(lit, accent, alpha = .09f * light, style = stroke(11f))
-            drawPath(lit, accent, alpha = .28f * light, style = stroke(6f))
+            drawPath(lit, accent, alpha = .04f * light, style = stroke(15.5f))
+            drawPath(lit, accent, alpha = .09f * light, style = stroke(9.5f))
+            drawPath(lit, accent, alpha = .28f * light, style = stroke(5f))
             val pulse = timing.pulse(time)
-            drawPath(lit, accent, alpha = .13f * pulse, style = stroke(11f))
-            drawPath(lit, accent, alpha = .30f * pulse, style = stroke(6f))
+            drawPath(lit, accent, alpha = .13f * pulse, style = stroke(9.5f))
+            drawPath(lit, accent, alpha = .30f * pulse, style = stroke(5f))
             val uniform = timing.uniform(time)
             if (uniform < 1f) {
                 val neon = if (!circular) Brush.horizontalGradient(listOf(Color(0xff183b55), accent),
                     startX = headX - 304f, endX = headX) else Brush.sweepGradient(listOf(accent, Color(0xff158eaa),
                     Color(0xff235f82), accent), center = Offset(160f, 160f))
-                drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(3.2f))
+                drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(2.4f))
             }
             if (uniform > 0f) {
-                drawPath(lit, accent, alpha = light * uniform, style = stroke(3.2f))
-                drawPath(lit, foreground, alpha = light * .8f * uniform, style = stroke(1.4f))
+                drawPath(lit, accent, alpha = light * uniform, style = stroke(2.4f))
+                drawPath(lit, foreground, alpha = light * .8f * uniform, style = stroke(1.05f))
             }
 
             val tip = timing.tip(time)
@@ -342,7 +354,7 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
                         val color = androidx.compose.ui.graphics.lerp(accent, Color(0xffc6fff6),
                             (1f - behindTip / 8f).coerceIn(0f, 1f))
                         drawPath(tailSection, color, alpha = level * level * .95f * tip,
-                            style = stroke(3.2f + 2.2f * level))
+                            style = stroke(2.4f + 1.7f * level))
                     }
                     from = to
                 }

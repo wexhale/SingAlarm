@@ -20,6 +20,23 @@ class BrandWaveTest {
         307 to 40, 312 to 40,
     )
 
+    @Test fun linearWavePassesThroughAllVertices() {
+        for ((x, y) in vertices) assertEquals("x=$x", y.toFloat(), sampleLinearWaveY(x.toFloat()), 0f)
+    }
+
+    @Test fun linearWaveFollowsEachChordAndKeepsFlatIntervalsAtForty() {
+        for ((start, end) in vertices.zipWithNext()) {
+            for (step in 1..15) {
+                val fraction = step / 16f
+                val x = start.first + fraction * (end.first - start.first)
+                val expected = start.second + fraction * (end.second - start.second)
+                val y = sampleLinearWaveY(x)
+                assertEquals("x=$x", expected, y, 0f)
+                if (start.second == end.second) assertEquals(40f, y, 0f)
+            }
+        }
+    }
+
     @Test fun passesThroughAllOriginalVertices() {
         for ((x, y) in vertices) assertEquals("x=$x", y.toFloat(), sampleWaveY(x.toFloat()), 0f)
     }
