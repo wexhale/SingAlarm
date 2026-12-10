@@ -53,6 +53,13 @@ internal fun Alarm.ruleText() = when (repeat) {
     else -> repeat
 }
 
+internal fun newAlarmDraft(
+    now: LocalTime, defaultUri: String, singing: Boolean, vibration: Boolean, targetSeconds: Int
+): Alarm = Alarm(
+    hour = now.hour, minute = now.minute, ringUri = defaultUri, singing = singing,
+    vibration = vibration, targetSeconds = targetSeconds
+)
+
 @Composable
 internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(12.dp),
@@ -301,7 +308,7 @@ fun AlarmApp(foregroundEntry: Int) {
         val headerTitle = if (permissionGuide) "权限管理" else page
         if (page == "关于") AboutHeader { back() } else AppHeader(headerTitle, side, onBack={back()}, onAdd={
             resetEditor()
-            draft = Alarm(ringUri=defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
+            draft = newAlarmDraft(LocalTime.now(), defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
             page="新增闹钟"
         }, onSave={
