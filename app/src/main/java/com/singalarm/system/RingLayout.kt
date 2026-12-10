@@ -72,14 +72,14 @@ internal class RingLayout(
         }
 
         heartbeat.apply {
-            setImageResource(R.drawable.ic_heartbeat)
+            setImageResource(R.drawable.brand_header_icon)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         if (preview) {
             val toolbar = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(16), 0, dp(20), 0)
-                addView(heartbeat, dp(24), dp(24))
+                addView(heartbeat, dp(28), dp(28))
                 addView(text("‹", 32f).apply {
                     contentDescription = "返回"
                     isFocusable = true
@@ -101,7 +101,7 @@ internal class RingLayout(
                 }
             }
         } else {
-            addView(heartbeat, LayoutParams(dp(24), dp(24)).apply {
+            addView(heartbeat, LayoutParams(dp(28), dp(28)).apply {
                 marginStart = dp(16)
                 topMargin = dp(8)
             })
@@ -187,7 +187,6 @@ internal class RingLayout(
         colors = theme
         surface.colors = lockGradient(singingMode)
         labels.forEach { (label, tint) -> label.setTextColor(tint(theme)) }
-        heartbeat.setColorFilter(theme.accent)
         progress.progressTintList = ColorStateList.valueOf(theme.accent)
         progress.progressBackgroundTintList = ColorStateList.valueOf(theme.border)
 

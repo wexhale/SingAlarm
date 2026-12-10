@@ -68,7 +68,11 @@ internal fun AppHeader(page:String,side:Dp,onBack:()->Unit,onAdd:()->Unit,onSave
     val root=page=="闹钟" || page=="设置"
     val editor=page=="新增闹钟" || page=="编辑闹钟"
     Row(Modifier.padding(start=side,top=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Icon(painterResource(R.drawable.ic_heartbeat),null,Modifier.size(24.dp),tint=ProtoAccent)
+        Image(
+            painter = painterResource(R.drawable.brand_header_icon),
+            contentDescription = null,
+            modifier = Modifier.size(28.dp)
+        )
         Text("SingAlarm",fontSize=14.sp,lineHeight=21.sp,color=ProtoAccent,fontWeight=FontWeight.Bold)
     }
     if(root) Column(Modifier.fillMaxWidth().padding(start=side,end=side,bottom=16.dp)){

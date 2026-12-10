@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,7 +32,6 @@ import androidx.compose.ui.text.font.*
 import com.singalarm.R
 import com.singalarm.ui.LocalAppTheme
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -177,16 +175,60 @@ private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> F
                     center, end, width.dp.toPx(), StrokeCap.Round, alpha = alpha)
             }
         }
-        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 3.5f, accent)
-        hand(90f + (seconds - clockDuration) / 10f, .76f, 2.4f, Color(0xff41ccff))
+        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.6f, accent)
+        hand(90f + (seconds - clockDuration) / 10f, .76f, 3.3f, Color(0xff41ccff))
         for (i in 4 downTo 1) {
             val delayed = (time / 1000f - i * .075f).coerceIn(0f, clockDuration)
-            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1f, accent, (5 - i) * .055f)
+            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.4f, accent, (5 - i) * .055f)
         }
-        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.15f, Color(0xff86fffa))
-        drawCircle(accent, 5.dp.toPx(), center, alpha = light * .19f)
-        drawCircle(Color(0xffd7fffa), 2.5.dp.toPx(), center, alpha = light)
+        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 2.0f, Color(0xff86fffa))
+        drawCircle(accent, 7.2.dp.toPx(), center, alpha = light * .19f)
+        drawCircle(Color(0xffd7fffa), 3.6.dp.toPx(), center, alpha = light)
     }
+}
+
+private val wavePoints = listOf(
+    8 to 40, 26 to 40, 29 to 39, 31 to 42, 34 to 32, 37 to 43, 40 to 23, 41 to 55,
+    44 to 39, 46 to 36, 49 to 44, 52 to 38, 55 to 42, 58 to 30, 61 to 41, 64 to 38,
+    67 to 49, 70 to 39, 74 to 40, 78 to 29, 80 to 53, 84 to 37, 88 to 41, 91 to 33,
+    94 to 40, 107 to 40, 111 to 38, 114 to 43, 117 to 32, 119 to 47, 122 to 38, 126 to 41,
+    129 to 34, 132 to 44, 136 to 30, 138 to 52, 142 to 21, 144 to 48, 148 to 10, 150 to 67,
+    154 to 24, 157 to 51, 161 to 15, 164 to 55, 168 to 31, 172 to 46, 176 to 35, 180 to 41,
+    184 to 38, 188 to 42, 192 to 35, 196 to 40, 201 to 39, 205 to 42, 209 to 37, 214 to 40,
+    221 to 40, 225 to 38, 228 to 43, 232 to 26, 234 to 53, 239 to 32, 241 to 48, 246 to 28,
+    249 to 46, 254 to 20, 256 to 56, 261 to 9, 263 to 70, 268 to 22, 270 to 53, 274 to 12,
+    277 to 61, 281 to 34, 285 to 48, 289 to 38, 293 to 42, 297 to 30, 300 to 46, 304 to 36,
+    307 to 40, 312 to 40,
+)
+
+private val waveTangents = DoubleArray(wavePoints.size).apply {
+    for (i in 1 until lastIndex) {
+        val (x, y) = wavePoints[i]
+        val before = x - wavePoints[i - 1].first
+        val after = wavePoints[i + 1].first - x
+        val left = (y - wavePoints[i - 1].second).toDouble() / before
+        val right = (wavePoints[i + 1].second - y).toDouble() / after
+        if (left * right > 0) {
+            val w1 = 2 * after + before
+            val w2 = after + 2 * before
+            this[i] = (w1 + w2) / (w1 / left + w2 / right)
+        }
+    }
+}
+
+internal fun sampleWaveY(x: Float): Float {
+    val index = wavePoints.binarySearch { it.first.toFloat().compareTo(x) }
+    if (index >= 0) return wavePoints[index].second.toFloat()
+    val hi = -index - 1
+    if (hi == 0) return wavePoints.first().second.toFloat()
+    if (hi == wavePoints.size) return wavePoints.last().second.toFloat()
+    val (x0, y0) = wavePoints[hi - 1]
+    val (x1, y1) = wavePoints[hi]
+    val h = x1 - x0
+    val t = (x.toDouble() - x0) / h
+    val u = 1 - t
+    return (y0 + t * t * (3 - 2 * t) * (y1 - y0) +
+        h * t * u * (u * waveTangents[hi - 1] - t * waveTangents[hi])).toFloat()
 }
 
 @Composable
@@ -197,25 +239,14 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
     val foreground = Color(theme.foreground)
     val circular = timing.style == LaunchStyle.Ring
     val (path, distances) = remember(circular) {
-        val wave = "M8,40 H26 L29,39 31,42 34,32 37,43 40,23 41,55 44,39 46,36 49,44 " +
-            "52,38 55,42 58,30 61,41 64,38 67,49 70,39 74,40 78,29 80,53 84,37 88,41 91,33 94,40 H107 " +
-            "L111,38 114,43 117,32 119,47 122,38 126,41 129,34 132,44 136,30 138,52 " +
-            "142,21 144,48 148,10 150,67 154,24 157,51 161,15 164,55 168,31 172,46 176,35 180,41 " +
-            "184,38 188,42 192,35 196,40 201,39 205,42 209,37 214,40 H221 " +
-            "L225,38 228,43 232,26 234,53 239,32 241,48 246,28 249,46 254,20 256,56 " +
-            "261,9 263,70 268,22 270,53 274,12 277,61 281,34 285,48 289,38 293,42 297,30 300,46 304,36 307,40 H312"
-        val points = PathParser().parsePathString(wave).toPath().asAndroidPath().approximate(.01f)
         val ring = Path()
-        val lengths = FloatArray(305)
-        var i = 0
+        val lengths = FloatArray(1217)
         var previous = Offset.Zero
         for (column in lengths.indices) {
-            val x = 8f + column
-            while (i + 6 < points.size && x > points[i + 4]) i += 3
-            val f = (x - points[i + 1]) / (points[i + 4] - points[i + 1])
-            val y = points[i + 2] + f * (points[i + 5] - points[i + 2])
+            val x = 8f + column * .25f
+            val y = sampleWaveY(x)
             val radius = 125f + (40f - y) * .82f
-            val angle = Math.toRadians(247.475 - 90 + column * 360.0 / 304)
+            val angle = Math.toRadians(247.475 - 90 + column * 360.0 / lengths.lastIndex)
             val point = if (!circular) Offset(x, y) else Offset(160f + radius * cos(angle).toFloat(), 160f + radius * sin(angle).toFloat())
             if (column == 0) ring.moveTo(point.x, point.y) else {
                 ring.lineTo(point.x, point.y)
@@ -240,8 +271,8 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
         val progress = timing.reveal(time)
         val headX = 8f + 304f * progress
         fun distanceAt(x: Float): Float {
-            val index = (x - 8f).coerceIn(0f, 304f)
-            val left = index.toInt().coerceAtMost(303)
+            val index = ((x - 8f) * 4).coerceIn(0f, distances.lastIndex.toFloat())
+            val left = index.toInt().coerceAtMost(distances.lastIndex - 1)
             return distances[left] + (index - left) * (distances[left + 1] - distances[left])
         }
         val distance = distanceAt(headX)
@@ -252,9 +283,9 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
         val light = timing.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(lit, accent, alpha = .04f * light, style = stroke(14f))
-            drawPath(lit, accent, alpha = .09f * light, style = stroke(8f))
-            drawPath(lit, accent, alpha = .28f * light, style = stroke(4f))
+            drawPath(lit, accent, alpha = .04f * light, style = stroke(18f))
+            drawPath(lit, accent, alpha = .09f * light, style = stroke(11f))
+            drawPath(lit, accent, alpha = .28f * light, style = stroke(6f))
             val pulse = timing.pulse(time)
             drawPath(lit, accent, alpha = .13f * pulse, style = stroke(11f))
             drawPath(lit, accent, alpha = .30f * pulse, style = stroke(6f))
@@ -263,11 +294,11 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
                 val neon = if (!circular) Brush.horizontalGradient(listOf(Color(0xff183b55), accent),
                     startX = headX - 304f, endX = headX) else Brush.sweepGradient(listOf(accent, Color(0xff158eaa),
                     Color(0xff235f82), accent), center = Offset(160f, 160f))
-                drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(1.7f))
+                drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(3.2f))
             }
             if (uniform > 0f) {
-                drawPath(lit, accent, alpha = light * uniform, style = stroke(1.7f))
-                drawPath(lit, foreground, alpha = light * .8f * uniform, style = stroke(.75f))
+                drawPath(lit, accent, alpha = light * uniform, style = stroke(3.2f))
+                drawPath(lit, foreground, alpha = light * .8f * uniform, style = stroke(1.4f))
             }
 
             val tip = timing.tip(time)
@@ -285,7 +316,7 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
                         val color = androidx.compose.ui.graphics.lerp(accent, Color(0xffc6fff6),
                             (1f - behindTip / 8f).coerceIn(0f, 1f))
                         drawPath(tailSection, color, alpha = level * level * .95f * tip,
-                            style = stroke(1.7f + 1.4f * level))
+                            style = stroke(3.2f + 2.2f * level))
                     }
                     from = to
                 }
