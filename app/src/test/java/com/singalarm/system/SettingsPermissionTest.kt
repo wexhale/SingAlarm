@@ -1,12 +1,22 @@
 package com.singalarm.system
 
 import com.singalarm.data.Alarm
+import com.singalarm.ui.PermissionStatus
+import com.singalarm.ui.pendingPermissionCount
 import com.singalarm.ui.writeAlarmVolume
 import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsPermissionTest {
     private val all = AlarmAccess(notifications = true, exact = true, microphone = true)
+
+    @Test fun pendingCountExcludesOptionalAudioPermission() {
+        val audio = PermissionStatus(ready = false, optional = true)
+        assertEquals("可选", audio.label)
+        assertEquals("已允许", PermissionStatus(ready = true, optional = true).label)
+        assertEquals(0, pendingPermissionCount(listOf(audio, PermissionStatus(ready = true))))
+        assertEquals(1, pendingPermissionCount(listOf(audio, PermissionStatus(ready = false))))
+    }
 
     @Test fun channelAndAppSwitchIndependentlyGateLegacyNotificationAccess() {
         val granted = PermissionGrantState.GRANTED

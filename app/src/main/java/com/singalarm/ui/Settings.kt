@@ -241,7 +241,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     divider()
     link("设置预览", Icons.Outlined.GpsFixed){open("预览")}
     divider()
-    val pending = permissionStatuses().values.count { !it.ready }
+    val pending = pendingPermissionCount(permissionStatuses().values)
     link("权限管理", Icons.Outlined.Shield,
         if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(theme.pending)){open("权限管理")}
     divider()
@@ -333,8 +333,20 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
     }
 }
 
-private data class PermissionStatus(val ready: Boolean, val label: String = if (ready) "已允许" else "未允许")
-private val Map<String,PermissionStatus>.pendingLabel get() = "${values.count { !it.ready }} 项未开启"
+internal data class PermissionStatus(
+    val ready: Boolean,
+    val optional: Boolean = false,
+    val label: String = when {
+        ready -> "已允许"
+        optional -> "可选"
+        else -> "未允许"
+    }
+)
+
+internal fun pendingPermissionCount(statuses: Collection<PermissionStatus>): Int =
+    statuses.count { !it.optional && !it.ready }
+
+private val Map<String,PermissionStatus>.pendingLabel get() = "${pendingPermissionCount(values)} 项未开启"
 
 private val audioPermissionName get() = if (Build.VERSION.SDK_INT >= 33) "音乐和音频" else "存储"
 
@@ -358,7 +370,7 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
         val importance = notifications.ensureRingChannel().importance
         buildMap {
             put("允许通知", PermissionStatus(access.notifications == granted))
-            put("闹钟响铃", PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, when (importance) {
+            put("闹钟响铃", PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, label = when (importance) {
                 NotificationManager.IMPORTANCE_NONE -> "已关闭"
                 NotificationManager.IMPORTANCE_MIN -> "最低"
                 NotificationManager.IMPORTANCE_LOW -> "低"
@@ -371,7 +383,10 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
             put("闹钟和提醒", PermissionStatus(access.exact == granted))
             put("麦克风", PermissionStatus(access.microphone == granted))
             put("忽略电池优化", PermissionStatus(access.battery == granted))
-            put(audioPermissionName, PermissionStatus(ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED))
+            put(audioPermissionName, PermissionStatus(
+                ready = ctx.checkSelfPermission(audioReadPermission) == PackageManager.PERMISSION_GRANTED,
+                optional = true
+            ))
         }
     }
 }
@@ -418,10 +433,15 @@ internal fun Permissions(firstLaunch: Boolean){
         Text("首次使用，建议先开启「允许通知」和「闹钟和提醒」", style = MaterialTheme.typography.bodyMedium)
     }
     Spacer(Modifier.height(20.dp))
-    val purposes = mapOf("麦克风" to "跟唱解锁时录音", "允许通知" to "应用通知总开关",
+    val purposes = mapOf(
+        "允许通知" to "允许显示响铃提醒与再响通知",
         "闹钟响铃" to OemCompatibility.ringChannelGuidance(family),
-        "闹钟和提醒" to "允许设置精确闹钟，按设定时间响铃", "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
-        "忽略电池优化" to "Android 官方电池优化设置，与厂商后台启动管理相互独立。", audioPermissionName to "从设备音乐库导入铃声")
+        "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
+        "闹钟和提醒" to "允许按设定时间准时触发闹钟",
+        "麦克风" to "用于跟唱解锁时实时录音识别",
+        "忽略电池优化" to "避免系统在息屏或省电时延迟闹钟",
+        audioPermissionName to "一键扫描本机音乐库作为铃声，不开启也可手动选文件"
+    )
     Column(panel) {
     statuses.entries.forEachIndexed { index, (name, status) ->
         val granted = status.ready
@@ -462,8 +482,11 @@ internal fun Permissions(firstLaunch: Boolean){
 }
 
 @Composable
-private fun permissionTint(status: PermissionStatus) =
-    if (status.ready) MaterialTheme.colorScheme.primary else Color(LocalAppTheme.current.pending)
+private fun permissionTint(status: PermissionStatus) = when {
+    status.ready -> MaterialTheme.colorScheme.primary
+    status.optional -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> Color(LocalAppTheme.current.pending)
+}
 
 @Composable
 private fun PermissionItem(name: String, purpose: String, badge: String, tint: Color, activate: () -> Unit) {
