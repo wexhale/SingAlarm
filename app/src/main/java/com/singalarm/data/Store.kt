@@ -31,7 +31,12 @@ data class Alarm(
 @Entity
 data class Track(@PrimaryKey val uri: String, val name: String, val status: String, val detail: String = "",
                  @ColumnInfo(defaultValue = "''") val artist: String = "",
-                 @ColumnInfo(defaultValue = "0") val durationMs: Long = 0)
+                 @ColumnInfo(defaultValue = "0") val durationMs: Long = 0,
+                 @ColumnInfo(defaultValue = "''") val sourceUri: String = "",
+                 @ColumnInfo(defaultValue = "0") val clipStartMs: Long = 0,
+                 @ColumnInfo(defaultValue = "0") val clipEndMs: Long = 0) {
+    val isClip: Boolean get() = sourceUri.isNotBlank()
+}
 
 @Entity
 data class LibraryAnalysis(@PrimaryKey val uri: String)
@@ -64,10 +69,12 @@ interface AlarmDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addTrack(track: Track): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTrack(track: Track)
     @Query("DELETE FROM Track WHERE uri=:uri") suspend fun deleteTrack(uri: String)
+    @Query("UPDATE Track SET name=:name WHERE uri=:uri") suspend fun renameTrack(uri: String, name: String)
+    @Query("SELECT * FROM Track WHERE sourceUri=:sourceUri") suspend fun clipsForSource(sourceUri: String): List<Track>
 }
 
 @Database(entities = [Alarm::class, Track::class, PendingRingtone::class, ScheduleSync::class, LibraryAnalysis::class],
-    version = 4, exportSchema = true)
+    version = 5, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun dao(): AlarmDao
     companion object {
@@ -91,11 +98,18 @@ abstract class Store : RoomDatabase() {
                 db.execSQL("INSERT INTO LibraryAnalysis SELECT uri FROM Track WHERE status IN ('等待分析', '分析中')")
             }
         }
+        internal val clipMetadata = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Track ADD COLUMN sourceUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE Track ADD COLUMN clipStartMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE Track ADD COLUMN clipEndMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         fun get(context: Context): Store {
             check(StorageEnvironment.isUserUnlockedSafe(context))
             return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
-                .addMigrations(trackMetadata, permissionState, ringtoneRequests).build().also { instance = it }
+                .addMigrations(trackMetadata, permissionState, ringtoneRequests, clipMetadata).build().also { instance = it }
             }
         }
     }
@@ -107,6 +121,15 @@ object StorageEnvironment {
 }
 
 object Prefs {
+    fun clipsDir(context: Context) = File(context.filesDir, "clips")
+
+    fun clipFile(context: Context, clipId: String): File {
+        require(UUID.fromString(clipId).toString() == clipId)
+        return File(clipsDir(context), "$clipId.m4a")
+    }
+
+    fun clipFileForUri(context: Context, uri: String): File? = privateClipFile(clipsDir(context), uri)
+
     private val mirrorListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("minimum", "pitch")) mirrorContext?.let(::mirrorSettings)
     }
@@ -138,3 +161,11 @@ object Prefs {
         return File(context.filesDir, "templates/${UUID.nameUUIDFromBytes(ringUri.toByteArray())}.sat")
     }
 }
+
+internal fun privateClipFile(directory: File, uri: String): File? = runCatching {
+    val file = File(java.net.URI(uri))
+    val root = directory.canonicalFile
+    file.canonicalFile.takeIf {
+        file.parentFile == directory && it == File(root, file.name) && it.extension == "m4a"
+    }
+}.getOrNull()

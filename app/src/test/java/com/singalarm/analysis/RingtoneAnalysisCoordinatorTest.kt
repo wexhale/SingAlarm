@@ -21,11 +21,17 @@ class RingtoneAnalysisCoordinatorTest {
         var starts = 0
         var resolutions = 0
         var cleaned = false
+        var discarded = false
         lateinit var worker: CompletableJob
 
         override suspend fun clean() { cleaned = true }
         override suspend fun tracks() = listOf(row)
-        override suspend fun track(uri: String) = row.takeIf { it.uri == uri }
+        override suspend fun track(uri: String) = row.takeIf { it.uri == uri && !discarded }
+        override suspend fun discardClip(uri: String) {
+            check(uri == row.uri && !discarded && (!::worker.isInitialized || !worker.isActive))
+            discarded = true
+        }
+        override suspend fun rename(uri: String, name: String) { row = row.copy(name = name) }
         override suspend fun reset(track: Track) { row = track.copy(status = "未分析") }
         override suspend fun ready(track: Track) = track.status == "就绪"
         override suspend fun submit(track: Track): Job {
@@ -61,6 +67,40 @@ class RingtoneAnalysisCoordinatorTest {
             row = row.copy(status = status)
             worker.complete()
         }
+    }
+
+    @Test fun discardCancelsOrCleansFailedClipAndIsIdempotent() = runBlocking {
+        for (failed in listOf(false, true)) {
+            val storage = Storage()
+            storage.row = storage.row.copy(sourceUri = "original")
+            val coordinator = RingtoneAnalysisCoordinator(storage)
+            coordinator.registerDraft("draft", "song")
+            coordinator.startDefault("song")
+            coordinator.startLibrary("song")
+            if (failed) storage.finish("分析失败")
+            coordinator.discardNewClip("song")
+            coordinator.discardNewClip("song")
+            assertTrue(storage.discarded)
+            assertFalse(storage.libraryOwner)
+            assertNull(coordinator.defaultRequest.value)
+            assertTrue(coordinator.draftStates.value.isEmpty())
+            if (!failed) assertTrue(storage.worker.isCancelled)
+        }
+    }
+
+    @Test fun readyClipsAndOriginalsSurviveDiscardAndOnlyClipsCanBeRenamed() = runBlocking {
+        val storage = Storage()
+        val coordinator = RingtoneAnalysisCoordinator(storage)
+        coordinator.discardNewClip("song")
+        coordinator.renameTrack("song", "new")
+        assertFalse(storage.discarded)
+        assertEquals("Song", storage.row.name)
+        storage.row = storage.row.copy(sourceUri = "original", status = "就绪")
+        coordinator.discardNewClip("song")
+        assertFalse(storage.discarded)
+        assertTrue(runCatching { coordinator.renameTrack("song", "  ") }.isFailure)
+        coordinator.renameTrack("song", "  Clip  ")
+        assertEquals("Clip", storage.row.name)
     }
 
     @Test fun foregroundFailureRetryAndConfirmationAreRequestScoped() = runBlocking {
