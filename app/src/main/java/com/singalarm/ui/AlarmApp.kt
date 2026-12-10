@@ -47,6 +47,18 @@ internal fun reconcileDraftRingUri(draft: Alarm, tracks: List<Track>, defaultUri
 }
 
 internal fun Alarm.timeText() = "%02d:%02d".format(hour, minute)
+
+internal enum class RingtoneSelection { RANGE, ANALYZE, SELECT }
+
+internal fun ringtoneSelection(track: Track, requiresAnalysis: Boolean): RingtoneSelection = when {
+    track.status == "就绪" -> RingtoneSelection.SELECT
+    !track.isClip -> RingtoneSelection.RANGE
+    requiresAnalysis -> RingtoneSelection.ANALYZE
+    else -> RingtoneSelection.SELECT
+}
+
+internal fun ephemeralAnalysisTarget(track: Track, analyze: Boolean, created: Boolean): String? =
+    track.uri.takeIf { track.isClip && track.status != "就绪" && analyze && created }
 internal fun Alarm.ruleText() = when (repeat) {
     "每隔N天" -> "每隔 ${interval} 天"
     "自定义" -> "周" + "一二三四五六日".filterIndexed { i, _ -> weekdays and (1 shl i) != 0 }
@@ -114,30 +126,48 @@ fun AlarmApp(foregroundEntry: Int) {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val defaultRequest by coordinator.defaultRequest.collectAsState()
-    var defaultAsked by rememberSaveable { mutableStateOf<String?>(null) }
     var defaultPanel by rememberSaveable(defaultRequest?.id) { mutableStateOf<AnalysisPanel?>(null) }
     var local by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var persisted by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var changed by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf<AnalysisPanel?>(null) }
     var askedUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var rangeSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var defaultClip by rememberSaveable { mutableStateOf<String?>(null) }
+    var alarmClips by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
+    var failedRequestId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun discardAlarmClip(requestId: String?) {
+        val uri = alarmClips[requestId] ?: return
+        alarmClips = HashMap(alarmClips.filterKeys { it != requestId })
+        scope.launch(NonCancellable) { coordinator.discardNewClip(uri) }
+    }
+    fun discardDefaultClip(except: String? = null) {
+        val uri = defaultClip ?: return
+        if (uri == except) return
+        defaultClip = null
+        scope.launch(NonCancellable) { coordinator.discardNewClip(uri) }
+    }
     val request = local ?: persisted?.takeUnless { changed }
     val states by coordinator.draftStates.collectAsState()
     val progress by TrackAnalysis.progress.collectAsState()
     val state = states[local?.id]?.state
-    fun releaseLocal() {
-        local?.let { scope.launch(NonCancellable) { coordinator.discardDraft(it.id) } }
+    fun releaseLocal(keepClip: Boolean = false) {
+        local?.let {
+            if (!keepClip) discardAlarmClip(it.id)
+            scope.launch(NonCancellable) { coordinator.discardDraft(it.id) }
+        }
         local = null
     }
-    fun resetEditor() {
-        releaseLocal()
+    fun resetEditor(keepClip: Boolean = false) {
+        releaseLocal(keepClip)
         persisted = null
         panel = null
         askedUri = null
+        failedRequestId = null
         changed = false
     }
     fun selectUri(uri: String) {
-        releaseLocal()
+        releaseLocal(keepClip = local?.target == uri)
         changed = true
         draft = draft.copy(ringUri = uri).normalizeForRinging()
         panel = null
@@ -145,6 +175,20 @@ fun AlarmApp(foregroundEntry: Int) {
     fun previousUri(r: RingRequest): String = r.previous.takeIf { uri ->
         resolveAlarmSoundType(uri) != AlarmSoundType.CUSTOM_AUDIO || tracks.any { it.uri == uri }
     }.orEmpty()
+    fun startAlarmAnalysis(uri: String, newClip: Boolean = false) {
+        val previous = request?.previous ?: draft.ringUri
+        val previousId = local?.id ?: failedRequestId
+        val retryClip = alarmClips[previousId] == uri
+        releaseLocal(keepClip = local?.target == uri)
+        val next = RingRequest(uri, previous)
+        if (newClip || retryClip) {
+            alarmClips = HashMap(alarmClips.filterKeys { it != previousId } + (next.id to uri))
+        }
+        local = next
+        failedRequestId = null
+        askedUri = null
+        panel = AnalysisPanel.PROGRESS
+    }
     DisposableEffect(ctx) {
         onDispose {
             if ((ctx as? android.app.Activity)?.isFinishing == true) releaseLocal()
@@ -152,6 +196,9 @@ fun AlarmApp(foregroundEntry: Int) {
     }
     LaunchedEffect(loadedTracks, defaultUri) {
         val current = loadedTracks ?: return@LaunchedEffect
+        val ready = current.filter { it.status == "就绪" }.map { it.uri }.toSet()
+        alarmClips = HashMap(alarmClips.filterValues { it !in ready })
+        if (defaultClip in ready) defaultClip = null
         draft = reconcileDraftRingUri(draft, current, defaultUri)
         if (local?.let { request -> current.none { it.uri == request.target } } == true) {
             releaseLocal()
@@ -174,6 +221,7 @@ fun AlarmApp(foregroundEntry: Int) {
             if (!changed && local == null && askedUri == null) {
                 if (latest?.ringUri != saved.target && failed) {
                     askedUri = saved.target
+                    failedRequestId = saved.id
                     panel = AnalysisPanel.FAILED
                 } else panel = null
             }
@@ -251,7 +299,7 @@ fun AlarmApp(foregroundEntry: Int) {
                 val edit = if (exit) ringtoneEdit(request, changed) else RingtoneEdit.Keep
                 if (edit is RingtoneEdit.Background) coordinator.registerDraft(edit.requestId, edit.targetUri)
                 if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) toast("预约失败，已保存为待授权闹钟")
-                if (exit) { resetEditor(); page = "闹钟" }
+                if (exit) { resetEditor(keepClip = edit is RingtoneEdit.Background); page = "闹钟" }
             } catch (_: LibrarySongUnavailable) {
                 val latest = dao.alarm(a.id)
                 if (latest != null) {
@@ -268,7 +316,9 @@ fun AlarmApp(foregroundEntry: Int) {
             add(DialogAction("取消") { dialog = "" })
             if (track != null) add(DialogAction("重新分析") {
                 dialog = ""
-                scope.launch { coordinator.startLibrary(track.uri) }
+                page = "闹钟铃声"
+                if (ringtoneSelection(track, true) == RingtoneSelection.RANGE) rangeSource = track.uri
+                else startAlarmAnalysis(track.uri)
             })
             add(DialogAction("选择已分析歌曲") { dialog = ""; page = "闹钟铃声" })
         }) { dialog = "" }
@@ -362,29 +412,50 @@ fun AlarmApp(foregroundEntry: Int) {
                         delete={a->scope.launch {coordinator.deleteAlarm(a.id)}})
                     }
                     "新增闹钟","编辑闹钟" -> Editor(draft,{ updated ->
+                        val turnedOffSinging = draft.singing && !updated.singing
                         draft = updated
-                        if (!updated.singing && request != null) selectUri(previousUri(request))
+                        if (turnedOffSinging && request != null) selectUri(previousUri(request))
                     },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"},
                         displayedUri, request?.background == true)
                     "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
                     "闹钟铃声","默认铃声" -> {
                         val edit=page=="闹钟铃声"
                         fun choose(track:Track) {
-                            if(!edit) {
-                                when {
-                                    track.status == "就绪" -> scope.launch { coordinator.selectDefault(track.uri) }
-                                    defaultRequest?.uri == track.uri -> defaultPanel = AnalysisPanel.PROGRESS
-                                    else -> defaultAsked = track.uri
+                            when {
+                                edit && request?.target == track.uri -> panel = AnalysisPanel.PROGRESS
+                                !edit && defaultRequest?.uri == track.uri -> defaultPanel = AnalysisPanel.PROGRESS
+                                else -> when (ringtoneSelection(track, !edit || draft.singing)) {
+                                    RingtoneSelection.RANGE -> rangeSource = track.uri
+                                    RingtoneSelection.ANALYZE -> if (edit) startAlarmAnalysis(track.uri) else {
+                                        discardDefaultClip(track.uri)
+                                        scope.launch { coordinator.startDefault(track.uri) }
+                                    }
+                                    RingtoneSelection.SELECT -> if (edit) selectUri(track.uri) else {
+                                        discardDefaultClip(track.uri)
+                                        scope.launch { coordinator.selectDefault(track.uri) }
+                                    }
                                 }
-                                return
                             }
-                            if (request?.target == track.uri) {
-                                panel = AnalysisPanel.PROGRESS
-                            } else if(draft.singing && track.status!="就绪") {
-                                askedUri = track.uri
-                                panel = AnalysisPanel.ASK
-                            } else {
-                                selectUri(track.uri)
+                        }
+                        tracks.firstOrNull { it.uri == rangeSource }?.let { source ->
+                            RingtoneRangeSheet(source, dao, edit && !draft.singing, { rangeSource = null }) { clip, analyze, created ->
+                                rangeSource = null
+                                val ephemeral = ephemeralAnalysisTarget(clip, analyze, created)
+                                if (edit) {
+                                    if (analyze && clip.status != "就绪") {
+                                        startAlarmAnalysis(clip.uri, newClip = ephemeral != null)
+                                    } else {
+                                        selectUri(clip.uri)
+                                        if (!analyze) back()
+                                    }
+                                } else {
+                                    discardDefaultClip(clip.uri)
+                                    if (ephemeral != null) defaultClip = ephemeral
+                                    scope.launch {
+                                        if (clip.status == "就绪") coordinator.selectDefault(clip.uri)
+                                        else coordinator.startDefault(clip.uri)
+                                    }
+                                }
                             }
                         }
                         val progressUri = if (edit) request?.takeIf { it.background }?.target
@@ -443,10 +514,8 @@ fun AlarmApp(foregroundEntry: Int) {
     val target = askedUri ?: request?.target
     if (page == "默认铃声") {
         val active = defaultRequest
-        val ask = defaultAsked
-        val uri = ask ?: active?.uri
+        val uri = active?.uri
         val visible = when {
-            ask != null -> AnalysisPanel.ASK
             active == null || (active.background && defaultPanel == null) -> null
             active.state == DraftAnalysisState.FAILED -> AnalysisPanel.FAILED
             active.state == DraftAnalysisState.READY -> AnalysisPanel.READY
@@ -456,14 +525,15 @@ fun AlarmApp(foregroundEntry: Int) {
             val track = tracks.firstOrNull { it.uri == uri }
             RingtoneAnalysisDialog(visible, ringtoneDisplayName(uri, tracks), active?.background == true,
                 progress[uri] ?: 0.takeIf { track?.status == "分析中" }, track?.detail.orEmpty(),
-                show = { next ->
-                    if (ask != null) defaultAsked = null else defaultPanel = next
-                },
+                show = { defaultPanel = it },
                 start = {
-                    scope.launch { coordinator.startDefault(uri, active?.id.takeIf { ask == null }) }
-                    defaultAsked = null
+                    discardDefaultClip(uri)
+                    scope.launch { coordinator.startDefault(uri, active?.id) }
                 },
-                cancel = { active?.let { scope.launch { coordinator.cancelDefault(it.id) } } },
+                cancel = { active?.let {
+                    if (defaultClip == it.uri) discardDefaultClip()
+                    scope.launch { coordinator.cancelDefault(it.id) }
+                } },
                 use = { active?.let { scope.launch { coordinator.confirmDefault(it.id) } } },
                 handoff = { active?.let { scope.launch { coordinator.backgroundDefault(it.id) } }; defaultPanel = null },
                 currentDefault = ringtoneDisplayName(defaultUri, tracks))
@@ -478,14 +548,10 @@ fun AlarmApp(foregroundEntry: Int) {
                 panel = next
                 if (next == null) askedUri = null
             },
-            start = {
-                val original = request?.previous ?: draft.ringUri
-                releaseLocal()
-                local = RingRequest(uri, original)
-                askedUri = null
-                panel = AnalysisPanel.PROGRESS
-            },
+            start = { startAlarmAnalysis(uri) },
             cancel = {
+                if (current != AnalysisPanel.ASK) discardAlarmClip(failedRequestId ?: request?.id)
+                failedRequestId = null
                 if (askedUri == null && request != null) {
                     if (request.saved) {
                         val alarmId = draft.id

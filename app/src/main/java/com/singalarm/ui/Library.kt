@@ -54,6 +54,9 @@ import com.singalarm.data.*
 import com.singalarm.system.AlarmScheduler
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import com.singalarm.system.RingActivity
 
 /** 读取本地音频的歌手与时长；读不到时返回空值，界面回退为「—:—」。 */
 internal fun readAudioMetadata(context: Context, uri: Uri): Pair<String, Long> {
@@ -100,6 +103,50 @@ internal object AnalysisJobs {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             RingtoneAnalysisCoordinator.get(ctx).startLibrary(track.uri)
         }
+    }
+
+    private const val OWNED = "pendingLibraryClips"
+
+    private fun owned(ctx: Context) = Prefs.shared(ctx).getStringSet(OWNED, emptySet()).orEmpty()
+
+    @Synchronized
+    private fun ownership(ctx: Context, uri: String, pending: Boolean) {
+        val current = owned(ctx)
+        Prefs.shared(ctx).edit().putStringSet(OWNED, if (pending) current + uri else current - uri).apply()
+    }
+
+    fun owns(ctx: Context, uri: String) = uri in owned(ctx)
+
+    fun startNewClip(ctx: Context, dao: AlarmDao, track: Track) {
+        val app = ctx.applicationContext
+        val coordinator = RingtoneAnalysisCoordinator.get(app)
+        ownership(app, track.uri, true)
+        scope.launch {
+            try {
+                coordinator.startLibrary(track.uri)
+                val terminal = dao.tracks().map { rows -> rows.find { it.uri == track.uri } }
+                    .first { it == null || it.status == "就绪" || it.status == "分析失败" }
+                if (terminal?.status != "分析失败") ownership(app, track.uri, false)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                coordinator.discardNewClip(track.uri)
+                ownership(app, track.uri, false)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(app, "无法分析《" + track.name + "》", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    suspend fun cancel(ctx: Context, coordinator: RingtoneAnalysisCoordinator, uri: String) {
+        if (owns(ctx, uri)) {
+            coordinator.discardNewClip(uri)
+            ownership(ctx, uri, false)
+        } else coordinator.cancelLibrary(uri)
+    }
+
+    fun finishReady(ctx: Context, tracks: List<Track>) {
+        tracks.filter { it.status == "就绪" && owns(ctx, it.uri) }.forEach { ownership(ctx, it.uri, false) }
     }
 }
 
@@ -212,10 +259,19 @@ internal fun Library(
     var playing by remember { mutableStateOf("") }
     var elapsed by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<Track?>(null) }
+    var rangeSource by remember { mutableStateOf<Track?>(null) }
+    var renaming by remember { mutableStateOf<Track?>(null) }
     var importing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { imports.collect { query = "" } }
     val progress by TrackAnalysis.progress.collectAsState()
     val coordinator = remember(ctx) { RingtoneAnalysisCoordinator.get(ctx) }
+    LaunchedEffect(tracks) { AnalysisJobs.finishReady(ctx, tracks) }
+    tracks.firstOrNull { it.status == "分析失败" && AnalysisJobs.owns(ctx, it.uri) }?.let { failed ->
+        RingtoneAnalysisDialog(AnalysisPanel.FAILED, failed.name, false, null, failed.detail, {},
+            start = { AnalysisJobs.startNewClip(ctx, dao, failed) },
+            cancel = { scope.launch { AnalysisJobs.cancel(ctx, coordinator, failed.uri) } },
+            use = {}, handoff = {})
+    }
 
     val audio = remember(ctx) { ctx.getSystemService(AudioManager::class.java) }
     var focus by remember { mutableStateOf<AudioFocusRequest?>(null) }
@@ -262,7 +318,21 @@ internal fun Library(
 
     fun startAnalysis(track: Track) {
         if (track.status == "分析中" || track.status == "等待分析") return
-        scope.launch { coordinator.startLibrary(track.uri, replace = track.status == "就绪") }
+        if (!track.isClip && track.status != "就绪") {
+            stop()
+            rangeSource = track
+        } else scope.launch { coordinator.startLibrary(track.uri, replace = track.status == "就绪") }
+    }
+
+    rangeSource?.let { source ->
+        RingtoneRangeSheet(source, dao, clipOnlyAllowed = false, dismiss = { rangeSource = null }) { clip, analyze, created ->
+            rangeSource = null
+            if (!created) query = clip.name
+            if (analyze && clip.status != "就绪") {
+                if (created) AnalysisJobs.startNewClip(ctx, dao, clip)
+                else scope.launch { coordinator.startLibrary(clip.uri) }
+            }
+        }
     }
 
     val deletion = remember(ctx) { LibraryDeletion(ctx) }
@@ -564,7 +634,7 @@ internal fun Library(
                                     track.name, fontSize = 16.sp, color = Color(theme.foreground),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
-                                Text("本地音频 · " + formatDuration(track.durationMs), fontSize = 12.sp, color = muted)
+                                Text(track.artist.ifBlank { "本地音频" } + " · " + formatDuration(track.durationMs), fontSize = 12.sp, color = muted)
                                 if (busy) {
                                     val percent = progress[track.uri]
                                     Text(
@@ -612,19 +682,43 @@ internal fun Library(
 
     menu?.let { track ->
         val readyTrack = track.status == "就绪"
-        val actions = if (readyTrack) listOf(
-            DialogAction("重新分析") { menu = null; startAnalysis(track) },
-            DialogAction("删除已分析") { menu = null; previewDeletion(track, false) },
-            DialogAction("从列表中删除") { menu = null; previewDeletion(track, true) },
-            DialogAction("取消") { menu = null }
-        ) else buildList {
-            if (track.status == "分析中" || track.status == "等待分析") {
-                add(DialogAction("取消分析") { menu = null; scope.launch { coordinator.cancelLibrary(track.uri) } })
+        val actions = buildList {
+            if (readyTrack && track.isClip) {
+                add(DialogAction("设为默认") {
+                    menu = null
+                    scope.launch { coordinator.selectDefault(track.uri); defaultChanged(track.uri) }
+                })
+                add(DialogAction("试唱") {
+                    menu = null
+                    stop()
+                    val seconds = Prefs.shared(ctx).getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)
+                    RingActivity.preview(ctx, Alarm(ringUri = track.uri, singing = true, targetSeconds = seconds))
+                })
             }
+            if (track.isClip) add(DialogAction("重命名") { menu = null; renaming = track })
+            if (track.status == "分析中" || track.status == "等待分析") {
+                add(DialogAction("取消分析") { menu = null; scope.launch { AnalysisJobs.cancel(ctx, coordinator, track.uri) } })
+            } else {
+                add(DialogAction(if (readyTrack) "重新分析" else "分析") { menu = null; startAnalysis(track) })
+            }
+            if (readyTrack) add(DialogAction("删除已分析") { menu = null; previewDeletion(track, false) })
             add(DialogAction("从列表中删除") { menu = null; previewDeletion(track, true) })
             add(DialogAction("取消") { menu = null })
         }
         SingAlarmDialog(track.name, actions) { menu = null }
+    }
+    renaming?.let { track ->
+        var name by rememberSaveable(track.uri) { mutableStateOf(track.name) }
+        SingAlarmDialog("重命名", emptyList(), body = {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                label = { Text("片段名称") }, singleLine = true)
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton({ renaming = null }) { Text("取消") }
+                TextButton({
+                    scope.launch { coordinator.renameTrack(track.uri, name); renaming = null }
+                }, enabled = name.isNotBlank()) { Text("保存") }
+            }
+        }) { renaming = null }
     }
 }
 
