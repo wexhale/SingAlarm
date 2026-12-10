@@ -17,16 +17,22 @@ class OemCompatibilityTest {
         }
     }
 
-    @Test fun familiesHaveDistinctChannelInstructionsAndManualGuides() {
-        val families = OemFamily.entries
-        assertEquals(families.size, families.map(OemCompatibility::ringChannelGuidance).distinct().size)
-        for (family in families) {
-            assertEquals(family == OemFamily.HONOR, "荣耀" in OemCompatibility.ringChannelGuidance(family))
+    @Test fun familiesHaveBrandFreeInstructionsAndManualGuides() {
+        val excluded = listOf("荣耀", "华为", "小米", "OPPO", "vivo", "三星", "HarmonyOS", "Android")
+        for (family in OemFamily.entries) {
+            val messages = mutableListOf(OemCompatibility.ringChannelGuidance(family))
             val guide = OemCompatibility.backgroundGuide(family, "com.singalarm")
             if (family == OemFamily.STANDARD) assertNull(guide) else {
                 assertTrue(requireNotNull(guide).requiresManualConfirmation)
-                assertTrue(guide.manualPath.isNotBlank())
+                assertEquals("后台运行与自启动", guide.title)
+                messages.addAll(listOf(guide.title, guide.guidance, guide.manualPath))
                 if (family == OemFamily.SAMSUNG) assertTrue(guide.candidateIntents.isEmpty())
+            }
+            for (message in messages) {
+                assertTrue(message.isNotBlank())
+                for (term in excluded) {
+                    assertFalse("$family: $message", message.contains(term, ignoreCase = true))
+                }
             }
         }
     }

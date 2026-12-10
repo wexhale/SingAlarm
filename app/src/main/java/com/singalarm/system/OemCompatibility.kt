@@ -32,36 +32,34 @@ object OemCompatibility {
     }
 
     fun ringChannelGuidance(family: OemFamily) = when (family) {
-        OemFamily.HONOR -> "荣耀手机要让响铃页覆盖锁屏，必须开启「横幅通知」。点此进入「提醒方式」，同时开启「锁屏通知」，并关闭「静默通知」。"
-        OemFamily.HUAWEI -> "在「闹钟响铃」提醒方式中开启横幅和锁屏通知。"
-        OemFamily.XIAOMI -> "允许「闹钟响铃」发送悬浮通知和锁屏通知。"
-        OemFamily.OPPO -> "开启「闹钟响铃」通知，允许横幅提醒和锁屏显示。"
-        OemFamily.VIVO -> "进入「闹钟响铃」，允许悬浮提醒和锁屏通知。"
-        OemFamily.SAMSUNG -> "在「闹钟响铃」通知类别中选择提醒，允许弹出显示。"
-        OemFamily.STANDARD -> "开启「闹钟响铃」通知，允许弹出提醒和锁屏显示。"
+        OemFamily.HONOR, OemFamily.HUAWEI -> "点此进入「提醒方式」，开启「横幅通知」和「锁屏通知」，并关闭「静默通知」，确保响铃页覆盖锁屏。"
+        OemFamily.XIAOMI, OemFamily.VIVO -> "点此开启「悬浮通知」和「锁屏通知」，并关闭静默，确保到点弹出响铃页。"
+        OemFamily.OPPO -> "点此开启「横幅通知」和「锁屏通知」，保持高优先级提醒，确保到点弹出响铃页。"
+        OemFamily.SAMSUNG -> "点此选择「提醒」通知样式并允许弹出显示和锁屏显示。"
+        OemFamily.STANDARD -> "点此开启允许通知、弹出提醒与锁屏显示，勿设为静默。"
     }
 
     fun backgroundGuide(family: OemFamily, packageName: String): OemBackgroundGuide? {
         fun page(pkg: String, activity: String) = Intent().setClassName(pkg, activity)
         return when (family) {
-            OemFamily.HONOR -> OemBackgroundGuide("应用启动管理（荣耀）", "找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。",
-                "请在手机设置中搜索「应用启动管理」。", { listOf(Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER").setPackage("com.hihonor.systemmanager")) })
-            OemFamily.HUAWEI -> OemBackgroundGuide("应用启动管理（华为）", "手动允许自启动和后台活动。HarmonyOS 兼容环境请按系统实际菜单操作。",
-                "在设置中搜索「应用启动管理」。", { listOf(Intent("huawei.intent.action.HSM_BOOTAPP_MANAGER").setPackage("com.huawei.systemmanager"),
+            OemFamily.HONOR -> OemBackgroundGuide("后台运行与自启动", "找到「跟唱闹钟」改为手动管理，开启「允许自启动」和「允许后台活动」，避免后台清理中断响铃。",
+                "请在系统设置中搜索「应用启动管理」。", { listOf(Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER").setPackage("com.hihonor.systemmanager")) })
+            OemFamily.HUAWEI -> OemBackgroundGuide("后台运行与自启动", "找到「跟唱闹钟」改为手动管理，开启「允许自启动」和「允许后台活动」，避免后台清理中断响铃。",
+                "请在系统设置中搜索「应用启动管理」。", { listOf(Intent("huawei.intent.action.HSM_BOOTAPP_MANAGER").setPackage("com.huawei.systemmanager"),
                     page("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")) })
-            OemFamily.XIAOMI -> OemBackgroundGuide("后台管理（小米）", "开启自启动，省电策略设为「无限制」，允许锁屏显示和后台弹出界面。",
-                "在手机管家中打开「应用管理」，查找「跟唱闹钟」。", { listOf(Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter").putExtra("package_name", packageName),
+            OemFamily.XIAOMI -> OemBackgroundGuide("后台运行与自启动", "开启「自启动」，省电策略设为「无限制」，并允许锁屏显示和后台弹出界面。",
+                "请在系统安全或应用管理中找到「跟唱闹钟」并调整后台权限。", { listOf(Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter").putExtra("package_name", packageName),
                     page("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")) })
-            OemFamily.OPPO -> OemBackgroundGuide("后台管理（OPPO）", "开启自启动，并在应用耗电管理中允许完全后台行为。",
-                "在设置中搜索「自启动管理」或「应用耗电管理」。", { listOf(
+            OemFamily.OPPO -> OemBackgroundGuide("后台运行与自启动", "开启「自启动」，并在应用耗电管理中设为「允许完全后台行为」。",
+                "请在系统设置中搜索「自启动管理」或「应用耗电管理」。", { listOf(
                     page("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
                     page("com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity")) })
-            OemFamily.VIVO -> OemBackgroundGuide("后台管理（vivo）", "允许自启动与后台高耗电运行。",
-                "在 i 管家中查找「自启动管理」，在电池设置中查找「后台耗电管理」。", { listOf(
+            OemFamily.VIVO -> OemBackgroundGuide("后台运行与自启动", "开启「自启动」，并在耗电管理中允许后台高耗电运行。",
+                "请在系统管家中查找「自启动管理」，并在电池设置中查找「后台耗电管理」。", { listOf(
                     page("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
                     page("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")) })
-            OemFamily.SAMSUNG -> OemBackgroundGuide("后台管理（三星）", "在应用电池设置中选择「不受限制」，并将跟唱闹钟移出「深度休眠应用」。",
-                "打开应用详情中的「电池」，再到系统电池设置查看「后台使用限制」。")
+            OemFamily.SAMSUNG -> OemBackgroundGuide("后台运行与自启动", "在应用「电池」设置中设为「不受限制」，并确认未加入「深度休眠应用」。",
+                "请打开应用详情中的「电池」，并在系统电池设置中查看「后台使用限制」。")
             OemFamily.STANDARD -> null
         }
     }
