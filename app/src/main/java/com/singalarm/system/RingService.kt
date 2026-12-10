@@ -27,6 +27,26 @@ internal fun NotificationManager.ensureRingChannel(): NotificationChannel {
     return getNotificationChannel(RING_CHANNEL_ID)
 }
 
+internal const val RESUME_QUEUED_RING = "com.singalarm.RESUME_QUEUED_RING"
+private const val BLOCKED_RING_NOTIFICATION = 43
+
+internal fun notifyBlockedRing(context: Context, alarm: Alarm) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    try {
+        if (!manager.areNotificationsEnabled() || manager.ensureRingChannel().importance == NotificationManager.IMPORTANCE_NONE) return
+        val show = PendingIntent.getActivity(context, 0,
+            Intent(context, RingActivity::class.java).setAction(RESUME_QUEUED_RING)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val notice = Notification.Builder(context, RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(alarm.label.ifBlank { "跟唱闹钟" }).setContentText("闹钟已到点，点此进入响铃页")
+            .setCategory(Notification.CATEGORY_ALARM).setContentIntent(show).setAutoCancel(true)
+        if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) notice.setFullScreenIntent(show, true)
+        manager.notify(BLOCKED_RING_NOTIFICATION, notice.build())
+    } catch (e: RuntimeException) {
+        android.util.Log.w("RingService", "无法显示响铃通知", e)
+    }
+}
+
 internal interface RingOutput {
     fun startVibration()
     fun stopVibration()
@@ -266,8 +286,14 @@ class RingService : Service() {
         current = this
         application.registerActivityLifecycleCallbacks(visibility)
     }
-    private fun promoteForeground(notification: Notification) {
+    private fun promoteForeground(notification: Notification, alarm: Alarm?): Boolean = try {
         startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        true
+    } catch (e: RuntimeException) {
+        android.util.Log.w("RingService", "系统限制前台响铃", e)
+        alarm?.let { notifyBlockedRing(this, it) }
+        stopSelf()
+        false
     }
 
     private fun notification(a:Alarm, fullScreen: Boolean, singingStarted: Boolean = capture.started): Notification {
@@ -284,7 +310,7 @@ class RingService : Service() {
             })
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .apply { if (fullScreen) setFullScreenIntent(show, true) }
+            .apply { if (fullScreen && (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())) setFullScreenIntent(show, true) }
             .setOnlyAlertOnce(!fullScreen).setContentIntent(show).setOngoing(true).build()
     }
     @Suppress("DEPRECATION")
@@ -297,7 +323,7 @@ class RingService : Service() {
                 i.getIntExtra("count", 0).coerceAtLeast(0)))
         }
         if (sound == null) {
-            if (rows.isEmpty()) promoteForeground(notification(Alarm(), fullScreen = false))
+            if (rows.isEmpty() && !promoteForeground(notification(Alarm(), fullScreen = false), null)) return START_NOT_STICKY
             advance(rows)
         }
         return START_STICKY
@@ -344,7 +370,8 @@ class RingService : Service() {
         }
         soundState = RingSoundStatus.SILENT
         publish()
-        promoteForeground(notification(a, fullScreen = !ringVisible))
+        if (!promoteForeground(notification(a, fullScreen = !ringVisible), a)) return
+        getSystemService(NotificationManager::class.java).cancel(BLOCKED_RING_NOTIFICATION)
         setTimer(key, false)
         sound?.start()
     }
@@ -396,15 +423,19 @@ class RingService : Service() {
             return
         }
         val loop = CaptureLoop { Microphone(StreamingSingingMatcher.SAMPLE_RATE) }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            singingMessage = "麦克风未授权，可重试或强制关闭"
+            publish()
+            return
+        }
         try {
-            check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED)
             capture.begin(loop) {
                 startForeground(42, notification(alarm, false, true),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             }
         } catch (e: RuntimeException) {
-            singingMessage = "麦克风启动受限（${e.javaClass.simpleName}），可重试或强制关闭"
+            stopSinging()
+            singingMessage = "系统限制前台服务使用麦克风，请在响铃页重试或强制关闭"
             publish()
             return
         }
@@ -435,7 +466,7 @@ class RingService : Service() {
             if (session == key && capture.owns(loop)) {
                 stopSinging()
                 singingMessage = "录音中断，可重试或强制关闭"
-                promoteForeground(notification(alarm, false))
+                if (!promoteForeground(notification(alarm, false), alarm)) return@post
                 publish()
             }
         } }, {})

@@ -64,9 +64,12 @@ internal fun canCapture(visible: Boolean, singing: Boolean, silent: Boolean, sta
 internal class Microphone(rate: Int) : AudioCaptureSource {
     private val channel = AudioFormat.CHANNEL_IN_MONO
     private val encoding = AudioFormat.ENCODING_PCM_16BIT
+    private val minBufferSize = AudioRecord.getMinBufferSize(rate, channel, encoding)
+    init { require(minBufferSize > 0) }
     private val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, channel,
-        encoding, maxOf(4096, AudioRecord.getMinBufferSize(rate, channel, encoding)))
+        encoding, maxOf(4096, minBufferSize))
     override fun start(): Boolean {
+        if (record.state != AudioRecord.STATE_INITIALIZED) return false
         record.startRecording()
         return record.recordingState == AudioRecord.RECORDSTATE_RECORDING
     }

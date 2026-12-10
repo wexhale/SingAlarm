@@ -173,6 +173,19 @@ class RingActivity : ComponentActivity() {
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        if (intent.action == RESUME_QUEUED_RING) {
+            intent.action = null
+            try {
+                startForegroundService(Intent(this, RingService::class.java))
+            } catch (_: RuntimeException) {
+                Toast.makeText(this, "系统限制启动响铃，请重试", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }
+    }
+
     private fun renderSession(active: ActiveRingSession) {
         accumulated = active.accumulatedMs
         ringingLayout.showCapture(active.singingStarted)
@@ -247,7 +260,9 @@ class RingActivity : ComponentActivity() {
         permissionSession = null
         if (completed || (!preview && RingSessionBus.activeSession.value?.sessionId != session)) return
         if(results.firstOrNull()==PackageManager.PERMISSION_GRANTED) { started=true; capture() }
-        else status.text="麦克风未授权，可重试或强制关闭"
+        else status.text = if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
+            "麦克风权限已被拒绝，请到系统设置开启或使用强制关闭"
+        else "麦克风未授权，可重试或强制关闭"
     }
     private fun capture() {
         if (capturing) return

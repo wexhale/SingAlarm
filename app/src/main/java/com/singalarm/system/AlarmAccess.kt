@@ -6,6 +6,18 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+
+enum class PermissionGrantState { GRANTED, DENIED, PERMANENTLY_DENIED, NOT_APPLICABLE, RESTRICTED, UNKNOWN }
+
+internal data class AlarmPermissionStates(val notifications: PermissionGrantState, val channel: PermissionGrantState,
+    val fullScreen: PermissionGrantState, val exact: PermissionGrantState, val microphone: PermissionGrantState,
+    val battery: PermissionGrantState) {
+    fun access() = AlarmAccess(notifications == PermissionGrantState.GRANTED && channel != PermissionGrantState.DENIED,
+        exact == PermissionGrantState.GRANTED, microphone == PermissionGrantState.GRANTED,
+        fullScreen in listOf(PermissionGrantState.GRANTED, PermissionGrantState.NOT_APPLICABLE))
+}
 
 internal data class AlarmAccess(val notifications: Boolean, val exact: Boolean, val microphone: Boolean,
                                val fullScreenIntent: Boolean = true) {
@@ -21,13 +33,21 @@ internal data class AlarmAccess(val notifications: Boolean, val exact: Boolean, 
         !alarm.pendingPermission && ((!alarm.enabled && !hasSnooze) || missing(alarm.singing).isEmpty())
 
     companion object {
-        fun read(context: Context): AlarmAccess {
+        fun read(context: Context): AlarmAccess = states(context).access()
+
+        fun states(context: Context): AlarmPermissionStates {
+            fun state(allowed: Boolean) = if (allowed) PermissionGrantState.GRANTED else PermissionGrantState.DENIED
+            fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
             val manager = context.getSystemService(NotificationManager::class.java)
-            return AlarmAccess(
-                manager.areNotificationsEnabled() && manager.getNotificationChannel("ring")?.importance != NotificationManager.IMPORTANCE_NONE,
-                context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
-                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-                android.os.Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
+            val sdk = Build.VERSION.SDK_INT
+            return AlarmPermissionStates(
+                state(manager.areNotificationsEnabled() && (sdk < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))),
+                manager.getNotificationChannel(RING_CHANNEL_ID)?.let { state(it.importance != NotificationManager.IMPORTANCE_NONE) }
+                    ?: PermissionGrantState.UNKNOWN,
+                if (sdk >= 34) state(manager.canUseFullScreenIntent()) else PermissionGrantState.NOT_APPLICABLE,
+                state(context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()),
+                state(granted(Manifest.permission.RECORD_AUDIO)),
+                state(context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
             )
         }
     }

@@ -3,7 +3,7 @@ package com.singalarm.system
 import android.app.*
 import android.content.*
 import android.net.Uri
-import android.os.UserManager
+import android.util.Log
 import java.util.Base64
 import java.util.logging.Logger
 import com.singalarm.data.*
@@ -81,6 +81,15 @@ internal fun migrateLegacyIndex(values: Map<String, *>): List<ScheduleRecord> {
     return ScheduleIndexCodec.decodeSchedule(encoded)
 }
 
+internal fun ScheduleRecord.consumeTrigger(nap: Boolean, next: Long?, armNext: (Long) -> Boolean,
+                                          markRevoked: () -> Unit): ScheduleRecord {
+    if (nap) return copy(napTriggerAtMillis = null)
+    val scheduled = next?.takeIf(armNext)
+    if (next != null && scheduled == null) markRevoked()
+    return copy(nextTriggerAtMillis = scheduled,
+        consumedRevision = if (repeat == "仅一次") revision else consumedRevision)
+}
+
 object AlarmScheduler {
     @Synchronized internal fun hasNap(c: Context, id: Long) =
         records(c)[id]?.napTriggerAtMillis != null
@@ -136,7 +145,11 @@ object AlarmScheduler {
         return PendingIntent.getBroadcast(c, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
     private fun cancelIntent(c: Context, id: Long, nap: Boolean) {
-        c.getSystemService(AlarmManager::class.java).cancel(pending(c, id, nap, 0, 0, 0))
+        val intent = Intent(c, AlarmReceiver::class.java).setAction(FIRE).setData(Uri.parse("singalarm://fire/$id/$nap"))
+        val existing = PendingIntent.getBroadcast(c, 0, intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
+        c.getSystemService(AlarmManager::class.java).cancel(existing)
+        existing.cancel()
     }
 
     @Synchronized fun cancelRegular(c: Context, id: Long) {
@@ -205,7 +218,7 @@ object AlarmScheduler {
     }
 
     @Synchronized internal fun mayRing(c: Context, alarm: Alarm): Boolean =
-        !invalid(c, alarm) && records(c)[alarm.id]?.revision == alarm.revision && AlarmAccess.read(c).missing(alarm.singing).isEmpty()
+        !invalid(c, alarm) && records(c)[alarm.id]?.revision == alarm.revision
 
     @Synchronized internal fun schedule(c: Context, a: Alarm, at: Long, s: Boolean, count: Int): Boolean {
         val row = records(c)[a.id] ?: return false
@@ -242,8 +255,14 @@ object AlarmScheduler {
         if (dao != null) Prefs.mirrorSettings(c)
         val alarms = dao?.alarms() ?: cached.values.map { it.alarm() }
         if (dao != null) (cached.keys - alarms.map { it.id }.toSet()).forEach { cancelAll(c, it) }
+        val queued = c.index().getString(ScheduleIndexCodec.QUEUE_KEY, null)
+            ?.let(ScheduleIndexCodec::decodeQueue).orEmpty()
         for (alarm in alarms) {
+            // finishSession requests reconciliation after the queued occurrence is consumed.
             val revokedKey = "revoked:${alarm.id}"
+            if (queued.any { it.alarmSnapshot.id == alarm.id && it.alarmSnapshot.revision == alarm.revision } &&
+                (c.index().getLong(revokedKey, -1) == alarm.revision ||
+                    AlarmAccess.read(c).missing(alarm.singing).isNotEmpty())) continue
             if (dao != null && c.index().contains(revokedKey)) {
                 if (c.index().getLong(revokedKey, -1) == alarm.revision) {
                     dao.putAlarm(alarm.copy(enabled = false, pendingPermission = true, revision = alarm.revision + 1))
@@ -273,19 +292,13 @@ object AlarmScheduler {
         if (!row.matchesTrigger(nap, at, i.getLongExtra("rev", -1))) return null
         val a = row.alarm()
         if (invalid(c, a)) return null
-        if (AlarmAccess.read(c).missing(a.singing).isNotEmpty()) {
-            revoke(c, a)
-            return null
-        }
+
         val next = if (!nap && a.repeat != "仅一次") next(a, maxOf(at, System.currentTimeMillis())) else null
-        val updated = if (nap) row.copy(napTriggerAtMillis = null) else row.copy(
-            nextTriggerAtMillis = next, consumedRevision = if (a.repeat == "仅一次") a.revision else row.consumedRevision)
+        val updated = row.consumeTrigger(nap, next, { arm(c, row, it, false, 0) }) {
+            check(c.index().edit().putLong("revoked:${a.id}", a.revision).commit())
+        }
         if (nap) SnoozeNotification.cancel(c, a.id)
         write(c, updated)
-        if (next != null && !arm(c, updated, next, false, 0)) {
-            revoke(c, a)
-            return null
-        }
         return a
     }
 }
@@ -298,10 +311,17 @@ class AlarmReceiver : BroadcastReceiver() {
                 when (i.action) {
                     "com.singalarm.FIRE" -> ScheduleCoordinator.serial {
                         val a = AlarmScheduler.fire(c,i) ?: return@serial
-                        val ring = Intent(c,RingService::class.java).putExtra("alarm",a)
-                            .putExtra("at",i.getLongExtra("at",0)).putExtra("count",i.getIntExtra("count",0))
-                        c.startForegroundService(ring)
-                        if(a.repeat == "仅一次" && c.getSystemService(UserManager::class.java).isUserUnlocked) {
+                        RingQueue(c.index()).edit {
+                            it.add(queueRecord(a, i.getLongExtra("at", 0), i.getIntExtra("count", 0).coerceAtLeast(0)))
+                        }
+                        val ring = Intent(c, RingService::class.java)
+                        try {
+                            c.startForegroundService(ring)
+                        } catch (e: RuntimeException) {
+                            Log.w("AlarmReceiver", "系统限制启动响铃服务", e)
+                            notifyBlockedRing(c, a)
+                        }
+                        if(a.repeat == "仅一次" && StorageEnvironment.isUserUnlockedSafe(c)) {
                             val dao = Store.get(c).dao()
                             val stored = dao.alarm(a.id)
                             if(stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled=false))
