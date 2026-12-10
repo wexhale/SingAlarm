@@ -38,6 +38,15 @@ class LaunchIntroTest {
                     val sample = pcm[2 * frame + channel].toDouble()
                     sample * sample
                 }
+            if (style == LaunchStyle.Together) {
+                for (channel in 0..1) {
+                    assertEquals("Together silent before first tick", 0.0, energy(0, 605, channel), 0.0)
+                    for (start in listOf(605, 1199)) {
+                        assertEquals("quiet before tick at $start", 0.0, energy(start - 1, start, channel), 0.0)
+                        assertTrue("tick at $start", energy(start, start + 1, channel) > 0.0)
+                    }
+                }
+            }
             if (style != LaunchStyle.Sequential) {
                 assertEquals("$style quiet gap", 0.0, energy(420, 520, 0) + energy(420, 520, 1), 0.0)
             }
