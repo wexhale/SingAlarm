@@ -17,12 +17,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import kotlin.random.Random
 
 internal const val DEFAULT_BRAND_ANIMATION = false
 internal fun brandAnimationEnabled(prefs: SharedPreferences) =
     prefs.getBoolean(BRAND_LAUNCH_ANIMATION_KEY, DEFAULT_BRAND_ANIMATION)
 
 internal enum class IntroEntry { CreatePending, Prompt, Migrate, OpenApp }
+
+internal fun pickInitialLaunchStyle(random: Random = Random.Default): LaunchStyle =
+    LaunchStyle.entries[random.nextInt(LaunchStyle.entries.size)]
 
 internal fun introEntry(state: String?, existing: Boolean) = when (state) {
     null -> if (existing) IntroEntry.Migrate else IntroEntry.CreatePending
@@ -38,9 +42,11 @@ internal object LaunchIntro {
     // commit() can update the process-local preferences even when its disk write fails.
     private var uncommitted: String? = null
 
-    private fun write(prefs: SharedPreferences, value: String) {
+    private fun write(prefs: SharedPreferences, value: String, style: LaunchStyle? = null) {
         uncommitted = value
-        if (!prefs.edit().putString(KEY, value).commit()) throw IOException("启动状态保存失败")
+        val editor = prefs.edit().putString(KEY, value)
+        if (style != null) editor.putString(LaunchStyle.preference, style.name)
+        if (!editor.commit()) throw IOException("启动状态保存失败")
         uncommitted = null
     }
 
@@ -51,11 +57,16 @@ internal object LaunchIntro {
             val retry = uncommitted
             val state = if (retry == "pending") null else prefs.all[KEY]?.toString()
             val existing = state == null && (prefs.getBoolean("permissionGuideShown", false) ||
+                (retry != "pending" && prefs.contains(LaunchStyle.preference)) ||
                 prefs.getBoolean("practiceInstalled", false) || prefs.contains(BRAND_LAUNCH_ANIMATION_KEY) ||
                 Store.get(context).dao().let { it.alarms().isNotEmpty() || it.tracks().first().isNotEmpty() })
             val decision = LaunchDecision(introEntry(state, existing), brandAnimationEnabled(prefs), LaunchStyle.saved(prefs))
             when (decision.entry) {
-                IntroEntry.CreatePending -> write(prefs, "pending")
+                IntroEntry.CreatePending -> {
+                    val style = if (retry == "pending") decision.style else pickInitialLaunchStyle()
+                    write(prefs, "pending", style)
+                    return@withLock decision.copy(style = style)
+                }
                 IntroEntry.Migrate -> write(prefs, "done")
                 else -> retry?.let { write(prefs, it) }
             }
