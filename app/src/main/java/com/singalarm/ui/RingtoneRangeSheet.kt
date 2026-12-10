@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.*
@@ -31,6 +32,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,28 +71,35 @@ internal fun RingtoneRangeSheet(source: Track, dao: AlarmDao, clipOnlyAllowed: B
             duration = metadata.second.takeIf { it > 0 } ?: -1
         }
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(theme.card), contentColor = Color(theme.foreground)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("选择铃声范围", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            when {
-                duration == 0L -> CircularProgressIndicator(color = ProtoAccent)
-                duration < SHORT_AUDIO_MIN_MS -> {
-                    Text(if (duration < 0) "无法读取音频时长，请检查文件或访问权限" else "音频不足半秒，无法裁剪")
-                    Row {
-                        TextButton(dismiss) { Text("取消") }
-                        if (duration < 0) TextButton({ attempt++ }) { Text("重试") }
-                    }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        CompositionLocalProvider(LocalContentColor provides Color(theme.foreground)) {
+            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(theme.card),
+                Color(theme.background)))).systemBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(52.dp)) {
+                    IconButton(dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.Close, "关闭") }
+                    Text("选择铃声范围", Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
                 }
-                else -> RangeEditor(source, dao, duration, artist, clipOnlyAllowed, dismiss, complete)
+                when {
+                    duration == 0L -> CircularProgressIndicator(color = ProtoAccent)
+                    duration < SHORT_AUDIO_MIN_MS -> {
+                        Text(if (duration < 0) "无法读取音频时长，请检查文件或访问权限" else "音频不足半秒，无法裁剪")
+                        Row {
+                            TextButton(dismiss) { Text("取消") }
+                            if (duration < 0) TextButton({ attempt++ }) { Text("重试") }
+                        }
+                    }
+                    else -> RangeEditor(source, dao, duration, artist, clipOnlyAllowed, dismiss, complete)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RangeEditor(source: Track, dao: AlarmDao, duration: Long, artist: String, clipOnly: Boolean,
+private fun ColumnScope.RangeEditor(source: Track, dao: AlarmDao, duration: Long, artist: String, clipOnly: Boolean,
     dismiss: () -> Unit, complete: (Track, Boolean, Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -150,42 +164,60 @@ private fun RangeEditor(source: Track, dao: AlarmDao, duration: Long, artist: St
     fun move(left: Boolean, value: Long) {
         if (left) start = clampStart(value, end, duration) else end = clampEnd(value, start, duration)
     }
-    Text(if (clipOnly) "选定想用作闹钟的音乐片段" else "先选定铃声范围，再提取跟唱旋律")
-    if (initial.lockedFull) Text("音频不足 5 秒，将使用整首", color = ProtoAccent)
-    OutlinedTextField(name.displayed(defaultName), { edited = it }, Modifier.fillMaxWidth(),
-        enabled = !busy, singleLine = true, label = { Text("片段名称") }, trailingIcon = {
-            if (name.displayed(defaultName).isNotEmpty()) IconButton({ edited = "" }, enabled = !busy) {
-                Icon(Icons.Default.Close, "清除名称")
+    var rename by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+        Text(if (clipOnly) "选定想用作闹钟的音乐片段" else "先选定铃声范围，再提取跟唱旋律",
+            color = Color(LocalAppTheme.current.muted))
+        if (initial.lockedFull) Text("音频不足 5 秒，将使用整首", color = ProtoAccent)
+        Text(formatClipTimestamp(end - start), fontSize = 44.sp, fontFamily = FontFamily.Monospace)
+        Text("已选时长 · ${name.confirmed(defaultName)}", color = Color(LocalAppTheme.current.muted),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RangeWaveform(bars, duration, start, end, if (preview.playing) preview.position else null,
+            !busy && !initial.lockedFull, ::move) { left ->
+            preview.play(rangeAuditionStart(start, end, left))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            RangeNudge("开始", start, Alignment.Start, !busy, { clampStart(it, end, duration) }) { move(true, it) }
+            RangeNudge("结束", end, Alignment.End, !busy, { clampEnd(it, start, duration) }) { move(false, it) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ preview.stop(); start = initial.startMs; end = initial.endMs },
+                modifier = Modifier.weight(1f),
+                enabled = !busy && (start != initial.startMs || end != initial.endMs)) {
+                Text(if (duration > MAX_CLIP_MS) "重置范围" else "重置整首")
             }
-        })
-    RangeWaveform(bars, duration, start, end, if (preview.playing) preview.position else null,
-        !busy && !initial.lockedFull, ::move) { left ->
-        preview.play(rangeAuditionStart(start, end, left))
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        RangeNudge("开始", start, !busy, { clampStart(it, end, duration) }) { move(true, it) }
-        Text("已选 " + formatClipTimestamp(end - start), color = ProtoAccent)
-        RangeNudge("结束", end, !busy, { clampEnd(it, start, duration) }) { move(false, it) }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton({ if (preview.playing) preview.stop() else preview.play(start) }, enabled = !busy) {
-            Icon(if (preview.playing) Icons.Default.Pause else Icons.Default.PlayArrow, null)
-            Text(if (preview.playing) "暂停试听" else "试听选中范围")
+            FilledIconButton({ if (preview.playing) preview.stop() else preview.play(start) },
+                Modifier.size(64.dp), enabled = !busy, colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = ProtoAccent, contentColor = Color(LocalAppTheme.current.background))) {
+                Icon(if (preview.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (preview.playing) "暂停" else "试听")
+            }
+            TextButton({ rename = true }, Modifier.weight(1f), enabled = !busy) { Text("名称") }
         }
-        TextButton({ preview.stop(); start = initial.startMs; end = initial.endMs },
-            enabled = !busy && (start != initial.startMs || end != initial.endMs)) {
-            Text(if (duration > MAX_CLIP_MS) "重置范围" else "重置整首")
-        }
+    }
+    if (rename) {
+        var draft by rememberSaveable { mutableStateOf(name.displayed(defaultName)) }
+        AlertDialog(onDismissRequest = { rename = false }, title = { Text("片段名称") },
+            text = { OutlinedTextField(draft, { draft = it }, singleLine = true,
+                trailingIcon = { IconButton({ draft = "" }) { Icon(Icons.Default.Close, "清除名称") } }) },
+            confirmButton = { TextButton({ edited = draft.trim().ifEmpty { null }; rename = false }) { Text("确定") } },
+            dismissButton = { TextButton({ rename = false }) { Text("取消") } })
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({ if (clipOnly && !busy) submit(false) else dismiss() }, Modifier.weight(1f)) {
             Text(if (busy) "取消导出" else if (clipOnly) "仅裁剪使用" else "取消")
         }
         Button({ submit(true) }, Modifier.weight(1f), enabled = !busy,
-            colors = ButtonDefaults.buttonColors(containerColor = ProtoAccent)) {
+            colors = ButtonDefaults.buttonColors(containerColor = ProtoAccent, contentColor = Color(LocalAppTheme.current.background))) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Text("裁剪并分析")
+            else {
+                Icon(Icons.Default.ContentCut, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("裁剪并分析")
+            }
         }
     }
     duplicate?.let { existing ->
@@ -198,8 +230,9 @@ private fun RangeEditor(source: Track, dao: AlarmDao, duration: Long, artist: St
 }
 
 @Composable
-private fun RangeNudge(label: String, value: Long, enabled: Boolean, clamp: (Long) -> Long, move: (Long) -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun RangeNudge(label: String, value: Long, alignment: Alignment.Horizontal, enabled: Boolean,
+    clamp: (Long) -> Long, move: (Long) -> Unit) {
+    Column(horizontalAlignment = alignment) {
         Text("$label " + formatClipTimestamp(value), style = MaterialTheme.typography.labelMedium)
         Row {
             for (step in listOf(-1000L, 1000L)) {
@@ -224,12 +257,12 @@ private fun RangeWaveform(bars: FloatArray, duration: Long, start: Long, end: Lo
     val latestEnd by rememberUpdatedState(end)
     val update by rememberUpdatedState(move)
     val finish by rememberUpdatedState(audition)
-    Canvas(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(8.dp))
+    Canvas(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp))
         .background(Color(theme.foreground).copy(alpha = .07f)).pointerInput(enabled, duration) {
             if (!enabled) return@pointerInput
             var left = false
             var grabbed = false
-            val inset = 7.dp.toPx()
+            val inset = 9.dp.toPx()
             val span = (size.width - 2 * inset).coerceAtLeast(1f)
             fun x(ms: Long) = inset + span * (ms.toDouble() / duration).toFloat()
             detectHorizontalDragGestures(onDragStart = { down ->
@@ -242,7 +275,7 @@ private fun RangeWaveform(bars: FloatArray, duration: Long, start: Long, end: Lo
                 if (grabbed) update(left, (((change.position.x - inset) / span) * duration.toDouble()).roundToLong())
             }
         }) {
-        val inset = 7.dp.toPx()
+        val inset = 9.dp.toPx()
         val span = size.width - 2 * inset
         fun x(ms: Long) = inset + span * (ms.toDouble() / duration).toFloat()
         val l = x(start)

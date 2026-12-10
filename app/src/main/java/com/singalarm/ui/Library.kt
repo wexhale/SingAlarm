@@ -15,7 +15,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,12 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +49,10 @@ import android.media.AudioFocusRequest
 import com.singalarm.data.*
 import com.singalarm.system.AlarmScheduler
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.unit.Dp
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.singalarm.system.RingActivity
@@ -150,23 +149,6 @@ internal object AnalysisJobs {
     }
 }
 
-private val imports = MutableStateFlow(0)
-
-@Composable
-internal fun LibraryImportButton(dao: AlarmDao) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val item = importDocuments(ctx, dao, listOf(uri)).items.single()
-            if (item.added) imports.value++
-            else if (item.track == null) Toast.makeText(ctx, "读取失败：" + item.name, Toast.LENGTH_LONG).show()
-            else Toast.makeText(ctx, "该音频已在铃声库中", Toast.LENGTH_LONG).show()
-        }
-    }
-    IconButton({ picker.launch(arrayOf("audio/*")) }) { Icon(Icons.Default.FileUpload, "导入音频", tint = ProtoAccent) }
-}
-
 internal fun libraryHeaderCountText(picking: Boolean, matches: Int, selected: Int) =
     if (picking) "已选 ${selected} 首" else "共 ${matches} 首"
 
@@ -248,6 +230,8 @@ internal fun Library(
     dao: AlarmDao,
     tracks: List<Track>,
     defaultUri: String,
+    side: Dp,
+    onBack: () -> Unit,
     defaultChanged: (String) -> Unit
 ) {
     val theme = LocalAppTheme.current
@@ -262,7 +246,12 @@ internal fun Library(
     var rangeSource by remember { mutableStateOf<Track?>(null) }
     var renaming by remember { mutableStateOf<Track?>(null) }
     var importing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { imports.collect { query = "" } }
+    var tab by rememberSaveable { mutableStateOf(initialLibraryTab(tracks)) }
+    var importMenuOpen by rememberSaveable { mutableStateOf(false) }
+    fun imported(count: Int) {
+        tab = tabAfterImport(tab, count)
+        if (count > 0) query = ""
+    }
     val progress by TrackAnalysis.progress.collectAsState()
     val coordinator = remember(ctx) { RingtoneAnalysisCoordinator.get(ctx) }
     LaunchedEffect(tracks) { AnalysisJobs.finishReady(ctx, tracks) }
@@ -327,7 +316,10 @@ internal fun Library(
     rangeSource?.let { source ->
         RingtoneRangeSheet(source, dao, clipOnlyAllowed = false, dismiss = { rangeSource = null }) { clip, analyze, created ->
             rangeSource = null
-            if (!created) query = clip.name
+            if (!created) {
+                query = clip.name
+                tab = initialLibraryTab(listOf(clip))
+            }
             if (analyze && clip.status != "就绪") {
                 if (created) AnalysisJobs.startNewClip(ctx, dao, clip)
                 else scope.launch { coordinator.startLibrary(clip.uri) }
@@ -365,7 +357,7 @@ internal fun Library(
         val visible = impacts.filter { it.willClose || it.cancelNap || it.alarm.id == ringingId }
         val action = if (visible.any { it.willClose }) "删除并关闭闹钟" else "删除"
         val title = if (remove) "从铃声库移除 ${batch.size} 首歌曲？" else "删除「${batch.single().name}」的分析？"
-        SingAlarmDialog(title, listOf(DialogAction("取消") { confirmation = null }, DialogAction(action) {
+        SingAlarmDialog(title, listOf(DialogAction("取消") { confirmation = null }, DialogAction(action, danger = true) {
             confirmation = null
             deleting = true
             scope.launch {
@@ -418,13 +410,13 @@ internal fun Library(
         }) { confirmation = null }
     }
 
-    val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    fun importUris(uris: List<Uri>) {
         if (uris.isNotEmpty()) scope.launch {
             importing = true
             try {
                 val batch = importDocuments(ctx, dao, uris)
                 val added = batch.items.count { it.added }
-                if (added > 0) imports.value++
+                imported(added)
                 val message = buildString {
                     append("已导入 $added 首")
                     val skipped = batch.items.count { it.track != null && !it.added }
@@ -438,11 +430,16 @@ internal fun Library(
         }
     }
 
+    val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::importUris)
+    val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importUris(listOf(uri))
+    }
+
     suspend fun importDeviceAudio() {
         importing = true
         try {
             val (added, skipped) = scanDeviceAudio(ctx, dao, tracks)
-            if (added > 0) imports.value++
+            imported(added)
             val message = "已导入 $added 首" + if (skipped > 0) "，跳过 $skipped 首重复" else ""
             Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
@@ -492,220 +489,151 @@ internal fun Library(
     val ready = matches.filter { it.status == "就绪" }
     val pending = matches.filter { it.status != "就绪" }
 
+    val visible = if (tab == LibraryTab.READY) ready else pending
+    val visibleUris = visible.map { it.uri }
+    fun exitManagement() {
+        if (!deleting) {
+            selected = emptySet()
+            picking = false
+        }
+    }
+    BackHandler(picking) { exitManagement() }
+    LaunchedEffect(tracks) { selected = selected.intersect(tracks.map { it.uri }.toSet()) }
+    if (importMenuOpen) LibraryImportDialog(
+        onScan = { importMenuOpen = false; oneClickImport() },
+        onFile = { importMenuOpen = false; singlePicker.launch(arrayOf("audio/*")) },
+        onDismiss = { importMenuOpen = false }
+    )
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(libraryHeaderCountText(picking, matches.size, selected.size),
-                color = if (picking) Color(theme.foreground) else muted, fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (picking) TextButton({ selected = matches.map { it.uri }.toSet() }, enabled = !deleting && matches.isNotEmpty()) {
-                    Text(if (query.isNotBlank()) "全选搜索结果" else "全选")
+        if (picking) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(::exitManagement, enabled = !deleting) { Icon(Icons.Default.Close, "退出管理") }
+                Text(libraryHeaderCountText(true, matches.size, selected.size), Modifier.weight(1f))
+                TextButton({ selected = toggleTabSelectAll(selected, visibleUris) }, enabled = !deleting && visible.isNotEmpty()) {
+                    Text(if (visible.isNotEmpty() && selected.containsAll(visibleUris)) "取消全选" else "全选")
                 }
-                OutlinedButton(onClick = { picking = !picking; selected = emptySet() }, enabled = !deleting,
-                    shape = CircleShape, border = BorderStroke(1.dp, ProtoAccent.copy(alpha = 0.35f)),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = ProtoAccent.copy(alpha = 0.10f), contentColor = ProtoAccent),
-                    contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    if (!picking) {
-                        Icon(Icons.Default.FormatListBulleted, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(if (picking) "取消" else "管理")
-                }
+                TextButton(::exitManagement, enabled = !deleting) { Text("取消") }
+            }
+        } else AppHeader("铃声库", side, onBack, {}, {}) {
+            IconButton({ importMenuOpen = true }, enabled = !importing) {
+                if (importing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.FileUpload, "导入音频", tint = ProtoAccent)
             }
         }
-        BasicTextField(
-            query, { value ->
-                query = value
-                selected = selected.intersect(matchingTracks(tracks, value).map { it.uri }.toSet())
-            },
-            Modifier.fillMaxWidth()
-                .background(Color(theme.foreground).copy(alpha = 8 / 255f), shape)
-                .border(1.dp, Color(theme.border), shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            enabled = !deleting,
-            singleLine = true,
-            textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(theme.accent)),
-            decorationBox = { inner ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("输入关键词", color = Color(theme.muted), fontSize = 16.sp)
-                        inner()
-                    }
-                    Icon(Icons.Default.Search, "搜索歌曲或歌手", Modifier.size(20.dp), tint = muted)
-                }
-            }
-        )
-        Spacer(Modifier.height(10.dp))
-        if (!picking) Row(
-            Modifier.fillMaxWidth().clip(shape)
-                .background(Color(theme.foreground).copy(alpha = 13 / 255f), shape)
-                .border(1.dp, Color(theme.border), shape)
-                .clickable(enabled = !importing) { oneClickImport() }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(Icons.Default.FileUpload, null, Modifier.size(20.dp), tint = muted)
-            Text("一键导入本地音频", Modifier.weight(1f), color = Color(theme.foreground), fontSize = 15.sp)
-            if (importing) CircularProgressIndicator(Modifier.size(18.dp), color = ProtoAccent, strokeWidth = 2.dp)
-            else Text("导入", color = ProtoAccent, fontSize = 14.sp)
-        }
-        Spacer(Modifier.height(4.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val viewport = maxHeight
-            val density = LocalDensity.current
-            var used by remember { mutableStateOf(0.dp) }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Column(Modifier.onSizeChanged { used = with(density) { it.height.toDp() } }) {
-                    Text(
-                        "已分析", Modifier.padding(top = 14.dp, bottom = 8.dp),
-                        color = Color(theme.foreground), fontSize = 16.sp, fontWeight = FontWeight.Bold
-                    )
-                    ready.forEach { track ->
-                        val active = playing == track.uri
-                        val card = RoundedCornerShape(16.dp)
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
-                                .background(
-                                    Brush.linearGradient(
-                                        if (active) listOf(Color(theme.accent).copy(alpha = 25 / 255f), Color(theme.muted).copy(alpha = 18 / 255f))
-                                        else listOf(Color(theme.foreground).copy(alpha = 13 / 255f), Color(theme.muted).copy(alpha = 9 / 255f))
-                                    )
-                                )
-                                .border(1.dp, if (active) Color(theme.accent).copy(alpha = 85 / 255f) else Color(theme.border).copy(alpha = 34 / 255f), card)
-                                .combinedClickable(
-                                    onClick = { if (picking) toggle(track.uri) else play(track) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (picking) toggle(track.uri) else menu = track
-                                    },
-                                    onLongClickLabel = "歌曲管理"
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LibrarySpectrum(track.name, active)
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(
-                                    track.name, fontSize = 16.sp, color = Color(theme.foreground),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    track.artist.ifBlank { "本地音频" } + " · " + formatDuration(track.durationMs),
-                                    fontSize = 12.sp, color = muted
-                                )
-                            }
-                            if (picking) Checkbox(track.uri in selected, null) else IconButton({ play(track) }) {
-                                Icon(
-                                    if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    (if (active) "暂停" else "试听") + track.name,
-                                    tint = Color(theme.accent)
-                                )
-                            }
+        Column(Modifier.fillMaxSize().padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(2.dp))
+            BasicTextField(query, { query = it }, Modifier.fillMaxWidth()
+                .background(Color(theme.card), shape).border(1.dp, Color(theme.border), shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp), singleLine = true,
+                textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(ProtoAccent),
+                decorationBox = { inner ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = muted)
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) Text("搜索歌曲或歌手", color = muted)
+                            inner()
                         }
-                        Spacer(Modifier.height(10.dp))
+                        if (query.isNotEmpty()) Icon(Icons.Default.Close, "清空搜索",
+                            Modifier.size(24.dp).clickable { query = "" }, tint = muted)
                     }
-                    Text(
-                        "未分析", Modifier.padding(top = 8.dp, bottom = 8.dp),
-                        color = Color(theme.foreground), fontSize = 16.sp, fontWeight = FontWeight.Bold
-                    )
-                    pending.forEach { track ->
-                        val busy = track.status == "分析中" || track.status == "等待分析"
-                        val card = RoundedCornerShape(16.dp)
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 74.dp).clip(card)
-                                .background(Brush.linearGradient(listOf(Color(theme.foreground).copy(alpha = 13 / 255f), Color(theme.muted).copy(alpha = 9 / 255f))))
-                                .border(1.dp, Color(theme.border).copy(alpha = 34 / 255f), card)
-                                .combinedClickable(
-                                    onClick = { if (picking) toggle(track.uri) else startAnalysis(track) },
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (picking) toggle(track.uri) else menu = track
-                                    },
-                                    onLongClickLabel = "歌曲管理"
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LibrarySpectrum(track.name, false)
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(
-                                    track.name, fontSize = 16.sp, color = Color(theme.foreground),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(track.artist.ifBlank { "本地音频" } + " · " + formatDuration(track.durationMs), fontSize = 12.sp, color = muted)
-                                if (busy) {
-                                    val percent = progress[track.uri]
-                                    Text(
-                                        if (percent != null) "分析进度 $percent%" else "正在分析…",
-                                        fontSize = 11.sp, color = Color(theme.pending)
-                                    )
+                })
+            Row(Modifier.fillMaxWidth().background(Color(theme.foreground).copy(alpha = .06f), RoundedCornerShape(14.dp)).padding(4.dp)) {
+                LibraryTab.values().forEach { target ->
+                    val active = target == tab
+                    Box(Modifier.weight(1f).clip(shape)
+                        .then(if (active) Modifier.background(Color(theme.card)).border(1.dp, Color(theme.border), shape) else Modifier)
+                        .clickable { tab = target }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                        Text(if (target == LibraryTab.READY) "已分析 ${ready.size}" else "待分析 ${pending.size}",
+                            color = if (active) ProtoAccent else muted)
+                    }
+                }
+            }
+            if (!picking) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(libraryHeaderCountText(false, matches.size, 0), Modifier.weight(1f), color = muted)
+                OutlinedButton({ stop(); picking = true }, shape = CircleShape) { Text("管理") }
+            }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (visible.isEmpty()) item { Text("暂无匹配的歌曲", Modifier.padding(16.dp), color = muted) }
+                items(visible, key = { it.uri }) { track ->
+                    val active = playing == track.uri
+                    val analyzed = track.status == "就绪"
+                    val percent = progress[track.uri]
+                    val busy = track.status == "等待分析" || track.status == "分析中"
+                    val card = RoundedCornerShape(16.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(card)
+                        .background(if (active) ProtoAccent.copy(alpha = .12f) else Color(theme.card))
+                        .border(1.dp, if (active) ProtoAccent else Color(theme.border), card)
+                        .combinedClickable(onClick = {
+                            if (picking) toggle(track.uri) else if (analyzed) play(track) else startAnalysis(track)
+                        }, onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (picking) toggle(track.uri) else menu = track
+                        }, onLongClickLabel = "歌曲管理").padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        LibrarySpectrum(track.name, active, !analyzed && track.status != "分析中")
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(theme.foreground))
+                            val prefix = if (active) "试听中 %02d:%02d · ".format(elapsed / 60000, elapsed / 1000 % 60) else ""
+                            Text(prefix + track.artist.ifBlank { "本地音频" } + " · " + formatDuration(track.durationMs),
+                                color = if (active) ProtoAccent else muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val status = when (track.status) {
+                                "分析中" -> percent?.let { "分析进度 $it%" } ?: "正在分析…"
+                                "等待分析" -> "等待分析…"
+                                "分析失败" -> "上次分析失败"
+                                else -> null
+                            }
+                            if (status != null) Text(status, color = Color(theme.pending), fontSize = 12.sp)
+                        }
+                        when {
+                            picking -> Checkbox(track.uri in selected, null)
+                            analyzed -> IconButton({ play(track) }) {
+                                Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    if (active) "暂停" else "试听", tint = ProtoAccent)
+                            }
+                            track.status == "分析中" && percent != null -> {
+                                val color = Color(theme.pending)
+                                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+                                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
+                                        drawCircle(color.copy(alpha = .22f), style = stroke)
+                                        drawArc(color, -90f, percent.coerceIn(0, 100) * 3.6f, false, style = stroke)
+                                    }
+                                    Text("$percent", color = color, fontSize = 10.sp)
                                 }
                             }
-                            if (picking) Checkbox(track.uri in selected, null) else if (busy) {
-                                CircularProgressIndicator(
-                                    Modifier.size(22.dp).padding(end = 6.dp),
-                                    color = Color(theme.pending), strokeWidth = 2.dp
-                                )
-                            } else {
-                                TextButton(
-                                    onClick = { startAnalysis(track) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) { Text("分析", color = ProtoAccent, fontSize = 14.sp) }
-                            }
+                            busy -> CircularProgressIndicator(Modifier.size(20.dp), color = Color(theme.pending), strokeWidth = 2.dp)
+                            else -> TextButton({ startAnalysis(track) }) { Text("分析", color = ProtoAccent) }
                         }
-                        Spacer(Modifier.height(10.dp))
                     }
-                }
-                if (pending.isEmpty()) {
-                    val remaining = (viewport - used).coerceAtLeast(120.dp)
-                    Box(Modifier.fillMaxWidth().height(remaining), contentAlignment = Alignment.Center) {
-                        Text("暂无匹配的待分析音频", color = muted, fontSize = 14.sp)
-                    }
-                }
-                tracks.find { it.uri == playing }?.let {
-                    Text(
-                        "试听 · " + it.name + "　%d:%02d".format(elapsed / 60000, elapsed / 1000 % 60),
-                        color = muted, fontSize = 13.sp
-                    )
                 }
             }
-        }
-        if (picking) {
-            val batch = matches.filter { it.uri in selected }
-            Button({ previewBatch(batch, true) }, Modifier.fillMaxWidth(), enabled = batch.isNotEmpty() && !deleting) {
-                Text("删除（${batch.size}）")
+            if (picking) Button({ previewBatch(tracks.filter { it.uri in selected }, true) }, Modifier.fillMaxWidth(),
+                enabled = selected.isNotEmpty() && !deleting,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8A80), contentColor = Color(0xFF1A0806))) {
+                Text("删除（${selected.size}）")
             }
         }
     }
 
-    menu?.let { track ->
-        val readyTrack = track.status == "就绪"
-        val actions = buildList {
-            if (readyTrack && track.isClip) {
-                add(DialogAction("设为默认") {
-                    menu = null
-                    scope.launch { coordinator.selectDefault(track.uri); defaultChanged(track.uri) }
-                })
-                add(DialogAction("试唱") {
-                    menu = null
+    menu?.let { original ->
+        val track = tracks.firstOrNull { it.uri == original.uri }
+        if (track != null) LibraryTrackMenu(track, { action ->
+            menu = null
+            when (action) {
+                TrackMenuAction.DEFAULT -> scope.launch { coordinator.selectDefault(track.uri); defaultChanged(track.uri) }
+                TrackMenuAction.TRIAL -> {
                     stop()
                     val seconds = Prefs.shared(ctx).getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)
                     RingActivity.preview(ctx, Alarm(ringUri = track.uri, singing = true, targetSeconds = seconds))
-                })
+                }
+                TrackMenuAction.RENAME -> renaming = track
+                TrackMenuAction.ANALYZE, TrackMenuAction.REANALYZE -> startAnalysis(track)
+                TrackMenuAction.CANCEL_ANALYSIS -> scope.launch { AnalysisJobs.cancel(ctx, coordinator, track.uri) }
+                TrackMenuAction.DELETE_ANALYSIS -> previewDeletion(track, false)
+                TrackMenuAction.REMOVE -> previewDeletion(track, true)
             }
-            if (track.isClip) add(DialogAction("重命名") { menu = null; renaming = track })
-            if (track.status == "分析中" || track.status == "等待分析") {
-                add(DialogAction("取消分析") { menu = null; scope.launch { AnalysisJobs.cancel(ctx, coordinator, track.uri) } })
-            } else {
-                add(DialogAction(if (readyTrack) "重新分析" else "分析") { menu = null; startAnalysis(track) })
-            }
-            if (readyTrack) add(DialogAction("删除已分析") { menu = null; previewDeletion(track, false) })
-            add(DialogAction("从列表中删除") { menu = null; previewDeletion(track, true) })
-            add(DialogAction("取消") { menu = null })
-        }
-        SingAlarmDialog(track.name, actions) { menu = null }
+        }) { menu = null }
     }
     renaming?.let { track ->
         var name by rememberSaveable(track.uri) { mutableStateOf(track.name) }
@@ -723,7 +651,7 @@ internal fun Library(
 }
 
 @Composable
-private fun LibrarySpectrum(name: String, playing: Boolean) {
+private fun LibrarySpectrum(name: String, playing: Boolean, dimmed: Boolean) {
     val theme = LocalAppTheme.current
     val phase = if (playing) {
         val animation = rememberInfiniteTransition(label = "试听频谱")
@@ -737,7 +665,7 @@ private fun LibrarySpectrum(name: String, playing: Boolean) {
             val scale = if (playing) .62 + .38 * kotlin.math.cos(phase + i * .7) else 1.0
             val height = (size.height * (.2 + .7 * kotlin.math.abs(kotlin.math.sin((i + 1) * (name.length + .8)))) * scale).toFloat()
             drawRoundRect(
-                Brush.verticalGradient(listOf(Color(theme.accent), Color(theme.muted))),
+                Brush.verticalGradient(listOf(Color(if (dimmed) theme.muted else theme.accent), Color(theme.muted))),
                 androidx.compose.ui.geometry.Offset(i * 4.8.dp.toPx(), (size.height - height) / 2),
                 androidx.compose.ui.geometry.Size(3.dp.toPx(), height),
                 androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())

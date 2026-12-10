@@ -356,7 +356,7 @@ fun AlarmApp(foregroundEntry: Int) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         val permissionGuide = page == "首次授权"
         val headerTitle = if (permissionGuide) "权限管理" else page
-        if (page == "关于") AboutHeader { back() } else AppHeader(headerTitle, side, onBack={back()}, onAdd={
+        if (page == "关于") AboutHeader { back() } else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd={
             resetEditor()
             draft = newAlarmDraft(LocalTime.now(), defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
@@ -370,7 +370,6 @@ fun AlarmApp(foregroundEntry: Int) {
             else save(draft.copy(skipAt=0),true)
         },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
             action={
-                if (page == "铃声库") LibraryImportButton(dao)
                 if (page == "默认铃声" || page == "闹钟铃声") {
                     OutlinedButton(
                         onClick = { libraryOrigin = page; page = "铃声库" },
@@ -392,8 +391,8 @@ fun AlarmApp(foregroundEntry: Int) {
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(page=="铃声库" || isRingtone) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal=if(root || editorPage) side else if(page=="预览") 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
-                .padding(top=if(root || editorPage || page=="预览") 0.dp else 20.dp)) {
+                .padding(horizontal=if(root || editorPage) side else if(page=="预览" || page=="铃声库") 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
+                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库") 0.dp else 20.dp)) {
                 when(page) {
                     "闹钟" -> {
                         if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
@@ -484,7 +483,9 @@ fun AlarmApp(foregroundEntry: Int) {
                             RingtoneGroups(dao, tracks, ::choose, row)
                         }
                     }
-                    "铃声库" -> Library(dao,tracks,defaultUri){ }
+                    "铃声库" -> if (loadedTracks != null) {
+                        Library(dao, tracks, defaultUri, side, ::back) { defaultUri = it }
+                    } else CircularProgressIndicator()
                     "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{
                         if (it == "铃声库") libraryOrigin = "设置"
                         page = it
