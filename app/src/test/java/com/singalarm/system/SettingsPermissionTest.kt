@@ -8,6 +8,18 @@ import org.junit.Test
 class SettingsPermissionTest {
     private val all = AlarmAccess(notifications = true, exact = true, microphone = true)
 
+    @Test fun channelAndAppSwitchIndependentlyGateLegacyNotificationAccess() {
+        val granted = PermissionGrantState.GRANTED
+        val denied = PermissionGrantState.DENIED
+        val states = AlarmPermissionStates(granted, granted, PermissionGrantState.NOT_APPLICABLE, granted, denied, denied)
+        assertTrue(states.access().notifications)
+        assertTrue(states.access().fullScreenIntent)
+        assertFalse(states.access().microphone)
+        assertFalse(states.copy(channel = denied).access().notifications)
+        assertFalse(states.copy(notifications = denied).access().notifications)
+        assertFalse(states.copy(fullScreen = denied).access().fullScreenIntent)
+    }
+
     @Test fun fullScreenAccessIsRecommendedAndAllowsRestoreWhenMissing() {
         val partial = all.copy(fullScreenIntent = false)
         assertTrue(all.recommendedMissing().isEmpty())

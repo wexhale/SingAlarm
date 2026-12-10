@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.*
 import com.singalarm.data.*
+import com.singalarm.system.OemCompatibility
+import com.singalarm.system.OemSettingsNavigator
 import com.singalarm.system.SingingSettings
 import com.singalarm.system.RING_CHANNEL_ID
 import com.singalarm.system.ensureRingChannel
@@ -350,11 +352,12 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return remember(ctx,resumed,refresh) {
-        val access = com.singalarm.system.AlarmAccess.read(ctx)
+        val access = com.singalarm.system.AlarmAccess.states(ctx)
+        val granted = com.singalarm.system.PermissionGrantState.GRANTED
         val notifications = ctx.getSystemService(NotificationManager::class.java)
         val importance = notifications.ensureRingChannel().importance
         buildMap {
-            put("允许通知", PermissionStatus(notifications.areNotificationsEnabled()))
+            put("允许通知", PermissionStatus(access.notifications == granted))
             put("闹钟响铃", PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, when (importance) {
                 NotificationManager.IMPORTANCE_NONE -> "已关闭"
                 NotificationManager.IMPORTANCE_MIN -> "最低"
@@ -364,10 +367,10 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
                 NotificationManager.IMPORTANCE_MAX -> "最高"
                 else -> "查看设置"
             }))
-            if(Build.VERSION.SDK_INT>=34) put("允许全屏通知", PermissionStatus(access.fullScreenIntent))
-            put("闹钟和提醒", PermissionStatus(access.exact))
-            put("麦克风", PermissionStatus(access.microphone))
-            put("忽略电池优化", PermissionStatus(ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)))
+            if(Build.VERSION.SDK_INT>=34) put("允许全屏通知", PermissionStatus(access.fullScreen == granted))
+            put("闹钟和提醒", PermissionStatus(access.exact == granted))
+            put("麦克风", PermissionStatus(access.microphone == granted))
+            put("忽略电池优化", PermissionStatus(access.battery == granted))
             put(audioPermissionName, PermissionStatus(ctx.checkSelfPermission(audioReadPermission)==PackageManager.PERMISSION_GRANTED))
         }
     }
@@ -381,7 +384,11 @@ internal fun Permissions(firstLaunch: Boolean){
     val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     val statuses = permissionStatuses(revision)
     val uri=Uri.parse("package:${ctx.packageName}")
-    fun details(){activity.openPermissionSettings(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,uri))}
+    val family = OemCompatibility.detectFamily(Build.MANUFACTURER, Build.BRAND)
+    fun details() {
+        runCatching { activity.openPermissionSettings(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) }
+            .onFailure { android.widget.Toast.makeText(ctx, "无法打开系统设置，请手动前往系统设置", android.widget.Toast.LENGTH_SHORT).show() }
+    }
     fun request(permission: String) {
         val prefs = Prefs.shared(ctx)
         val asked = "requested:$permission"
@@ -412,9 +419,9 @@ internal fun Permissions(firstLaunch: Boolean){
     }
     Spacer(Modifier.height(20.dp))
     val purposes = mapOf("麦克风" to "跟唱解锁时录音", "允许通知" to "应用通知总开关",
-        "闹钟响铃" to "荣耀手机要让响铃页覆盖锁屏，必须开启「横幅通知」。点此进入「提醒方式」，同时开启「锁屏通知」，并关闭「静默通知」。",
+        "闹钟响铃" to OemCompatibility.ringChannelGuidance(family),
         "闹钟和提醒" to "允许设置精确闹钟，按设定时间响铃", "允许全屏通知" to "允许闹钟到点时自动打开锁屏响铃页",
-        "忽略电池优化" to "允许应用在后台运行时忽略电池优化", audioPermissionName to "从设备音乐库导入铃声")
+        "忽略电池优化" to "Android 官方电池优化设置，与厂商后台启动管理相互独立。", audioPermissionName to "从设备音乐库导入铃声")
     Column(panel) {
     statuses.entries.forEachIndexed { index, (name, status) ->
         val granted = status.ready
@@ -438,26 +445,14 @@ internal fun Permissions(firstLaunch: Boolean){
         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         PermissionItem(name, purposes.getValue(name), status.label, permissionTint(status), activate)
     }
-    if (Build.MANUFACTURER.equals("HONOR", ignoreCase = true) || Build.BRAND.equals("HONOR", ignoreCase = true)) {
+    remember(family, ctx) { OemCompatibility.backgroundGuide(family, ctx.packageName) }?.let { guide ->
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        var showManualPath by rememberSaveable { mutableStateOf(false) }
-        val openStartupSettings = {
-            val intent = Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER")
-                .setPackage("com.hihonor.systemmanager")
-            try {
-                activity.openPermissionSettings(intent)
-                showManualPath = false
-            } catch (_: ActivityNotFoundException) {
-                showManualPath = true
-            } catch (_: SecurityException) {
-                showManualPath = true
-            }
+        var manual by rememberSaveable { mutableStateOf(false) }
+        PermissionItem(guide.title, if (manual) "${guide.guidance}\n${guide.manualPath}" else guide.guidance,
+            "需手动确认", MaterialTheme.colorScheme.primary) {
+            manual = !OemSettingsNavigator.tryOpen(ctx, guide.candidateIntents, activity::openPermissionSettings)
         }
-        val name = "应用启动管理（荣耀）"
-        val manualPath = "请在手机设置中搜索「应用启动管理」。"
-        val guidance = "找到「跟唱闹钟」，改为手动管理，开启「允许自启动」和「允许后台活动」。在最近任务中锁定闹钟卡片，避免一键清理中断响铃。"
-        val description = if (showManualPath) "$manualPath\n$guidance" else guidance
-        PermissionItem(name, description, "去设置", MaterialTheme.colorScheme.primary, openStartupSettings)
+        if (manual) Choice("打开应用详情") { details() }
     }
     }
     Spacer(Modifier.height(14.dp))
@@ -478,8 +473,8 @@ private fun PermissionItem(name: String, purpose: String, badge: String, tint: C
         "麦克风" -> Icons.Outlined.Mic
         "忽略电池优化" -> Icons.Outlined.BatteryChargingFull
         "允许全屏通知" -> Icons.Outlined.Fullscreen
-        "应用启动管理（荣耀）" -> Icons.Outlined.Settings
-        else -> Icons.Outlined.LibraryMusic
+        audioPermissionName -> Icons.Outlined.LibraryMusic
+        else -> Icons.Outlined.Settings
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = activate).padding(16.dp),

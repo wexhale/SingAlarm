@@ -11,6 +11,24 @@ import java.time.*
 import java.util.TimeZone
 
 class AlarmSchedulerTest {
+    @Test fun failedRepeatReservationConsumesTriggerButKeepsCurrentRevision() {
+        val alarm = Alarm(id = 3, revision = 7, singing = true, repeat = "每天")
+        val row = ScheduleRecord.fromAlarm(alarm, 100L, null, 0)
+        var revoked = false
+        val fired = row.consumeTrigger(false, 200L, { false }) { revoked = true }
+        assertTrue(revoked)
+        assertFalse(fired.matchesTrigger(false, 100L, alarm.revision))
+        assertEquals(row.alarm(), fired.alarm())
+        assertNull(fired.nextTriggerAtMillis)
+    }
+
+    @Test fun consumedOneShotNeedsNoPermissionForAnotherReservation() {
+        val alarm = Alarm(repeat = "仅一次", singing = true)
+        val row = ScheduleRecord.fromAlarm(alarm, 100L, null, 0)
+        val fired = row.consumeTrigger(false, null, { error("unexpected reservation") }) { fail() }
+        assertEquals(alarm.revision, fired.consumedRevision)
+    }
+
     private fun instant(s:String)=Instant.parse(s).toEpochMilli()
     private fun zone(name:String,body:()->Unit) {
         val old=TimeZone.getDefault()
