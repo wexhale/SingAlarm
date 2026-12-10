@@ -27,6 +27,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.*
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.font.*
@@ -38,9 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class LaunchStyle(val label: String, val drawStart: Int, val drawEnd: Int, val flashStart: Int, val clockSeconds: Int) {
-    Ring("圆环时钟", 0, 3000, 3000, 3),
-    Together("时钟与波形同步", 0, 1500, 2000, 2),
-    Sequential("先时钟后波形", 1100, 2700, 3180, 1);
+    Ring("圆环时钟", 0, 2000, 2000, 2),
+    Together("时钟与波形同步", 0, 1500, 1780, 2),
+    Sequential("先时钟后波形", 1100, 2700, 2980, 1);
 
     companion object {
         const val preference = "brandLaunchStyle"
@@ -52,10 +58,10 @@ internal enum class LaunchStyle(val label: String, val drawStart: Int, val drawE
 internal class BrandTiming(val style: LaunchStyle) {
     val drawStart = style.drawStart
     private val drawEnd = style.drawEnd
-    private val titleStart = style.flashStart + 320
-    private val titleEnd = titleStart + 320
-    private val shineEnd = titleEnd + 450
-    private val holdEnd = shineEnd + 800
+    val titleStart = style.flashStart + 320
+    val titleEnd = titleStart + 320
+    val shineEnd = titleEnd + 450
+    val holdEnd = shineEnd + 1200
     val duration = holdEnd + 100
 
     private fun phase(time: Float, from: Int, to: Int) =
@@ -89,13 +95,33 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, style: LaunchStyl
     val timing = remember(style) { BrandTiming(style) }
     val clock = remember { Animatable(0f) }
     val onFinish by rememberUpdatedState(finish)
-    LaunchedEffect(active, splashGone) {
-        if (active && splashGone) {
-            clock.animateTo(timing.duration.toFloat(), tween(timing.duration, easing = LinearEasing))
-            onFinish()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sound = remember(active, splashGone, style, lifecycle) { LaunchSoundPlayer(context) }
+    DisposableEffect(sound) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) sound.stopAndRelease()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            sound.stopAndRelease()
         }
     }
-    val homepage by remember(active) { derivedStateOf { !active || timing.entrance(clock.value) > 0f } }
+    LaunchedEffect(active, splashGone, style, sound) {
+        if (active && splashGone) {
+            try {
+                clock.snapTo(0f)
+                withContext(Dispatchers.Default) { sound.prepare(style) }
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) sound.play()
+                clock.animateTo(timing.duration.toFloat(), tween(timing.duration, easing = LinearEasing))
+                onFinish()
+            } finally {
+                sound.stopAndRelease()
+            }
+        }
+    }
+    val homepage by remember(active, timing) { derivedStateOf { !active || timing.entrance(clock.value) > 0f } }
     Box(Modifier.fillMaxSize().background(Color(theme.background))) {
         if (active) {
             BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - timing.entrance(clock.value) }) {
