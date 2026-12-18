@@ -110,6 +110,7 @@ fun AlarmApp(foregroundEntry: Int) {
     val tracks = loadedTracks.orEmpty()
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf(if (prefs.getBoolean("permissionGuideShown", false)) "闹钟" else "首次授权") }
+    var aboutDocument by rememberSaveable { mutableStateOf<AboutDocument?>(null) }
     var draft by rememberSaveable { mutableStateOf(Alarm()) }
     var libraryOrigin by rememberSaveable { mutableStateOf("设置") }
     var repeatDraft by rememberSaveable { mutableStateOf(Alarm()) }
@@ -340,6 +341,10 @@ fun AlarmApp(foregroundEntry: Int) {
         "识别参数" -> "设置"
         "新增闹钟", "编辑闹钟", "设置" -> "闹钟"
         "铃声库" -> resolveLibraryBackTarget(libraryOrigin)
+        "关于文档" -> {
+            aboutDocument = null
+            "关于"
+        }
         "默认铃声", "预览", "权限管理", "关于" -> "设置"
         "响铃日历" -> "重复"
         else -> if (draft.id == 0L) "新增闹钟" else "编辑闹钟"
@@ -349,14 +354,16 @@ fun AlarmApp(foregroundEntry: Int) {
     val editorPage = page == "新增闹钟" || page == "编辑闹钟"
     val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置", "权限管理", "首次授权", "关于" -> MaterialTheme.colorScheme.background
+        "设置", "权限管理", "首次授权", "关于", "关于文档" -> MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         val permissionGuide = page == "首次授权"
         val headerTitle = if (permissionGuide) "权限管理" else page
-        if (page == "关于") AboutHeader { back() } else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd={
+        if (page == "关于") AboutHeader("关于 SingAlarm") { back() }
+        else if (page == "关于文档") AboutHeader(aboutDocument?.title ?: "关于 SingAlarm") { back() }
+        else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd={
             resetEditor()
             draft = newAlarmDraft(LocalTime.now(), defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
@@ -385,14 +392,15 @@ fun AlarmApp(foregroundEntry: Int) {
                 }
             })
         val isRingtone = page=="闹钟铃声" || page=="默认铃声"
+        val isAboutDoc = page=="关于文档"
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportHeight=maxHeight
-            key(page) { Column(Modifier.fillMaxSize()
+            key(page, aboutDocument) { Column(Modifier.fillMaxSize()
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
-                .then(if(page=="铃声库" || isRingtone) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal=if(root || editorPage) side else if(page=="预览" || page=="铃声库") 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
-                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库") 0.dp else 20.dp)) {
+                .then(if(page=="铃声库" || isRingtone || isAboutDoc) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal=if(root || editorPage) side else if(page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
+                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else 20.dp)) {
                 when(page) {
                     "闹钟" -> {
                         if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
@@ -499,9 +507,13 @@ fun AlarmApp(foregroundEntry: Int) {
                         Permissions(firstLaunch = permissionGuide)
                         if (permissionGuide) TextButton(onClick = { back() }) { Text("进入闹钟") }
                     }
-                    "关于" -> AboutScreen()
+                    "关于" -> AboutScreen { doc ->
+                        aboutDocument = doc
+                        page = "关于文档"
+                    }
+                    "关于文档" -> aboutDocument?.let { AboutDocumentScreen(it) }
                 }
-                if(page!="铃声库") Spacer(Modifier.height(16.dp))
+                if(page!="铃声库" && !isAboutDoc) Spacer(Modifier.height(16.dp))
             } }
         }
         if(page=="识别参数") Button(onClick={

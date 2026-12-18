@@ -245,11 +245,6 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
     link("权限管理", Icons.Outlined.Shield,
         if (pending == 0) "全部正常" else "${pending} 项待处理", if (pending == 0) accent else Color(theme.pending)){open("权限管理")}
     divider()
-    val version = remember(ctx) { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName.orEmpty() }
-    link("检查更新", Icons.Outlined.Refresh, version) {
-        android.widget.Toast.makeText(ctx, "尚未配置更新来源", android.widget.Toast.LENGTH_SHORT).show()
-    }
-    divider()
     link("关于 SingAlarm", Icons.Outlined.Info){open("关于")}
     divider()
     link("主题配色", Icons.Outlined.Palette, theme.label) { choosingTheme = true }

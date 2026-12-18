@@ -1,0 +1,142 @@
+SingAlarm
+Copyright 2026 wexhale and SingAlarm contributors
+
+Official Repository: https://github.com/wexhale/SingAlarm
+
+Except for the third-party components and materials identified below, the
+original SingAlarm software, documentation, prototypes, visual assets and
+promotional video in this repository are licensed under the Apache License,
+Version 2.0. See LICENSE for the full license text.
+
+除下列第三方内容外，本项目自有的软件、文档、原型、视觉素材与宣传视频均按
+Apache License 2.0 授权。第三方组件与素材不适用上述项目许可，仍受其各自原始
+许可证和版权声明约束，详见下文。
+
+This file documents third-party software libraries, build tools, fonts, and
+embedded media actually referenced or included in this repository.
+
+================================================================================
+1. Android Runtime Dependencies (Apache License 2.0)
+================================================================================
+
+The Android application (`app/`) depends on the following third-party runtime
+libraries (resolved via Gradle; complete per-artifact copyright notices and
+the full Apache License 2.0 text are bundled inside the application at
+`app/src/main/assets/licenses/Components.txt` and
+`app/src/main/assets/licenses/Notices.txt`):
+
+- AndroidX / Jetpack Libraries (Activity, Annotation, Arch Core, Autofill,
+  Collection, Compose BOM 2025.04.01, Compose Animation/Foundation/Material/
+  Material3/Runtime/UI, Concurrent Futures, Core, CustomView, Emoji2,
+  Graphics Path, Interpolator, Lifecycle, ProfileInstaller, Room 2.7.1,
+  SavedState, SQLite, Startup, Tracing, VersionedParcelable)
+  Copyright: The Android Open Source Project (and JetBrains s.r.o. where noted)
+  Source: https://developer.android.com/jetpack
+  License: Apache License 2.0
+
+- Kotlin Standard Library (`kotlin-stdlib` 2.1.20, `kotlin-stdlib-common`,
+  `kotlin-stdlib-jdk7`, `kotlin-stdlib-jdk8`) & JetBrains Annotations (23.0.0)
+  Copyright: JetBrains s.r.o. and Kotlin Programming Language contributors
+  Source: https://kotlinlang.org/
+  License: Apache License 2.0
+
+- Kotlinx Coroutines (`kotlinx-coroutines-android`, `kotlinx-coroutines-core` 1.7.3)
+  Copyright: JetBrains s.r.o.
+  Source: https://github.com/Kotlin/kotlinx.coroutines
+  License: Apache License 2.0
+
+- Guava ListenableFuture (`com.google.guava:listenablefuture:1.0`)
+  Copyright: The Guava Authors / Google Inc.
+  Source: https://github.com/google/guava
+  License: Apache License 2.0
+
+- JSpecify (`org.jspecify:jspecify:1.0.0`)
+  Copyright: The JSpecify Authors
+  Source: https://jspecify.org/
+  License: Apache License 2.0
+
+================================================================================
+2. Build, Test, and Offline Prototype Tooling Dependencies
+================================================================================
+
+- Gradle Wrapper (`gradle/wrapper/gradle-wrapper.jar`, `gradlew`, `gradlew.bat`,
+  configured for Gradle 8.13)
+  Copyright: Gradle Inc. / The original author or authors
+  Source: https://gradle.org/
+  License: Apache License 2.0
+
+- Build Plugins (not bundled in repository or APK; resolved at build time via
+  `build.gradle.kts`):
+  - Android Gradle Plugin 8.9.2 (Google) — Apache License 2.0
+  - Kotlin Android & Compose Compiler Plugins 2.1.20 (JetBrains) — Apache License 2.0
+  - KSP (Kotlin Symbol Processing) 2.1.20-1.0.32 (Google) — Apache License 2.0
+
+- Unit Testing Dependency (test-only; not bundled in repository or APK):
+  - JUnit 4 (`junit:junit:4.13.2`)
+    Source: https://junit.org/junit4/
+    License: Eclipse Public License 1.0 (EPL-1.0)
+
+- Offline Audio Prototype Dependency (external Python package; not bundled in
+  repository; imported in `prototypes/audio/` scripts):
+  - NumPy
+    Source: https://numpy.org/
+    License: BSD 3-Clause License
+
+- JavaScript/TypeScript tooling dependencies (declared in the package manifests
+  and lock files of `prototypes/ui-react/`, `templates/react-design-template/`
+  and `tools/promo-video/`; installed locally and not redistributed as source):
+  React, React DOM, Remotion, Vite, Storybook, Motion, Lucide, and their
+  transitive dependencies retain their respective licenses and copyright
+  notices. The lock files record the exact dependency versions.
+
+================================================================================
+3. Bundled Font Software (SIL Open Font License 1.1)
+================================================================================
+
+- Oxanium (Version 2.000)
+  Path: `app/src/main/res/font/oxanium.ttf`
+  License File: `app/src/main/assets/licenses/Oxanium-OFL.txt`
+  Copyright: Copyright 2019 The Oxanium Project Authors
+  Source: https://github.com/sevmeyer/oxanium
+  License: SIL Open Font License, Version 1.1 (OFL-1.1)
+  Notes: Bundled with the application under OFL-1.1. The Font Software may not
+  be sold by itself and must remain distributed under OFL-1.1 with its original
+  copyright notice and license text preserved.
+
+================================================================================
+4. Built-in Practice Audio and Regression Test Audio
+================================================================================
+
+- Built-in Practice Track (`app/src/main/java/com/singalarm/data/PracticeTrack.kt`):
+  Procedurally synthesized in code at runtime using simple harmonic sine waves.
+  No external third-party audio recording is bundled.
+
+- Audio Algorithm Test Fixtures (`app/src/test/resources/APP-007/audio.zip`,
+  `app/src/test/resources/APP-021/audio.zip`,
+  `prototypes/audio/fixtures/APP-007/open-vectors.tgz`,
+  `prototypes/audio/fixtures/APP-021/audio.zip`):
+  Deterministically synthesized test signals generated by the repository's own
+  Python scripts (`generate.py`). No external third-party music recordings are
+  included.
+
+================================================================================
+5. Promotional Video (`assets/videos/singalarm-promo.mp4`) Audio Credits
+================================================================================
+
+The official promotional demonstration video is original SingAlarm content
+licensed under Apache-2.0. Its background music (`house-vibez.mp3`) is
+AI-generated and authorized for use; it is included in the project content
+licensed under Apache-2.0 without additional restrictions. The video also
+uses a subset of the following CC0 sound-effect inventory:
+
+5.1 Interactive Sound Effects (Freesound — CC0-1.0 Public Domain Dedication)
+    - Mechanical Keyboard by D.S.G. (https://freesound.org/people/D.S.G./sounds/423648/) — CC0-1.0
+    - mechanical key hard.wav by bigmonmulgrew (https://freesound.org/people/bigmonmulgrew/sounds/378085/) — CC0-1.0
+    - Cinematic Riser #3 subtle by BeaconStudio (https://freesound.org/people/BeaconStudio/sounds/859482/) — CC0-1.0
+    - Low Thud by Qvantor (https://freesound.org/people/Qvantor/sounds/879272/) — CC0-1.0
+    - Transition,action,jump,pitch-shift,short,shimmer,whoosh,positive,soft.wav by CJDeets (https://freesound.org/people/CJDeets/sounds/449645/) — CC0-1.0
+    - UI Hover Micro Swish by Qvantor (https://freesound.org/people/Qvantor/sounds/878248/) — CC0-1.0
+    - Switch Flip #1 by IanStarGem (https://freesound.org/people/IanStarGem/sounds/278205/) — CC0-1.0
+    - Click_9 by SignatureSoundsOrg (https://freesound.org/people/SignatureSoundsOrg/sounds/872341/) — CC0-1.0
+    - UI Hover Glass Ping by Qvantor (https://freesound.org/people/Qvantor/sounds/878247/) — CC0-1.0
+    - RoboScan3 by QuantumFellow (https://freesound.org/people/QuantumFellow/sounds/734831/) — CC0-1.0
