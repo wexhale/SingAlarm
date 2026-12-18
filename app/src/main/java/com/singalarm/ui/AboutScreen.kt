@@ -104,7 +104,7 @@ private enum class AboutItem(
 @Composable
 internal fun AboutHeader(title: String = "关于 SingAlarm", back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = back) { Icon(Icons.Outlined.ChevronLeft, "返回") }
+        SmoothIconButton(onClick = back) { Icon(Icons.Outlined.ChevronLeft, "返回") }
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
@@ -216,14 +216,14 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
             title = { Text(title) },
             text = { Text(url) },
             confirmButton = {
-                TextButton(onClick = {
+                SmoothTextButton(onClick = {
                     clipboard.setText(AnnotatedString(url))
                     Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
                     fallbackLink = null
                 }) { Text("复制链接") }
             },
             dismissButton = {
-                TextButton(onClick = { fallbackLink = null }) { Text("关闭") }
+                SmoothTextButton(onClick = { fallbackLink = null }, accent = false) { Text("关闭") }
             }
         )
     }
@@ -252,7 +252,7 @@ private fun ContactSheet(version: String?, onDismiss: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("联系我们", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
+                SmoothIconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
             }
             Text(
                 "如有使用问题、建议反馈或隐私合规咨询，欢迎通过以下方式联系 SingAlarm 开发者：",
@@ -326,8 +326,11 @@ private fun ContactChannelCard(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(onClick = onPrimary) { Text(primaryLabel) }
-                OutlinedButton(onClick = onCopy) { Text("复制") }
+                SmoothButton(
+                    onClick = onPrimary,
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) { Text(primaryLabel) }
+                SmoothOutlinedButton(onClick = onCopy) { Text("复制") }
             }
         }
     }

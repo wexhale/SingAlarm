@@ -84,8 +84,8 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
 private fun List<String>.permissionLabels() = joinToString("、") {
     when (it) {
         "精确闹钟" -> "闹钟和提醒"
-        "全屏响铃" -> "允许全屏通知"
-        "通知" -> "允许通知"
+        "全屏响铃" -> "全屏通知"
+        "通知" -> "通知"
         else -> it
     }
 }
@@ -361,14 +361,24 @@ fun AlarmApp(foregroundEntry: Int) {
         if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
         val permissionGuide = page == "首次授权"
         val headerTitle = if (permissionGuide) "权限管理" else page
-        if (page == "关于") AboutHeader("关于 SingAlarm") { back() }
-        else if (page == "关于文档") AboutHeader(aboutDocument?.title ?: "关于 SingAlarm") { back() }
-        else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd={
+        val editorCountdown = if (editorPage) {
+            val now by produceState(System.currentTimeMillis()) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    kotlinx.coroutines.delay(15000)
+                }
+            }
+            draft.countdownLabel(now)
+        } else null
+        val openAddAlarm = {
             resetEditor()
             draft = newAlarmDraft(LocalTime.now(), defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
                 vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
             page="新增闹钟"
-        }, onSave={
+        }
+        if (page == "关于") AboutHeader("关于 SingAlarm") { back() }
+        else if (page == "关于文档") AboutHeader(aboutDocument?.title ?: "关于 SingAlarm") { back() }
+        else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd=openAddAlarm, onSave={
             if(page=="重复"){ draft=repeatDraft;back() }
             else if(request?.background != true && draft.soundType == AlarmSoundType.SILENT && draft.singing)
                 toast("静音铃声无法用于跟唱，请关闭跟唱或更换铃声")
@@ -376,11 +386,13 @@ fun AlarmApp(foregroundEntry: Int) {
                 toast("请选择已完成旋律分析的歌曲")
             else save(draft.copy(skipAt=0),true)
         },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
+            editorCountdown = editorCountdown,
             action={
                 if (page == "默认铃声" || page == "闹钟铃声") {
-                    OutlinedButton(
+                    SmoothOutlinedButton(
                         onClick = { libraryOrigin = page; page = "铃声库" },
                         shape = RoundedCornerShape(10.dp),
+                        accent = true,
                         border = BorderStroke(1.dp, Color(theme.border)),
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(theme.card), contentColor = ProtoAccent),
                         contentPadding = PaddingValues(horizontal = 12.dp)
@@ -394,13 +406,14 @@ fun AlarmApp(foregroundEntry: Int) {
         val isRingtone = page=="闹钟铃声" || page=="默认铃声"
         val isAboutDoc = page=="关于文档"
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val viewportHeight=maxHeight
+            val viewportWidth = maxWidth
+            val viewportHeight = maxHeight
             key(page, aboutDocument) { Column(Modifier.fillMaxSize()
                 .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
                 .then(if(page=="铃声库" || isRingtone || isAboutDoc) Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal=if(root || editorPage) side else if(page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
-                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else 20.dp)) {
+                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else if(headerTitle=="权限管理") 14.dp else 20.dp)) {
                 when(page) {
                     "闹钟" -> {
                         if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
@@ -505,7 +518,7 @@ fun AlarmApp(foregroundEntry: Int) {
                     }
                     "首次授权", "权限管理" -> {
                         Permissions(firstLaunch = permissionGuide)
-                        if (permissionGuide) TextButton(onClick = { back() }) { Text("进入闹钟") }
+                        if (permissionGuide) SmoothTextButton(onClick = { back() }) { Text("进入闹钟") }
                     }
                     "关于" -> AboutScreen { doc ->
                         aboutDocument = doc
@@ -515,13 +528,25 @@ fun AlarmApp(foregroundEntry: Int) {
                 }
                 if(page!="铃声库" && !isAboutDoc) Spacer(Modifier.height(16.dp))
             } }
+            if (page == "闹钟") {
+                DraggableAddAlarmBall(
+                    prefs = prefs,
+                    stageWidth = viewportWidth,
+                    stageHeight = viewportHeight,
+                    onClick = openAddAlarm
+                )
+            }
         }
-        if(page=="识别参数") Button(onClick={
+        if(page=="识别参数") SmoothButton(onClick={
             val track = tracks.firstOrNull { it.uri==defaultUri && it.status=="就绪" }
                 ?: tracks.firstOrNull { it.status=="就绪" }
             if(track == null) toast("请先在铃声库完成一首歌曲的旋律分析")
             else RingActivity.preview(ctx,Alarm(ringUri=track.uri,singing=true,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)))
-        },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp)){Text("测试识别效果")}
+        },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp).height(52.dp),shape=RoundedCornerShape(26.dp)){
+            Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("测试识别效果")
+        }
         if(root) AppNav(page){page=it}
     }
     val target = askedUri ?: request?.target
@@ -595,8 +620,8 @@ fun AlarmApp(foregroundEntry: Int) {
     }
     if (dialog == "删除") AlertDialog(onDismissRequest={dialog=""},title={ Text("删除闹钟？") },
         text={ Text("删除后无法撤销。") },
-        confirmButton={ TextButton({scope.launch{coordinator.deleteAlarm(draft.id);resetEditor();page="闹钟"};dialog=""}){Text("删除")} },
-        dismissButton={TextButton({dialog=""}){Text("取消")}})
+        confirmButton={ SmoothTextButton({scope.launch{coordinator.deleteAlarm(draft.id);resetEditor();page="闹钟"};dialog=""}){Text("删除")} },
+        dismissButton={SmoothTextButton({dialog=""},accent=false){Text("取消")}})
     else if (dialog == "开关") androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
         Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {
             Column(
@@ -616,7 +641,7 @@ fun AlarmApp(foregroundEntry: Int) {
                     save(selected.copy(enabled = false, skipAt = 0))
                     dialog = ""
                 }
-                TextButton(onClick = { dialog = "" }) {
+                SmoothTextButton(onClick = { dialog = "" }, accent = false) {
                     Text("取消", style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -626,10 +651,11 @@ fun AlarmApp(foregroundEntry: Int) {
 
 @Composable
 private fun AlarmActionRow(label: String, onClick: () -> Unit) {
-    Button(
+    SmoothButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         shape = RoundedCornerShape(12.dp),
+        accent = false,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color(LocalAppTheme.current.border).copy(alpha = 0.35f),
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -642,7 +668,7 @@ private fun AlarmActionRow(label: String, onClick: () -> Unit) {
 @Composable
 internal fun Toggle(label:String, value:Boolean, change:(Boolean)->Unit) {
     Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-        Text(label,Modifier.weight(1f)); Switch(value,change)
+        Text(label,Modifier.weight(1f)); SingSwitch(checked = value, onCheckedChange = change)
     }
 }
 

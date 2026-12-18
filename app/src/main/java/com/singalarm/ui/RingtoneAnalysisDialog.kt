@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import com.singalarm.data.RingtoneEdit
 import java.io.Serializable
@@ -53,11 +52,11 @@ internal fun RingtoneAnalysisDialog(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { if (background) close() else show(AnalysisPanel.HANDOFF) }) {
+                SmoothTextButton(onClick = { if (background) close() else show(AnalysisPanel.HANDOFF) }) {
                     Text(if (background) "返回铃声列表" else "后台分析")
                 }
             },
-            dismissButton = { TextButton(onClick = cancel) { Text(stop.label) } }
+            dismissButton = { SmoothTextButton(onClick = cancel, accent = false) { Text(stop.label) } }
         )
         AnalysisPanel.HANDOFF -> SingAlarmDialog(if (currentDefault == null) "分析期间，此闹钟将使用默认铃声。分析完成后会自动换成《${name}》。"
             else "分析期间继续使用《${currentDefault}》，成功后默认铃声会自动换成《${name}》。",

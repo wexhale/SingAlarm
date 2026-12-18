@@ -2,6 +2,8 @@ package com.singalarm.system
 
 import com.singalarm.ui.AppTheme
 import android.animation.ValueAnimator
+import android.view.animation.PathInterpolator
+import com.singalarm.ui.SmoothMotion
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -28,6 +30,11 @@ internal class RingLayout(
     var snoozeView: TextView? = null
         private set
     private var snoozeBackground: GradientDrawable? = null
+    private var forceCloseView: TextView? = null
+    private var forceCloseContainer: View? = null
+    private var forceCloseBackground: GradientDrawable? = null
+    private var forceCloseHighlighted = false
+    private var legendRow: LinearLayout? = null
     private val heartbeat = ImageView(context)
     private val slide = RingSlide(context, if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟", slideAction, colors)
     private val surface = GradientDrawable()
@@ -46,7 +53,6 @@ internal class RingLayout(
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    private val voiceGroup = column()
     private val progressGroup = column()
     private val gesture = column()
     private val footer = column()
@@ -57,8 +63,7 @@ internal class RingLayout(
     val clock = text("", 76f)
     val status = text("", 14f, AppTheme::muted)
     val total = text("", 12f, AppTheme::muted)
-    val music = Signal(context, !alarm.singing, false)
-    val voice = Signal(context, false, true)
+    val wave = RingWaveView(context, if (alarm.singing) RingWaveView.Mode.SINGING else RingWaveView.Mode.NORMAL)
     val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
 
     init {
@@ -75,20 +80,49 @@ internal class RingLayout(
             setImageResource(R.drawable.brand_header_icon)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        val forceCloseSlot = if (alarm.singing) {
+            val pill = GradientDrawable().apply { cornerRadius = dp(16).toFloat() }
+            forceCloseBackground = pill
+            val label = TextView(context).apply {
+                text = "强制关闭"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                background = pill
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+            }
+            forceCloseView = label
+            FrameLayout(context).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "强制关闭"
+                minimumWidth = dp(48)
+                minimumHeight = dp(48)
+                attachSmoothPress(glowColor = { 0xFFB496FF.toInt() }, cornerRadiusPx = dp(16).toFloat())
+                setOnClickListener { challenge() }
+                addView(label, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            }.also { forceCloseContainer = it }
+        } else null
+
         if (preview) {
             val toolbar = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), 0, dp(20), 0)
+                setPadding(dp(16), 0, dp(12), 0)
                 addView(heartbeat, dp(28), dp(28))
                 addView(text("‹", 32f).apply {
                     contentDescription = "返回"
                     isFocusable = true
+                    attachSmoothPress(glowColor = { colors.foreground }, cornerRadiusPx = dp(22).toFloat())
                     setOnClickListener { back() }
                 }, dp(44), dp(48))
                 addView(text(if (alarm.singing) "跟唱闹钟" else "普通闹钟", 21f).apply {
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(12), 0, 0, 0)
                 })
+                addView(Space(context), LayoutParams(0, 1, 1f))
+                if (forceCloseSlot != null) {
+                    addView(forceCloseSlot, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+                }
             }
             addView(toolbar, -1, dp(56))
             if (alarm.singing && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -101,10 +135,16 @@ internal class RingLayout(
                 }
             }
         } else {
-            addView(heartbeat, LayoutParams(dp(28), dp(28)).apply {
-                marginStart = dp(16)
-                topMargin = dp(8)
-            })
+            val topBar = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(4), dp(12), 0)
+                addView(heartbeat, dp(28), dp(28))
+                addView(Space(context), LayoutParams(0, 1, 1f))
+                if (forceCloseSlot != null) {
+                    addView(forceCloseSlot, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+                }
+            }
+            addView(topBar, -1, dp(52))
         }
 
         val body = column().apply { setPadding(dp(28), dp(if (preview) 10 else 0), dp(28), dp(22)) }
@@ -119,9 +159,22 @@ internal class RingLayout(
         clock.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         body.addView(clock, -1, dp(92))
 
-        val title = text(alarm.label.ifBlank { "闹钟" }, 22f).apply { typeface = Typeface.DEFAULT_BOLD }
-        body.addView(title, -1, -2)
-        body.addView(song, -1, -2)
+        val customLabel = alarm.label.trim().takeIf { it.isNotEmpty() && it != "闹钟" }
+        song.maxLines = 1
+        song.ellipsize = android.text.TextUtils.TruncateAt.END
+        if (customLabel != null) {
+            val title = text(customLabel, 19f).apply {
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            body.addView(title, -1, -2)
+            song.textSize = 13f
+            body.addView(song, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        } else {
+            song.textSize = 15f
+            body.addView(song, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
 
         if (canSnooze) {
             val pill = GradientDrawable().apply {
@@ -135,6 +188,7 @@ internal class RingLayout(
                 minHeight = dp(44)
                 setPadding(dp(20), dp(10), dp(20), dp(10))
                 snoozeView = this
+                attachSmoothPress(glowColor = { colors.foreground }, cornerRadiusPx = dp(22).toFloat())
                 setOnClickListener { snooze() }
             }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(14)
@@ -144,19 +198,37 @@ internal class RingLayout(
         body.addView(Space(context), LayoutParams(1, 0, 0.65f))
 
         val waves = column()
-        val ringtoneLabel = text("铃声", 13f, AppTheme::muted).apply { gravity = Gravity.START }
-        waves.addView(ringtoneLabel, -1, -2)
+        if (alarm.singing) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            fun legendItem(dotColor: Int, labelText: String) = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val dot = View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(dotColor)
+                    }
+                }
+                addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(5) })
+                addView(text(labelText, 12f, AppTheme::muted), LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            }
+            row.addView(legendItem(0xFFB496FF.toInt(), "原唱"), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(14)
+            })
+            row.addView(legendItem(0xFF52FFCA.toInt(), "我的声音"), LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            row.visibility = GONE
+            legendRow = row
+            waves.addView(row, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
 
-        waves.addView(music, LayoutParams(-1, dp(86)))
-
-        voiceGroup.addView(text("我的声音", 13f, AppTheme::muted).apply { gravity = Gravity.START }, -1, -2)
-        voiceGroup.addView(voice, LayoutParams(-1, dp(78)))
-        voiceGroup.visibility = GONE
-        waves.addView(voiceGroup, -1, -2)
+        waves.addView(wave, LayoutParams(-1, dp(if (alarm.singing) 182 else 172)))
 
         progress.max = (alarm.targetSeconds * 1000).coerceAtLeast(1)
 
-        progressGroup.addView(progress, -1, dp(10))
+        progressGroup.addView(progress, LayoutParams(-1, dp(8)).apply { topMargin = dp(10); bottomMargin = dp(8) })
         progressGroup.addView(total, -1, -2)
         progressGroup.visibility = GONE
         waves.addView(progressGroup, -1, -2)
@@ -166,21 +238,32 @@ internal class RingLayout(
         body.addView(status, -1, -2)
 
         val hint = if (alarm.singing) "滑动开始跟唱" else "滑动关闭闹钟"
-        gesture.setPadding(0, dp(14), 0, 0)
+        gesture.setPadding(0, dp(14), 0, dp(12))
         gesture.addView(slide.apply { contentDescription = hint }, -1, dp(72))
-        gesture.addView(text("按住圆环，向右滑动", 13f, AppTheme::muted).apply {
-            setPadding(0, dp(14), 0, dp(14))
-        }, -1, -2)
         body.addView(gesture, -1, -2)
-
-        if (alarm.singing) footer.addView(text("强制关闭", 14f, AppTheme::muted).apply {
-            isFocusable = true
-            setOnClickListener { challenge() }
-        }, -1, dp(44))
         body.addView(footer, -1, -2)
 
         applyColors(colors)
         showCapture(false)
+    }
+
+    fun emphasizeForceClose(highlight: Boolean) {
+        forceCloseHighlighted = highlight
+        applyForceCloseStyle()
+    }
+
+    private fun applyForceCloseStyle() {
+        val bg = forceCloseBackground ?: return
+        val label = forceCloseView ?: return
+        if (forceCloseHighlighted) {
+            bg.setColor(0x444D466E)
+            bg.setStroke(dp(1).coerceAtLeast(1), 0xAAB496FF.toInt())
+            label.setTextColor(colors.foreground)
+        } else {
+            bg.setColor(0x284B4F66)
+            bg.setStroke(dp(1).coerceAtLeast(1), 0x2E7B809C)
+            label.setTextColor(0x8AA6ABC2.toInt())
+        }
     }
 
     fun applyColors(theme: AppTheme) {
@@ -194,31 +277,175 @@ internal class RingLayout(
             setColor(theme.card)
             setStroke(dp(1).coerceAtLeast(1), theme.border)
         }
+        applyForceCloseStyle()
 
         slide.colors = theme
         slide.invalidate()
     }
 
     fun showCapture(active: Boolean) {
-        if (singingMode) voiceGroup.visibility = if (active) VISIBLE else GONE
+        wave.setCaptureActive(singingMode && active)
+        legendRow?.visibility = if (singingMode && active) VISIBLE else GONE
         progressGroup.visibility = if (active) VISIBLE else GONE
         gesture.visibility = if (active) GONE else VISIBLE
     }
 
     fun showFinished(message: String, back: () -> Unit) {
         snoozeView?.visibility = GONE
+        forceCloseContainer?.visibility = GONE
+        legendRow?.visibility = GONE
         gesture.visibility = GONE
         progressGroup.visibility = GONE
-        music.advance(-1)
-        voice.advance(-1)
+        wave.stop()
         status.text = message
         labels[status] = AppTheme::accent
         status.setTextColor(colors.accent)
         footer.removeAllViews()
         footer.addView(text("返回预览", 14f, AppTheme::muted).apply {
             isFocusable = true
+            attachSmoothPress(glowColor = { colors.foreground }, cornerRadiusPx = dp(12).toFloat())
             setOnClickListener { back() }
         }, -1, dp(44))
+    }
+}
+
+private val SmoothPressInInterpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+private val SmoothPressOutInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+private class SmoothRippleDrawable(
+    private val cornerRadiusPx: Float
+) : android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clipPath = Path()
+    private val rectF = RectF()
+    var originX = 0f
+    var originY = 0f
+    var radiusProgress = 0f
+    var alphaProgress = 0f
+    var maxAlpha = 31
+    var colorRgb = 0x00f2f7f5
+
+    override fun draw(canvas: Canvas) {
+        if (alphaProgress <= 0.001f) return
+        val b = bounds
+        if (b.isEmpty) return
+        val cx = originX.coerceIn(b.left.toFloat(), b.right.toFloat())
+        val cy = originY.coerceIn(b.top.toFloat(), b.bottom.toFloat())
+        val maxDistX = maxOf(cx - b.left, b.right - cx)
+        val maxDistY = maxOf(cy - b.top, b.bottom - cy)
+        val maxRadius = kotlin.math.hypot(maxDistX.toDouble(), maxDistY.toDouble()).toFloat() * 1.18f
+        val r = (maxRadius * (0.14f + 0.86f * radiusProgress)).coerceAtLeast(1f)
+        val peakA = (maxAlpha * alphaProgress).roundToInt().coerceIn(0, 255)
+        val midA = (peakA * 0.86f).roundToInt()
+        val outerA = (peakA * 0.34f).roundToInt()
+        paint.shader = RadialGradient(
+            cx, cy, r,
+            intArrayOf(
+                (peakA shl 24) or colorRgb,
+                (midA shl 24) or colorRgb,
+                (outerA shl 24) or colorRgb,
+                colorRgb
+            ),
+            floatArrayOf(0f, 0.60f, 0.84f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        if (cornerRadiusPx > 0f) {
+            rectF.set(b)
+            clipPath.reset()
+            clipPath.addRoundRect(rectF, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+            canvas.clipPath(clipPath)
+        } else {
+            canvas.clipRect(b)
+        }
+        canvas.drawCircle(cx, cy, r, paint)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+internal fun View.attachSmoothPress(
+    glowColor: () -> Int = { 0xfff2f7f5.toInt() },
+    maxGlowAlpha: Int = 31,
+    cornerRadiusPx: Float = 0f
+) {
+    val ripple = SmoothRippleDrawable(cornerRadiusPx).apply {
+        maxAlpha = maxGlowAlpha
+        colorRgb = glowColor() and 0x00ffffff
+    }
+    foreground = ripple
+    var expandAnimator: ValueAnimator? = null
+    var alphaAnimator: ValueAnimator? = null
+    var pressedAtMs = 0L
+
+    fun startPress(x: Float, y: Float) {
+        expandAnimator?.cancel()
+        alphaAnimator?.cancel()
+        pressedAtMs = System.currentTimeMillis()
+        ripple.originX = x
+        ripple.originY = y
+        ripple.colorRgb = glowColor() and 0x00ffffff
+        ripple.maxAlpha = maxGlowAlpha
+        ripple.radiusProgress = 0f
+        expandAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = SmoothMotion.RIPPLE_EXPAND_MS.toLong()
+            interpolator = SmoothPressOutInterpolator
+            addUpdateListener { anim ->
+                ripple.radiusProgress = anim.animatedValue as Float
+                ripple.invalidateSelf()
+            }
+            start()
+        }
+        alphaAnimator = ValueAnimator.ofFloat(ripple.alphaProgress, 1f).apply {
+            duration = SmoothMotion.RIPPLE_FADE_IN_MS.toLong()
+            interpolator = SmoothPressInInterpolator
+            addUpdateListener { anim ->
+                ripple.alphaProgress = anim.animatedValue as Float
+                ripple.invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    fun finishPress() {
+        val elapsed = System.currentTimeMillis() - pressedAtMs
+        val holdDelay = (SmoothMotion.RIPPLE_MIN_HOLD_MS - elapsed).coerceAtLeast(0L)
+        alphaAnimator?.cancel()
+        alphaAnimator = ValueAnimator.ofFloat(ripple.alphaProgress.coerceAtLeast(0.85f), 0f).apply {
+            startDelay = holdDelay
+            duration = SmoothMotion.RIPPLE_FADE_OUT_MS.toLong()
+            interpolator = SmoothPressOutInterpolator
+            addUpdateListener { anim ->
+                ripple.alphaProgress = anim.animatedValue as Float
+                ripple.invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            expandAnimator?.cancel()
+            alphaAnimator?.cancel()
+            expandAnimator = null
+            alphaAnimator = null
+            ripple.alphaProgress = 0f
+            ripple.radiusProgress = 0f
+            ripple.invalidateSelf()
+        }
+    })
+
+    setOnTouchListener { _, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> startPress(event.x, event.y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishPress()
+        }
+        false
     }
 }
 

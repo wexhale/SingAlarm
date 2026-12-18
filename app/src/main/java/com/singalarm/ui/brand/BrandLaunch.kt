@@ -180,11 +180,104 @@ private val WordmarkFont = FontFamily(Font(R.font.oxanium, weight = FontWeight.S
     variationSettings = FontVariation.Settings(FontVariation.weight(600))))
 
 @Composable
-private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> Float) {
+internal fun BrandLaunchPreviewStage(
+    style: LaunchStyle,
+    playing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalAppTheme.current
+    val wordmarkBrush = remember(theme) { Brush.horizontalGradient(listOf(Color(theme.foreground), Color(theme.accent))) }
+    val timing = remember(style) { BrandTiming(style) }
+    val staticElapsed = remember(style, timing) { timing.shineEnd.toFloat() }
+    val clock = remember(style) { Animatable(staticElapsed) }
+    LaunchedEffect(style, playing) {
+        if (!playing) {
+            clock.snapTo(staticElapsed)
+        } else {
+            while (true) {
+                clock.snapTo(0f)
+                clock.animateTo(timing.duration.toFloat(), tween(timing.duration, easing = LinearEasing))
+            }
+        }
+    }
+    BoxWithConstraints(
+        modifier
+            .background(Color(theme.background))
+            .graphicsLayer { alpha = if (playing) 1f - timing.entrance(clock.value) else 1f }
+    ) {
+        val scale = (maxWidth / 390.dp).coerceIn(0.25f, 1.2f)
+        val originalStyle = LocalTextStyle.current.copy(fontSize = (28f * scale).sp)
+        val diameter = minOf(maxWidth * .88f, maxHeight * .65f, 380.dp * scale)
+        val labelHeight = with(LocalDensity.current) { (42f * scale).sp.toDp() }
+        val top = (maxHeight - diameter - labelHeight - 12.dp * scale) / 2
+        val waveWidth = minOf(maxWidth, 420.dp * scale) * .9f
+        val waveHeight = waveWidth / 4
+        val oldLabelHeight = androidx.compose.ui.text.rememberTextMeasurer().measure("SingAlarm", originalStyle).size.height
+        val waveTop = (maxHeight - waveHeight - 12.dp * scale - with(LocalDensity.current) { oldLabelHeight.toDp() }) / 2
+        val labelTop = if (style == LaunchStyle.Ring) top + diameter + 12.dp * scale else waveTop + waveHeight + 18.dp * scale
+        val staticClockMinFade = if (!playing && style == LaunchStyle.Sequential) 0.28f else 0f
+        if (style == LaunchStyle.Ring) {
+            Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(diameter), contentAlignment = Alignment.Center) {
+                LaunchWave(timing) { clock.value }
+                IntroClock(Modifier.fillMaxSize(.62f), timing, strokeScale = scale, minFade = staticClockMinFade) { clock.value }
+            }
+        } else {
+            val clockSize = minOf(minOf(maxWidth, 420.dp * scale) * .58f, (waveTop - 8.dp * scale).coerceAtLeast(0.dp))
+            val clockTop = if (style == LaunchStyle.Sequential) (maxHeight - clockSize) / 2 else waveTop - clockSize - 8.dp * scale
+            IntroClock(Modifier.align(Alignment.TopCenter).offset(y = clockTop).size(clockSize), timing, strokeScale = scale, minFade = staticClockMinFade) { clock.value }
+            Box(Modifier.align(Alignment.TopCenter).offset(y = waveTop).size(waveWidth, waveHeight)) {
+                LaunchWave(timing) { clock.value }
+            }
+        }
+        val logoReveal = Modifier.graphicsLayer {
+            val progress = if (playing) timing.title(clock.value) else 1f
+            alpha = progress
+            scaleX = .95f + .05f * progress
+            scaleY = scaleX
+        }
+        Text(
+            "SingAlarm",
+            style = originalStyle.copy(
+                fontSize = (32f * scale).sp,
+                fontFamily = WordmarkFont,
+                fontWeight = FontWeight.SemiBold,
+                brush = wordmarkBrush,
+                lineHeight = (42f * scale).sp
+            ),
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = labelTop).then(logoReveal)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val p = if (playing) timing.shine(clock.value) else 0f
+                    if (p > 0f && p < 1f) {
+                        val width = size.width * .19f
+                        val x = -width + p * (size.width + 2f * width)
+                        drawRect(
+                            Brush.linearGradient(
+                                listOf(Color.Transparent, Color(0xffaefffa), Color.White, Color.Transparent),
+                                Offset(x - width, size.height * .6f),
+                                Offset(x, size.height * .4f)
+                            ),
+                            blendMode = BlendMode.SrcAtop
+                        )
+                    }
+                }
+        )
+    }
+}
+
+@Composable
+private fun IntroClock(
+    modifier: Modifier,
+    timing: BrandTiming,
+    strokeScale: Float = 1f,
+    minFade: Float = 0f,
+    elapsed: () -> Float
+) {
     val accent = Color(LocalAppTheme.current.accent)
     Canvas(modifier) {
         val time = elapsed()
-        val fade = timing.clockFade(time)
+        val fade = maxOf(timing.clockFade(time), minFade)
         if (fade <= 0f) return@Canvas
         val clockDuration = timing.style.clockSeconds.toFloat()
         val seconds = (time / 1000f).coerceIn(0f, clockDuration)
@@ -195,10 +288,10 @@ private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> F
             rotate(angle, center) {
                 val end = center - Offset(0f, radius * length)
                 val alpha = (light * strength).coerceIn(0f, 1f)
-                drawLine(color, center, end, (width + 8f).dp.toPx(), StrokeCap.Round, alpha = .15f * pulse * strength)
-                drawLine(color, center, end, (width + 4f).dp.toPx(), StrokeCap.Round, alpha = alpha * (.09f + .25f * pulse))
+                drawLine(color, center, end, ((width + 8f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = .15f * pulse * strength)
+                drawLine(color, center, end, ((width + 4f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = alpha * (.09f + .25f * pulse))
                 drawLine(androidx.compose.ui.graphics.lerp(color, Color.White, .70f * pulse),
-                    center, end, width.dp.toPx(), StrokeCap.Round, alpha = alpha)
+                    center, end, (width * strokeScale).dp.toPx(), StrokeCap.Round, alpha = alpha)
             }
         }
         hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.0f, accent)
@@ -208,8 +301,8 @@ private fun IntroClock(modifier: Modifier, timing: BrandTiming, elapsed: () -> F
             hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.2f, accent, (5 - i) * .055f)
         }
         hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.6f, Color(0xff86fffa))
-        drawCircle(accent, 6.0.dp.toPx(), center, alpha = light * .19f)
-        drawCircle(Color(0xffd7fffa), 3.0.dp.toPx(), center, alpha = light)
+        drawCircle(accent, (6.0f * strokeScale).dp.toPx(), center, alpha = light * .19f)
+        drawCircle(Color(0xffd7fffa), (3.0f * strokeScale).dp.toPx(), center, alpha = light)
     }
 }
 

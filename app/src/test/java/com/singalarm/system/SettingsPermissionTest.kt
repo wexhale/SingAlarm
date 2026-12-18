@@ -3,6 +3,7 @@ package com.singalarm.system
 import com.singalarm.data.Alarm
 import com.singalarm.ui.PermissionStatus
 import com.singalarm.ui.pendingPermissionCount
+import com.singalarm.ui.permissionSummaryCounts
 import com.singalarm.ui.writeAlarmVolume
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,6 +17,9 @@ class SettingsPermissionTest {
         assertEquals("已允许", PermissionStatus(ready = true, optional = true).label)
         assertEquals(0, pendingPermissionCount(listOf(audio, PermissionStatus(ready = true))))
         assertEquals(1, pendingPermissionCount(listOf(audio, PermissionStatus(ready = false))))
+        assertEquals(1 to 1, permissionSummaryCounts(listOf(audio, PermissionStatus(ready = true))))
+        assertEquals(1 to 2, permissionSummaryCounts(listOf(audio, PermissionStatus(ready = true), PermissionStatus(ready = false))))
+        assertEquals(0 to 1, permissionSummaryCounts(listOf(PermissionStatus(ready = true, optional = true), PermissionStatus(ready = false))))
     }
 
     @Test fun channelAndAppSwitchIndependentlyGateLegacyNotificationAccess() {

@@ -78,7 +78,7 @@ internal fun RingtoneRangeSheet(source: Track, dao: AlarmDao, clipOnlyAllowed: B
                 Color(theme.background)))).systemBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(52.dp)) {
-                    IconButton(dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.Close, "关闭") }
+                    SmoothIconButton(dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Default.Close, "关闭") }
                     Text("选择铃声范围", Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
                 }
@@ -87,8 +87,8 @@ internal fun RingtoneRangeSheet(source: Track, dao: AlarmDao, clipOnlyAllowed: B
                     duration < SHORT_AUDIO_MIN_MS -> {
                         Text(if (duration < 0) "无法读取音频时长，请检查文件或访问权限" else "音频不足半秒，无法裁剪")
                         Row {
-                            TextButton(dismiss) { Text("取消") }
-                            if (duration < 0) TextButton({ attempt++ }) { Text("重试") }
+                            SmoothTextButton(dismiss, accent = false) { Text("取消") }
+                            if (duration < 0) SmoothTextButton({ attempt++ }) { Text("重试") }
                         }
                     }
                     else -> RangeEditor(source, dao, duration, artist, clipOnlyAllowed, dismiss, complete)
@@ -184,33 +184,33 @@ private fun ColumnScope.RangeEditor(source: Track, dao: AlarmDao, duration: Long
             RangeNudge("结束", end, Alignment.End, !busy, { clampEnd(it, start, duration) }) { move(false, it) }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ preview.stop(); start = initial.startMs; end = initial.endMs },
+            SmoothTextButton({ preview.stop(); start = initial.startMs; end = initial.endMs },
                 modifier = Modifier.weight(1f),
                 enabled = !busy && (start != initial.startMs || end != initial.endMs)) {
                 Text(if (duration > MAX_CLIP_MS) "重置范围" else "重置整首")
             }
-            FilledIconButton({ if (preview.playing) preview.stop() else preview.play(start) },
+            SmoothFilledIconButton({ if (preview.playing) preview.stop() else preview.play(start) },
                 Modifier.size(64.dp), enabled = !busy, colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = ProtoAccent, contentColor = Color(LocalAppTheme.current.background))) {
                 Icon(if (preview.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                     if (preview.playing) "暂停" else "试听")
             }
-            TextButton({ rename = true }, Modifier.weight(1f), enabled = !busy) { Text("名称") }
+            SmoothTextButton({ rename = true }, Modifier.weight(1f), enabled = !busy) { Text("名称") }
         }
     }
     if (rename) {
         var draft by rememberSaveable { mutableStateOf(name.displayed(defaultName)) }
         AlertDialog(onDismissRequest = { rename = false }, title = { Text("片段名称") },
             text = { OutlinedTextField(draft, { draft = it }, singleLine = true,
-                trailingIcon = { IconButton({ draft = "" }) { Icon(Icons.Default.Close, "清除名称") } }) },
-            confirmButton = { TextButton({ edited = draft.trim().ifEmpty { null }; rename = false }) { Text("确定") } },
-            dismissButton = { TextButton({ rename = false }) { Text("取消") } })
+                trailingIcon = { SmoothIconButton({ draft = "" }) { Icon(Icons.Default.Close, "清除名称") } }) },
+            confirmButton = { SmoothTextButton({ edited = draft.trim().ifEmpty { null }; rename = false }) { Text("确定") } },
+            dismissButton = { SmoothTextButton({ rename = false }, accent = false) { Text("取消") } })
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ if (clipOnly && !busy) submit(false) else dismiss() }, Modifier.weight(1f)) {
+        SmoothOutlinedButton({ if (clipOnly && !busy) submit(false) else dismiss() }, Modifier.weight(1f)) {
             Text(if (busy) "取消导出" else if (clipOnly) "仅裁剪使用" else "取消")
         }
-        Button({ submit(true) }, Modifier.weight(1f), enabled = !busy,
+        SmoothButton({ submit(true) }, Modifier.weight(1f), enabled = !busy,
             colors = ButtonDefaults.buttonColors(containerColor = ProtoAccent, contentColor = Color(LocalAppTheme.current.background))) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else {
@@ -237,7 +237,7 @@ private fun RangeNudge(label: String, value: Long, alignment: Alignment.Horizont
         Row {
             for (step in listOf(-1000L, 1000L)) {
                 val next = clamp(value + step)
-                TextButton({ move(next) }, enabled = enabled && next != value,
+                SmoothTextButton({ move(next) }, enabled = enabled && next != value,
                     contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp)) {
                     Text(if (step < 0) "−1s" else "+1s")
                 }

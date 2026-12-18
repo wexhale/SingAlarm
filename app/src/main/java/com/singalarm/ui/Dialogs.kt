@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +54,8 @@ internal fun SingAlarmDialog(title: String, actions: List<DialogAction>,
     val theme = LocalAppTheme.current
     val card = Color(theme.card)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties()) {
-        Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(22.dp))) {
+        val shape = RoundedCornerShape(22.dp)
+        Column(Modifier.fillMaxWidth().clip(shape).background(card, shape)) {
             Text(
                 title,
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 24.dp),
@@ -65,7 +68,10 @@ internal fun SingAlarmDialog(title: String, actions: List<DialogAction>,
             actions.forEach { item ->
                 HorizontalDivider(color = Color(theme.foreground).copy(alpha = 51 / 255f))
                 Box(
-                    Modifier.fillMaxWidth().height(56.dp).clickable { item.action() },
+                    Modifier.fillMaxWidth().height(56.dp).clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = rememberSmoothIndication(accent = !item.danger)
+                    ) { item.action() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(item.label, color = if (item.danger) DialogDanger else ProtoAccent, fontSize = 17.sp)
@@ -136,7 +142,14 @@ private fun LibraryMenuDialog(
                 content()
             }
             HorizontalDivider(color = Color(theme.border))
-            Box(Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSmoothIndication(accent = true),
+                    onClick = onDismiss
+                ),
+                contentAlignment = Alignment.Center
+            ) {
                 Text("取消", color = Color(theme.accent), fontSize = 16.sp)
             }
         }

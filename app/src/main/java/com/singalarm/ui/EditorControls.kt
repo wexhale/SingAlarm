@@ -73,9 +73,9 @@ internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxSize().background(ProtoBackground)){
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
-                IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
+                SmoothIconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
                 Text("标签",Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-                IconButton({target="";input="";mode="新增"}){Icon(Icons.Outlined.Add,"新增标签",tint=Color(theme.muted))}
+                SmoothIconButton({target="";input="";mode="新增"},accent=true){Icon(Icons.Outlined.Add,"新增标签",tint=Color(theme.muted))}
             }
             HorizontalDivider(color=Color(theme.border))
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=20.dp)
@@ -87,13 +87,13 @@ internal fun LabelPage(draft:Alarm,update:(Alarm)->Unit,close:()->Unit){
                         if(editing){
                             if(mode=="删除")Text("删除「$name」？",Modifier.weight(1f))
                             else OutlinedTextField(input,{input=it.take(60)},Modifier.weight(1f),singleLine=true,placeholder={Text("标签名称")})
-                            IconButton({commit()},enabled=!busy){Icon(Icons.Outlined.Check,"确认",tint=Color(theme.muted).copy(alpha=if(busy) .38f else 1f))}
-                            IconButton({mode=""}){Icon(Icons.Outlined.Close,"取消",tint=Color(theme.muted))}
+                            SmoothIconButton({commit()},enabled=!busy,accent=true){Icon(Icons.Outlined.Check,"确认",tint=Color(theme.muted).copy(alpha=if(busy) .38f else 1f))}
+                            SmoothIconButton({mode=""}){Icon(Icons.Outlined.Close,"取消",tint=Color(theme.muted))}
                         } else if(name!=null){
                             Text(name.ifEmpty{"无标签"}+if(draft.label==name)"　✓" else "",Modifier.weight(1f).clickable{update(draft.copy(label=name));close()}.padding(vertical=15.dp))
                             if(name.isNotEmpty()){
-                                IconButton({target=name;input=name;mode="修改"}){Icon(Icons.Outlined.Edit,"重命名 $name",tint=Color(theme.muted))}
-                                IconButton({target=name;mode="删除"}){Icon(Icons.Outlined.Delete,"删除 $name",tint=Color(theme.muted))}
+                                SmoothIconButton({target=name;input=name;mode="修改"}){Icon(Icons.Outlined.Edit,"重命名 $name",tint=Color(theme.muted))}
+                                SmoothIconButton({target=name;mode="删除"}){Icon(Icons.Outlined.Delete,"删除 $name",tint=Color(theme.muted))}
                             }
                         }
                     }
@@ -112,12 +112,18 @@ internal fun TimingSheet(draft:Alarm,snooze:Boolean,apply:(Alarm)->Unit,close:()
     var count by rememberSaveable{mutableIntStateOf(draft.snoozeCount)}
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.BottomCenter){
-            Spacer(Modifier.matchParentSize().clickable(onClick=close))
+            Spacer(
+                Modifier.matchParentSize().clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = close
+                )
+            )
             Column(Modifier.fillMaxWidth().background(Color(theme.card),RoundedCornerShape(topStart=20.dp,topEnd=20.dp)).padding(bottom=20.dp)){
                 Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
+                    SmoothIconButton(close){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color(theme.muted))}
                     Text(if(snooze)"再响" else "响铃时长",Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-                    IconButton({apply(if(snooze)draft.copy(snoozeSeconds=seconds,snoozeCount=count) else draft.copy(durationSeconds=seconds))}){Icon(Icons.Outlined.Check,"应用",tint=Color(theme.muted))}
+                    SmoothIconButton({apply(if(snooze)draft.copy(snoozeSeconds=seconds,snoozeCount=count) else draft.copy(durationSeconds=seconds))},accent=true){Icon(Icons.Outlined.Check,"应用",tint=Color(theme.muted))}
                 }
                 HorizontalDivider(color=Color(theme.border))
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=20.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){

@@ -1,7 +1,9 @@
 package com.singalarm.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,21 +54,32 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
         listOf("仅一次","每天","工作日","周末","自定义","每隔N天").forEach { rule ->
             val selected = a.repeat == rule
             val interval = rule == "每隔N天"
+            val rowBg by animateColorAsState(if (selected) active else option, SmoothMotion.colorSpec(), label = "repeatRowBg")
+            val rowText by animateColorAsState(if (selected) accent else normal, SmoothMotion.colorSpec(), label = "repeatRowText")
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(if(selected) active else option)
-                .clickable { if(interval) overlay="间隔" else update(a.copy(repeat=rule)) }
+                .background(rowBg)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSmoothIndication(accent = selected)
+                ) { if(interval) overlay="间隔" else update(a.copy(repeat=rule)) }
                 .heightIn(min=44.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(if(interval) "每隔几天" else rule,Modifier.weight(1f),color=if(selected) accent else normal)
+                Text(if(interval) "每隔几天" else rule,Modifier.weight(1f),color=rowText)
                 Text(when {selected && interval -> "${a.interval} 天　✓"; selected -> "✓"; interval -> "›"; else -> ""},color=accent)
             }
             if(selected && rule=="自定义") FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 "一二三四五六日".forEachIndexed { i,c ->
                     val bit=1 shl i
                     val on=(a.weekdays and bit)!=0
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if(on)active else option)
-                        .clickable{update(a.copy(weekdays=a.weekdays xor bit))}
+                    val chipInteraction = remember { MutableInteractionSource() }
+                    val chipBg by animateColorAsState(if (on) active else option, SmoothMotion.colorSpec(), label = "dayChipBg$i")
+                    val chipText by animateColorAsState(if (on) accent else normal, SmoothMotion.colorSpec(), label = "dayChipText$i")
+                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(chipBg)
+                        .clickable(
+                            interactionSource = chipInteraction,
+                            indication = rememberSmoothIndication(accent = on)
+                        ){update(a.copy(weekdays=a.weekdays xor bit))}
                         .heightIn(min=44.dp).padding(horizontal=15.dp),contentAlignment=Alignment.Center){
-                        Text("周$c",color=if(on)accent else normal)
+                        Text("周$c",color=chipText)
                     }
                 }
             }
@@ -86,15 +99,19 @@ private fun IntervalDialog(initial:Int,close:()->Unit,apply:(Int)->Unit){
     val theme = LocalAppTheme.current
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.BottomCenter){
-            Spacer(Modifier.matchParentSize().clickable(onClick=close).clearAndSetSemantics{})
+            Spacer(
+                Modifier.matchParentSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close)
+                    .clearAndSetSemantics {}
+            )
             val shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp)
             Column(Modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp,Color(theme.border),shape)){
                 val range = OccurrenceCalculator.intervalRange
                 var selected by rememberSaveable { mutableIntStateOf(initial.coerceIn(range)) }
                 Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=6.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=muted)}
+                    SmoothIconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.ChevronLeft,"返回重复页面",tint=muted)}
                     Text("间隔天数",Modifier.weight(1f).padding(start=14.dp),color=normal,fontSize=20.sp,fontWeight=FontWeight.Bold)
-                    IconButton({apply(selected)},Modifier.size(44.dp)){Icon(Icons.Outlined.Check,"确认间隔天数",tint=accent)}
+                    SmoothIconButton({apply(selected)},Modifier.size(44.dp),accent=true){Icon(Icons.Outlined.Check,"确认间隔天数",tint=accent)}
                 }
                 HorizontalDivider(color=Color(theme.border))
                 Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=20.dp),horizontalAlignment=Alignment.CenterHorizontally){
@@ -149,7 +166,7 @@ private fun CalendarDialog(alarm: Alarm, close: () -> Unit){
             .border(1.dp,Color(theme.border),shape).padding(20.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text("响铃日历",Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,color=normal)
-                IconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.Close,"返回重复页面",tint=muted)}
+                SmoothIconButton(close,Modifier.size(44.dp)){Icon(Icons.Outlined.Close,"返回重复页面",tint=muted)}
             }
             val maxHeight=(LocalConfiguration.current.screenHeightDp*.48f).dp
             Column(Modifier.fillMaxWidth().padding(vertical=16.dp).heightIn(max=maxHeight)){

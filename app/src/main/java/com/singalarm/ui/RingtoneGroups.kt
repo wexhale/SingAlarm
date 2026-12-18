@@ -69,7 +69,7 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
         verticalAlignment = Alignment.CenterVertically) {
         Text("选择铃声", color = Color(theme.foreground), style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold)
-        FilledIconButton(onClick = launch, enabled = vm.request == null, shape = CircleShape,
+        SmoothFilledIconButton(onClick = launch, enabled = vm.request == null, shape = CircleShape,
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ProtoAccent,
                 contentColor = Color(theme.background), disabledContainerColor = ProtoAccent.copy(alpha = 0.38f))) {
             Icon(Icons.Default.Add, "导入音频")
@@ -113,7 +113,7 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
                     if (query.isEmpty()) Text("搜索铃声名称", color = Color(theme.muted))
                     inner()
                 }
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                if (query.isNotEmpty()) SmoothIconButton(onClick = { query = "" }) {
                     Icon(Icons.Default.Close, "清除搜索", tint = Color(theme.muted))
                 }
             }

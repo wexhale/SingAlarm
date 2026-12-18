@@ -13,8 +13,10 @@ import android.widget.Toast
 import androidx.room.withTransaction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -507,15 +509,15 @@ internal fun Library(
     Column(Modifier.fillMaxSize()) {
         if (picking) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(::exitManagement, enabled = !deleting) { Icon(Icons.Default.Close, "退出管理") }
+                SmoothIconButton(::exitManagement, enabled = !deleting) { Icon(Icons.Default.Close, "退出管理") }
                 Text(libraryHeaderCountText(true, matches.size, selected.size), Modifier.weight(1f))
-                TextButton({ selected = toggleTabSelectAll(selected, visibleUris) }, enabled = !deleting && visible.isNotEmpty()) {
+                SmoothTextButton({ selected = toggleTabSelectAll(selected, visibleUris) }, enabled = !deleting && visible.isNotEmpty()) {
                     Text(if (visible.isNotEmpty() && selected.containsAll(visibleUris)) "取消全选" else "全选")
                 }
-                TextButton(::exitManagement, enabled = !deleting) { Text("取消") }
+                SmoothTextButton(::exitManagement, enabled = !deleting, accent = false) { Text("取消") }
             }
         } else AppHeader("铃声库", side, onBack, {}, {}) {
-            IconButton({ importMenuOpen = true }, enabled = !importing) {
+            SmoothIconButton({ importMenuOpen = true }, enabled = !importing, accent = true) {
                 if (importing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.FileUpload, "导入音频", tint = ProtoAccent)
             }
@@ -541,17 +543,26 @@ internal fun Library(
             Row(Modifier.fillMaxWidth().background(Color(theme.foreground).copy(alpha = .06f), RoundedCornerShape(14.dp)).padding(4.dp)) {
                 LibraryTab.values().forEach { target ->
                     val active = target == tab
-                    Box(Modifier.weight(1f).clip(shape)
-                        .then(if (active) Modifier.background(Color(theme.card)).border(1.dp, Color(theme.border), shape) else Modifier)
-                        .clickable { tab = target }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                    val tabInteraction = remember { MutableInteractionSource() }
+                    val tabBg by animateColorAsState(if (active) Color(theme.card) else Color.Transparent, SmoothMotion.colorSpec(), label = "libTabBg")
+                    val tabBorder by animateColorAsState(if (active) Color(theme.border) else Color.Transparent, SmoothMotion.colorSpec(), label = "libTabBorder")
+                    val tabText by animateColorAsState(if (active) ProtoAccent else muted, SmoothMotion.colorSpec(), label = "libTabText")
+                    Box(Modifier.weight(1f)
+                        .clip(shape)
+                        .background(tabBg)
+                        .border(1.dp, tabBorder, shape)
+                        .clickable(
+                            interactionSource = tabInteraction,
+                            indication = rememberSmoothIndication(accent = active)
+                        ) { tab = target }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                         Text(if (target == LibraryTab.READY) "已分析 ${ready.size}" else "待分析 ${pending.size}",
-                            color = if (active) ProtoAccent else muted)
+                            color = tabText)
                     }
                 }
             }
             if (!picking) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(libraryHeaderCountText(false, matches.size, 0), Modifier.weight(1f), color = muted)
-                OutlinedButton({ stop(); picking = true }, shape = CircleShape) { Text("管理") }
+                SmoothOutlinedButton({ stop(); picking = true }, shape = CircleShape) { Text("管理") }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (visible.isEmpty()) item { Text("暂无匹配的歌曲", Modifier.padding(16.dp), color = muted) }
@@ -561,15 +572,25 @@ internal fun Library(
                     val percent = progress[track.uri]
                     val busy = track.status == "等待分析" || track.status == "分析中"
                     val card = RoundedCornerShape(16.dp)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(card)
-                        .background(if (active) ProtoAccent.copy(alpha = .12f) else Color(theme.card))
-                        .border(1.dp, if (active) ProtoAccent else Color(theme.border), card)
-                        .combinedClickable(onClick = {
-                            if (picking) toggle(track.uri) else if (analyzed) play(track) else startAnalysis(track)
-                        }, onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (picking) toggle(track.uri) else menu = track
-                        }, onLongClickLabel = "歌曲管理").padding(horizontal = 12.dp, vertical = 8.dp),
+                    val cardInteraction = remember { MutableInteractionSource() }
+                    val cardBg by animateColorAsState(if (active) ProtoAccent.copy(alpha = .12f) else Color(theme.card), SmoothMotion.colorSpec(), label = "trackBg")
+                    val cardBorder by animateColorAsState(if (active) ProtoAccent else Color(theme.border), SmoothMotion.colorSpec(), label = "trackBorder")
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+                        .clip(card)
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, card)
+                        .combinedClickable(
+                            interactionSource = cardInteraction,
+                            indication = rememberSmoothIndication(accent = active),
+                            onClick = {
+                                if (picking) toggle(track.uri) else if (analyzed) play(track) else startAnalysis(track)
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (picking) toggle(track.uri) else menu = track
+                            },
+                            onLongClickLabel = "歌曲管理"
+                        ).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         LibrarySpectrum(track.name, active, !analyzed && track.status != "分析中")
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
@@ -587,7 +608,7 @@ internal fun Library(
                         }
                         when {
                             picking -> Checkbox(track.uri in selected, null)
-                            analyzed -> IconButton({ play(track) }) {
+                            analyzed -> SmoothIconButton({ play(track) }, accent = true) {
                                 Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     if (active) "暂停" else "试听", tint = ProtoAccent)
                             }
@@ -603,13 +624,14 @@ internal fun Library(
                                 }
                             }
                             busy -> CircularProgressIndicator(Modifier.size(20.dp), color = Color(theme.pending), strokeWidth = 2.dp)
-                            else -> TextButton({ startAnalysis(track) }) { Text("分析", color = ProtoAccent) }
+                            else -> SmoothTextButton({ startAnalysis(track) }) { Text("分析", color = ProtoAccent) }
                         }
                     }
                 }
             }
-            if (picking) Button({ previewBatch(tracks.filter { it.uri in selected }, true) }, Modifier.fillMaxWidth(),
+            if (picking) SmoothButton({ previewBatch(tracks.filter { it.uri in selected }, true) }, Modifier.fillMaxWidth(),
                 enabled = selected.isNotEmpty() && !deleting,
+                accent = false,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8A80), contentColor = Color(0xFF1A0806))) {
                 Text("删除（${selected.size}）")
             }
@@ -641,8 +663,8 @@ internal fun Library(
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = 22.dp),
                 label = { Text("片段名称") }, singleLine = true)
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ renaming = null }) { Text("取消") }
-                TextButton({
+                SmoothTextButton({ renaming = null }, accent = false) { Text("取消") }
+                SmoothTextButton({
                     scope.launch { coordinator.renameTrack(track.uri, name); renaming = null }
                 }, enabled = name.isNotBlank()) { Text("保存") }
             }

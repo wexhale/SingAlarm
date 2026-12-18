@@ -40,8 +40,7 @@ class RingActivity : ComponentActivity() {
     private lateinit var total: TextView
     private lateinit var progress: ProgressBar
     private lateinit var ringingLayout: RingLayout
-    private lateinit var music: Signal
-    private lateinit var voice: Signal
+    private lateinit var wave: RingWaveView
     private val scope = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var template: MelodyTemplate? = null
     @Volatile private var generation = 0
@@ -78,42 +77,24 @@ class RingActivity : ComponentActivity() {
     private var completed = false
     private var accumulated = 0L
     @Volatile private var recordTrial = false
-    private var sweepStart = 0L
     private var lastVoiceEndNs = 0L
-    private fun showVoice(block: ShortArray, endNs: Long) {
+    private fun showVoice(block: ShortArray, matched: Boolean? = null) {
         val rate = StreamingSingingMatcher.SAMPLE_RATE
-        voice.bars.microphone(block, endNs - sweepStart - block.size * 1_000_000_000L / rate, rate)
-        voice.invalidate()
+        wave.updateVoice(block, rate, matched)
     }
-    private var lastSlot = -1L
     private val tick = object : Runnable {
         override fun run() {
             clock.text=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
             if (!preview) RingService.current?.takeIf { it.session == session }?.voiceSamples?.let { (endNs, block) ->
                 if (endNs > lastVoiceEndNs) {
-                    showVoice(block, endNs)
+                    showVoice(block)
                     lastVoiceEndNs = endNs
                 }
             }
             if (!preview && AlarmScheduler.invalid(this@RingActivity, sound.alarm))
                 ringingLayout.snoozeView?.visibility = android.view.View.GONE
             val p=runCatching { sound.player?.currentPosition }.getOrNull()
-            val ref=template?.reference
-            val now = System.nanoTime()
-            val slot = (now - sweepStart) / SweepBars.COLUMN_NS
-            if (!completed && slot > lastSlot) {
-                val pcm = ref.takeIf { sound.original }
-                for (column in maxOf(lastSlot + 1, slot - SweepBars.COLUMNS + 1)..slot) {
-                    val ageMs = (now - sweepStart - column * SweepBars.COLUMN_NS) / 1_000_000L
-                    val sample = ((p ?: 0).toLong() - ageMs) * 8
-                    val offset = if (p != null && pcm != null && pcm.isNotEmpty())
-                        Math.floorMod(sample, pcm.size.toLong()).toInt() else -1
-                    music.bars.append(column, pcm, offset, 320)
-                }
-                lastSlot = slot
-                music.advance(sweepStart)
-                voice.advance(sweepStart)
-            }
+            wave.updateMusic(p?.toLong(), template.takeIf { sound.original }, !completed)
             handler.postDelayed(this, 40)
         }
     }
@@ -189,7 +170,9 @@ class RingActivity : ComponentActivity() {
     private fun renderSession(active: ActiveRingSession) {
         accumulated = active.accumulatedMs
         ringingLayout.showCapture(active.singingStarted)
-        status.text = active.singingMessage.ifEmpty { sound.status }
+        val message = active.singingMessage.ifEmpty { sound.status }
+        status.text = message
+        ringingLayout.emphasizeForceClose(message.contains("强制关闭"))
         renderProgress()
     }
 
@@ -208,20 +191,12 @@ class RingActivity : ComponentActivity() {
             })
         setContentView(ringingLayout)
         clock=ringingLayout.clock; status=ringingLayout.status; total=ringingLayout.total
-        progress=ringingLayout.progress; music=ringingLayout.music; voice=ringingLayout.voice
-        sweepStart = System.nanoTime()
-        lastSlot = -1
+        progress=ringingLayout.progress; wave=ringingLayout.wave
+        if (visible && !completed) wave.start()
         renderProgress()
         status.text=sound.status
         val boundSound = sound
-        val fallback = ringtoneDisplayName(a.ringUri, emptyList())
-        ringingLayout.song.text = fallback
-        scope.execute {
-            val title = lockSongTitle(this, a.ringUri, fallback)
-            runOnUiThread {
-                if (!isDestroyed && sound === boundSound) ringingLayout.song.text = title
-            }
-        }
+        ringingLayout.song.text = ringtoneDisplayName(a.ringUri, emptyList())
         if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
             val loaded = runCatching {
                 MelodyTemplate.load(if (preview) Prefs.template(this, a.ringUri) else sessionTemplate(this, session))
@@ -260,9 +235,12 @@ class RingActivity : ComponentActivity() {
         permissionSession = null
         if (completed || (!preview && RingSessionBus.activeSession.value?.sessionId != session)) return
         if(results.firstOrNull()==PackageManager.PERMISSION_GRANTED) { started=true; capture() }
-        else status.text = if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
-            "麦克风权限已被拒绝，请到系统设置开启或使用强制关闭"
-        else "麦克风未授权，可重试或强制关闭"
+        else {
+            ringingLayout.emphasizeForceClose(true)
+            status.text = if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
+                "麦克风权限已被拒绝，请到系统设置开启或使用强制关闭"
+            else "麦克风未授权，可重试或强制关闭"
+        }
     }
     private fun capture() {
         if (capturing) return
@@ -271,8 +249,13 @@ class RingActivity : ComponentActivity() {
         if (!canCapture(visible, sound.alarm.singing, sound.alarm.ringUri == SILENT_RING_URI,
                 started, ref != null && sound.original, completed, hasMicPerm) || ref == null) {
             if (visible && started && !completed) {
-                if (!hasMicPerm) status.text = "麦克风未授权，可重试或强制关闭"
-                else if (ref == null || !sound.original) status.text = "本曲暂无可用旋律模板，可强制关闭"
+                if (!hasMicPerm) {
+                    ringingLayout.emphasizeForceClose(true)
+                    status.text = "麦克风未授权，可重试或强制关闭"
+                } else if (ref == null || !sound.original) {
+                    ringingLayout.emphasizeForceClose(true)
+                    status.text = "本曲暂无可用旋律模板，可强制关闭"
+                }
             }
             return
         }
@@ -285,7 +268,7 @@ class RingActivity : ComponentActivity() {
         val remaining=sound.alarm.targetSeconds*1000L-base
         if(remaining<=0) { end(); return }
         val token=++generation
-        capturing=true; ringingLayout.showCapture(true)
+        capturing=true; ringingLayout.showCapture(true); ringingLayout.emphasizeForceClose(false)
         val rate = StreamingSingingMatcher.SAMPLE_RATE
         val playback: PlaybackClock = sound
         val trial = if (preview && recordTrial) TrialCapture(this, rate, ref, settings, remaining) else null
@@ -295,13 +278,12 @@ class RingActivity : ComponentActivity() {
         }
         loop = CaptureLoop { Microphone(rate) }.also { captureLoop ->
             captureLoop.start({ block ->
-                val endNs = System.nanoTime()
                 val rows = scorer.score(block, challenge)
                 val unlocked = rows.any { it.unlocked }
                 val row = rows.lastOrNull()
                 runOnUiThread {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
-                        showVoice(block, endNs)
+                        showVoice(block, row?.let { it.intervals.isNotEmpty() || it.valid })
                         if (row != null) {
                             status.text = row.feedback()
                             accumulated = base + row.totalMs
@@ -312,7 +294,12 @@ class RingActivity : ComponentActivity() {
                 }
                 !unlocked
             }, { runOnUiThread {
-                if(token==generation) { capturing=false; ringingLayout.showCapture(false); status.text="录音中断，可重试或强制关闭" }
+                if(token==generation) {
+                    capturing=false
+                    ringingLayout.showCapture(false)
+                    ringingLayout.emphasizeForceClose(true)
+                    status.text="录音中断，可重试或强制关闭"
+                }
             } }, { trial?.close() })
         }
     }
@@ -330,6 +317,7 @@ class RingActivity : ComponentActivity() {
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             background=cardBackground
+            clipToOutline=true
         }
         val title = TextView(this).apply {
             text="强制关闭";textSize=22f;gravity=Gravity.CENTER
@@ -351,19 +339,24 @@ class RingActivity : ComponentActivity() {
         }
         equation.addView(input,LinearLayout.LayoutParams(dp(146),dp(56)).apply { leftMargin=dp(14) })
         root.addView(equation)
-        fun action(label:String, click:()->Unit) {
+        fun action(label:String, accent:Boolean, click:()->Unit) {
             root.addView(View(this).also { dividers.add(it) },
                 LinearLayout.LayoutParams(-1,maxOf(1,dp(1))))
             root.addView(TextView(this).apply {
                 text=label;textSize=18f;actions.add(this);gravity=Gravity.CENTER
-                isClickable=true;isFocusable=true;setOnClickListener { click() }
+                isClickable=true;isFocusable=true
+                attachSmoothPress(
+                    glowColor = { if (accent) colors.accent else colors.foreground },
+                    maxGlowAlpha = if (accent) 46 else 31
+                )
+                setOnClickListener { click() }
             },LinearLayout.LayoutParams(-1,dp(58)))
         }
-        action("确认") {
+        action("确认", true) {
             if(input.text.toString().toIntOrNull()==a*b) { challenge=false; dialog.dismiss(); end() }
             else input.error="答案有误，闹钟仍在响铃"
         }
-        action("取消") { dialog.dismiss() }
+        action("取消", false) { dialog.dismiss() }
         dialog.setOnDismissListener { if (this.dialog === dialog) { if (!preview) RingService.current?.pauseChallenge(session, false); challenge=false; this.dialog=null; recolorDialog=null } }
         recolorDialog = { theme ->
             cardBackground.setColor(theme.card)
@@ -393,6 +386,7 @@ class RingActivity : ComponentActivity() {
                 RingSessionBus.activeSession.value?.sessionId != endingSession)) return
         val notifyDismissal = !preview && !sound.alarm.singing
         completed=true
+        if (::wave.isInitialized) wave.stop()
         stopCapture()
         if(preview) {
             handler.removeCallbacks(tick); sound.release(); ringingLayout.showFinished(message){finish()}
@@ -410,6 +404,7 @@ class RingActivity : ComponentActivity() {
         themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         refreshTheme()
         visible=true
+        if(::wave.isInitialized && !completed) wave.start()
         if(::sound.isInitialized && started) capture()
     }
     private fun stopCapture() {
@@ -422,6 +417,7 @@ class RingActivity : ComponentActivity() {
     override fun onStop() {
         themePrefs.unregisterOnSharedPreferenceChangeListener(themeListener)
         visible=false
+        if(::wave.isInitialized) wave.stop()
         if (preview) {
             stopCapture()
             AudioCaptureCoordinator.awaitRelease(300L)
@@ -437,25 +433,10 @@ class RingActivity : ComponentActivity() {
         out.putLong("progress",accumulated); out.putBoolean("started",started); super.onSaveInstanceState(out)
     }
     override fun onDestroy() {
+        if(::wave.isInitialized) wave.stop()
         dialog?.dismiss()
         ui.cancel(); handler.removeCallbacks(tick); stopCapture(); scope.shutdownNow()
         if(preview && !completed && ::sound.isInitialized) sound.release()
         super.onDestroy()
-    }
-}
-
-internal class Signal(c: Context, mixed: Boolean, voice: Boolean) : View(c) {
-    val bars = SweepBars(mixed, voice)
-    private var originNs = -1L
-
-    fun advance(origin: Long) {
-        originNs = origin
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (originNs < 0L) return
-        bars.draw(canvas, width.toFloat(), height.toFloat(), System.nanoTime() - originNs)
-        postInvalidateOnAnimation()
     }
 }

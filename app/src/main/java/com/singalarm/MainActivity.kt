@@ -22,8 +22,14 @@ import com.singalarm.ui.brand.IntroPrompt
 import com.singalarm.ui.brand.LaunchIntro
 import com.singalarm.data.StorageEnvironment
 import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.singalarm.ui.SmoothGlowIndication
+import com.singalarm.ui.SmoothMotion
+import com.singalarm.ui.SmoothTextButton
 import com.singalarm.data.Prefs
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -152,8 +158,20 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) foregroundEntry++
         setContent {
             val palette = themeChoice.scheme
+            val smoothIndication = remember(themeChoice) {
+                SmoothGlowIndication(
+                    glowColor = Color(themeChoice.foreground),
+                    maxAlpha = SmoothMotion.GLOW_ALPHA_NEUTRAL
+                )
+            }
+            @OptIn(ExperimentalMaterial3Api::class)
             MaterialTheme(colorScheme=palette) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalAppTheme provides themeChoice, LocalContentColor provides palette.onBackground) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalAppTheme provides themeChoice,
+                    LocalContentColor provides palette.onBackground,
+                    LocalIndication provides smoothIndication,
+                    LocalRippleConfiguration provides null
+                ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
                         if (!showBrand || (splashGone && resumed)) {
                             BrandLaunch(showBrand, splashGone, style, { showBrand = false }) {
@@ -161,7 +179,7 @@ class MainActivity : ComponentActivity() {
                                     Page.Waiting -> Unit
                                     Page.Retry -> AlertDialog(onDismissRequest = {},
                                         text = { Text("读取启动设置失败") },
-                                        confirmButton = { TextButton(onClick = ::readEntry, enabled = !busy) { Text("重试") } })
+                                        confirmButton = { SmoothTextButton(onClick = ::readEntry, enabled = !busy) { Text("重试") } })
                                     Page.Prompt -> if (!showBrand) IntroPrompt(busy, ::confirmIntro) else Unit
                                     Page.App -> AlarmApp(foregroundEntry)
                                 }
