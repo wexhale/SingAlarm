@@ -1,0 +1,45 @@
+name: Repository checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check DCO sign-off
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/maintenance/check_dco.py "$BASE_SHA..$HEAD_SHA"
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/maintenance/test_check_dco.py
+      - run: python3 scripts/maintenance/doctor.py
+      - run: python3 -m pip install numpy
+      - run: python3 -m unittest discover -s prototypes/audio
+      - run: python3 scripts/audio/check_cli.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon

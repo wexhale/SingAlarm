@@ -7,7 +7,7 @@
 > 用你喜欢的歌叫醒你。点一下、滑一下都关不掉，<br/>
 > **要跟着旋律唱满几秒（默认 10 秒），它才会停。**
 
-`Android 12+` · `本地离线` · `Kotlin / Jetpack Compose` · `Source Available · 仅限非商业使用` · [最新调试版 v0.1.0](https://github.com/wexhale/SingAlarm/releases/latest)
+`Android 12+` · `本地离线` · `Kotlin / Jetpack Compose` · [`Apache-2.0`](LICENSE) · [最新调试版 v0.1.0](https://github.com/wexhale/SingAlarm/releases/latest)
 
 [下载体验 (Releases)](https://github.com/wexhale/SingAlarm/releases/latest) · [界面预览](#界面预览与演示) · [核心体验](#核心体验) · [许可与版权](#许可与版权说明--license--legal)
 
@@ -26,7 +26,7 @@
 > [!NOTE]
 > **当前进度**：核心功能均已进入 `v0.1.0` 早期调试版，但**尚未正式发布**。目前仅在荣耀手机上做过真机测试，真机外放环境下的跟唱识别效果、锁屏响铃以及其他品牌机型的适配仍在持续复测与调整中。
 >
-> **使用与渠道提醒**：本项目为源代码公开、**仅限非商业使用**的软件（[LICENSE](LICENSE)），请勿用于任何商业用途。唯一官方发布入口为 [GitHub Releases](https://github.com/wexhale/SingAlarm/releases)，请勿轻信第三方渠道分发的安装包。
+> **使用与渠道提醒**：本项目采用 [Apache License 2.0](LICENSE) 开源，允许为任何目的（包括商业目的）使用、修改与再分发。请保留适用的版权、许可与 [NOTICE](NOTICE) 声明。唯一官方发布入口为 [GitHub Releases](https://github.com/wexhale/SingAlarm/releases)，请勿轻信第三方渠道分发的安装包。
 
 ---
 
@@ -34,9 +34,9 @@
 
 | 首页                                                                       | 响铃跟唱页                                                                 |
 |:------------------------------------------------------------------------:|:---------------------------------------------------------------------:|
-| <img src="assets/home-on-graphite.png" width="260" alt="SingAlarm 首页" /> | <img src="assets/ring-ready.png" width="260" alt="SingAlarm 响铃跟唱页" /> |
+| <img src="assets/screenshots/home-on-graphite.png" width="260" alt="SingAlarm 首页" /> | <img src="assets/screenshots/ring-ready.png" width="260" alt="SingAlarm 响铃跟唱页" /> |
 
-- **演示视频**：[singalarm-promo.mp4](assets/singalarm-promo.mp4)
+- **演示视频**：[singalarm-promo.mp4](assets/videos/singalarm-promo.mp4)
 
 ---
 
@@ -132,11 +132,17 @@
 
 ## 项目结构
 
+[文档导航与维护命令](docs/README.md) · [协作规则](AGENTS.md)
+
+- `scripts/` 存放工作区管理、检查和素材制作脚本
+- `prototypes/ui/` 存放可运行的交互原型
+- `tools/promo-video/` 存放宣传视频制作工程
+
 - `app/`：Android 应用源码、系统调度与单测 / 仪器测试
-- `audio-prototype/`：音频算法离线实验脚本与测试数据
+- `prototypes/audio/`：音频算法离线实验脚本与测试数据
 - `assets/`：README 使用的界面截图与演示视频
 - `gradle/`、`build.gradle.kts`、`settings.gradle.kts`：Gradle 构建配置
-- `LICENSE`、`BRAND.md`、`NOTICE`、`CONTRIBUTING.md`：非商业许可协议、品牌声明、第三方版权清单与贡献规范
+- `LICENSE`、`docs/design/品牌规范.md`、`NOTICE`、`docs/development/贡献指南.md`：Apache-2.0 许可、品牌标识政策、第三方版权清单与贡献规范
 
 ---
 
@@ -144,36 +150,41 @@
 
 ### 许可协议 / License
 
-本项目采用自定义的 **SingAlarm 非商业使用许可协议（Source Available, Non-Commercial Only）**，**并非** OSI 定义的开源软件许可证。详情请阅读完整 [LICENSE](LICENSE)。
+本项目自有的源代码、文档、原型、视觉素材、合成音频与宣传视频采用 **Apache License 2.0** 许可。你可以在遵守许可证的前提下，为任何目的（包括商业目的）使用、复制、修改、合并、发布、分发、再许可和销售本项目。完整条款见 [LICENSE](LICENSE)，版权与第三方声明见 [NOTICE](NOTICE)。
 
-- **允许**：个人学习、学术研究、技术交流以及非商业目的的源码阅读、运行、修改与合规再分发。
-- **禁止**：未经版权所有者事先书面授权，严禁将本软件或其任何衍生版本用于销售、商业经营、收费服务、广告/订阅变现、集成至商业产品或其他直接/间接商业用途。
+宣传片的背景音乐为 AI 生成，其使用权已获授权，随本项目内容一并按 Apache-2.0 许可，不另设限制。
 
-This project is released under a **custom Source-Available Non-Commercial License** (not an OSI-approved open-source license). Personal learning, academic research, technical exchange, and non-commercial use/modification are permitted. **Any direct or indirect commercial use is strictly prohibited without prior written authorization from the copyright holder.** See [LICENSE](LICENSE) for full terms.
+除 [NOTICE](NOTICE) 列明的第三方组件与素材外，本仓库中的原创内容均纳入该许可，包括 `app/`、`prototypes/`、`templates/`、`tools/`、`scripts/`、`docs/` 与 `assets/` 中的项目自有部分。`SingAlarm` 名称及有识别性的 Logo、图标作为品牌标识的规则见下文品牌政策；该政策不改变版权许可。
+
+SingAlarm is licensed under the **Apache License 2.0**. You may use, reproduce, modify, distribute, sublicense, and sell copies for any purpose, including commercial purposes, subject to the license terms. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The AI-generated background music in the promotional video is authorized for use and is included in the project content licensed under Apache-2.0 without additional restrictions.
+
+此前已下载或缓存的旧副本仍适用其当时的条款；已经授予的许可不会因本次迁移被撤销。
 
 ### 品牌与 Logo 使用说明 / Brand & Logo Policy
 
-`SingAlarm` 项目名称、Logo、应用图标、品牌视觉设计及官方宣传素材独立于软件源代码授权，暂未申请注册商标（请勿使用 `®` 标识）。未经书面许可，不得将其用于其他产品、商业宣传或冒充官方版本与发行渠道。允许在非商业技术讨论与学习交流中合理提及项目名称。详情见 [BRAND.md](BRAND.md)。
+`SingAlarm` 名称与有识别性的 Logo、图标作为品牌标识独立于版权许可；Apache-2.0 本身不授予商标权。你可以为包括商业目的在内的任何用途使用 Apache-2.0 覆盖的代码与素材，但不得使用上述品牌标识造成来源混淆、冒充官方或暗示官方背书。真实说明项目来源无需许可。目前暂未申请注册商标，请勿使用 `®` 标识。详情见 [docs/design/品牌规范.md](docs/design/品牌规范.md)。
 
-The `SingAlarm` name, logo, app icon, visual design, and official promotional assets are separate from the source code license and may not be used for other products, commercial promotion, or impersonation of official releases without prior written permission. No trademark is currently registered. See [BRAND.md](BRAND.md).
+The `SingAlarm` name and distinctive logos and icons are brand marks reserved separately from the copyright license; Apache-2.0 does not grant trademark rights. You may use the licensed code and assets for any purpose, including commercially, but must not use these brand marks to confuse origin, impersonate the official project, or imply endorsement. Truthful references to the project are allowed without permission. No trademark is currently registered; do not use the `®` symbol. See [docs/design/品牌规范.md](docs/design/品牌规范.md).
 
 ### 第三方版权声明 / Third-Party Notices
 
-本项目所依赖的第三方组件（如 AndroidX / Jetpack Compose / Room / Kotlin / Gradle Wrapper 等）、内置字体（Oxanium，SIL OFL 1.1）及演示视频内嵌第三方音频均受其各自原始许可证与版权声明约束，不自动适用本项目自定义许可。完整清单见 [NOTICE](NOTICE) 及应用内 `app/src/main/assets/licenses/`。
+本项目所依赖的第三方组件（如 AndroidX / Jetpack Compose / Room / Kotlin / Gradle Wrapper 等）、内置字体（Oxanium，SIL OFL 1.1）及演示视频内嵌的 Freesound CC0 音效均受其各自原始许可证与版权声明约束，不自动适用本项目的 Apache-2.0 许可。完整清单见 [NOTICE](NOTICE) 及应用内 `app/src/main/assets/licenses/`。
 
-Third-party libraries, bundled fonts (Oxanium under SIL OFL 1.1), and third-party audio embedded in the promo video remain under their respective original licenses. See [NOTICE](NOTICE) and `app/src/main/assets/licenses/`.
+Third-party libraries, bundled fonts (Oxanium under SIL OFL 1.1), and the Freesound CC0 sound effects embedded in the promo video remain under their respective original licenses. See [NOTICE](NOTICE) and `app/src/main/assets/licenses/`.
 
 ### 参与贡献 / Contributing
 
-欢迎非商业目的的 Bug 修复、真机适配反馈与技术交流。提交贡献不会自动转让版权，项目维护者也不会默认获得贡献者的商业使用权；请确保提交内容不侵犯任何第三方版权。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎 Bug 修复、真机适配反馈、音频算法研究、文档完善与代码贡献。未来贡献按 [Apache-2.0](LICENSE) 的 inbound=outbound 方式授权，并遵循 [DCO 1.1](https://developercertificate.org/)：请在提交中加入 `Signed-off-by`，不会自动转让版权，也不需要 CLA。请确保提交内容不侵犯第三方权利。详见 [docs/development/贡献指南.md](docs/development/贡献指南.md)。
 
-Non-commercial bug fixes, device feedback, and technical contributions are welcome. Contributions do not transfer copyright, and maintainers do not acquire commercial rights without separate authorization. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. Future contributions are licensed under Apache-2.0 on an inbound=outbound basis and follow DCO 1.1: add a `Signed-off-by` trailer to each commit. Contributions do not transfer copyright, and no CLA is required. Ensure submitted content does not infringe third-party rights. See [docs/development/贡献指南.md](docs/development/贡献指南.md).
 
 ### 官方仓库与发行渠道 / Official Repository & Releases
 
 - **官方源码仓库 / Official Repository**：https://github.com/wexhale/SingAlarm
 - **官方版本发布 / Official Releases**：https://github.com/wexhale/SingAlarm/releases
-- **商业与品牌授权联系 / Licensing Contact**：`F_bearing@outlook.com`
+- **品牌事务联系 / Brand inquiries**：`F_bearing@outlook.com`（商业使用代码无需另行联系 / no separate permission is required for commercial use of the licensed code）
 
 ---
 

@@ -9,10 +9,14 @@ __pycache__/
 *.py[cod]
 .venv/
 .worktrees/
+.code-review-graph/
+/.github/modernize/
+*.log
+*.jsonl
 trials/
 # 大体积原始试次音频一律存仓库外，库内仅存 SHA-256 索引；小型黄金测试音频通过下方白名单保留
 *.wav
-!audio-prototype/samples/golden/*.wav
+!/prototypes/audio/samples/golden/*.wav
 !app/src/test/resources/golden/*.wav
 *.mp3
 *.m4a
@@ -24,14 +28,36 @@ trials/
 *.p12
 .env
 .env.*
+!.env.example
+*.pem
+*.key
+keystore.properties
+signing.properties
 node_modules/
-singalarm-promo-video/out/
-team/
-SingAlarm_Promo/
-singalarm-promo-video/
-配色对照/
-docs/
-AGENTS.md
-AI协作流程.md
-未命名2.md
-PROJECT_INTRO.md
+/tools/promo-video/out/
+
+# 任务执行报告及临时录屏留在本地，保留模板和正式文档。
+/docs/work/**/*report.json
+/docs/work/**/*开发报告.json
+/docs/work/**/*开发汇报.json
+/docs/work/**/*.mp4
+
+# 本机工具和原始素材
+/.agents/skills/
+/assets/videos/APP-005/
+/assets/ui-captures/
+/assets/images/
+/assets/design/
+
+# 过程性文档、交互原型、模板与本地脚本工具
+/docs/archived/
+/docs/work/
+/docs/marketing/
+/prototypes/ui/
+/prototypes/ui-react/
+/tools/
+/templates/
+/scripts/audition/
+/scripts/promo-video/
+/scripts/design/
+/scripts/worktree/
