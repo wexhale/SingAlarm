@@ -52,7 +52,7 @@ data class ScheduleRecord(
             consumedRevision = consumedRevision,
             hour = alarm.hour,
             minute = alarm.minute,
-            repeat = alarm.repeat,
+            repeat = AlarmRepeat.normalize(alarm.repeat),
             interval = alarm.interval,
             anchorDay = alarm.anchorDay,
             weekdays = alarm.weekdays,
@@ -103,7 +103,8 @@ object ScheduleIndexCodec {
     fun decodeLegacyAlarm(bytes: ByteArray): Alarm {
         require(bytes.size <= 65536)
         return AlarmInput(bytes).use {
-            it.readObject() as? Alarm ?: throw InvalidClassException("Expected Alarm")
+            val raw = it.readObject() as? Alarm ?: throw InvalidClassException("Expected Alarm")
+            raw.copy(repeat = AlarmRepeat.normalize(raw.repeat))
         }
     }
 }
@@ -184,7 +185,7 @@ private fun Fields.alarm(idKey: String = "id") = Alarm(
         enabled = boolean("enabled"),
         hour = int("hour"),
         minute = int("minute"),
-        repeat = string("repeat"),
+        repeat = AlarmRepeat.normalize(string("repeat")),
         interval = int("interval"),
         anchorDay = long("anchorDay"),
         weekdays = int("weekdays"),

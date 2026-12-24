@@ -16,7 +16,7 @@ import java.util.UUID
 data class Alarm(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val hour: Int = 7, val minute: Int = 0, val enabled: Boolean = true,
-    val repeat: String = "仅一次", val weekdays: Int = 31, val interval: Int = 2,
+    val repeat: String = AlarmRepeat.ONCE, val weekdays: Int = 31, val interval: Int = 2,
     val anchorDay: Long = LocalDate.now().toEpochDay(), val skipAt: Long = 0,
     val label: String = "", val ringUri: String = "", val vibration: Boolean = true,
     val singing: Boolean = false, val targetSeconds: Int = 10, val durationSeconds: Int = 300,
@@ -74,7 +74,7 @@ interface AlarmDao {
 }
 
 @Database(entities = [Alarm::class, Track::class, PendingRingtone::class, ScheduleSync::class, LibraryAnalysis::class],
-    version = 5, exportSchema = true)
+    version = 6, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun dao(): AlarmDao
     companion object {
@@ -105,11 +105,56 @@ abstract class Store : RoomDatabase() {
                 db.execSQL("ALTER TABLE Track ADD COLUMN clipEndMs INTEGER NOT NULL DEFAULT 0")
             }
         }
+        internal val canonicalI18nValues = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    UPDATE Alarm SET repeat = CASE repeat
+                        WHEN '仅一次' THEN '${AlarmRepeat.ONCE}'
+                        WHEN '单次' THEN '${AlarmRepeat.ONCE}'
+                        WHEN '每天' THEN '${AlarmRepeat.DAILY}'
+                        WHEN '工作日' THEN '${AlarmRepeat.WEEKDAYS}'
+                        WHEN '周末' THEN '${AlarmRepeat.WEEKENDS}'
+                        WHEN '自定义' THEN '${AlarmRepeat.CUSTOM}'
+                        WHEN '每隔N天' THEN '${AlarmRepeat.INTERVAL_DAYS}'
+                        ELSE repeat
+                    END
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE Track SET status = CASE status
+                        WHEN '未分析' THEN '${TrackStatus.UNANALYZED}'
+                        WHEN '等待分析' THEN '${TrackStatus.QUEUED}'
+                        WHEN '分析中' THEN '${TrackStatus.ANALYZING}'
+                        WHEN '就绪' THEN '${TrackStatus.READY}'
+                        WHEN '分析失败' THEN '${TrackStatus.FAILED}'
+                        ELSE status
+                    END
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE Track SET detail = CASE detail
+                        WHEN '文件中没有音轨' THEN '${TrackErrorCode.NO_AUDIO_TRACK}'
+                        WHEN '不支持此采样格式' THEN '${TrackErrorCode.UNSUPPORTED_SAMPLE_FORMAT}'
+                        WHEN '不支持此 PCM 编码' THEN '${TrackErrorCode.UNSUPPORTED_PCM}'
+                        WHEN '请选择 15 分钟以内的歌曲' THEN '${TrackErrorCode.SONG_TOO_LONG}'
+                        WHEN '歌曲过短，无法提取旋律' THEN '${TrackErrorCode.SONG_TOO_SHORT}'
+                        WHEN '无法读取音频' THEN '${TrackErrorCode.READ_AUDIO_FAILED}'
+                        WHEN '无法读取音轨时长' THEN '${TrackErrorCode.DURATION_UNREADABLE}'
+                        WHEN '无法提取稳定旋律，请更换歌曲' THEN '${TrackErrorCode.NO_STABLE_MELODY}'
+                        ELSE detail
+                    END
+                    """.trimIndent()
+                )
+            }
+        }
         fun get(context: Context): Store {
             check(StorageEnvironment.isUserUnlockedSafe(context))
             return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, Store::class.java, "singalarm.db")
-                .addMigrations(trackMetadata, permissionState, ringtoneRequests, clipMetadata).build().also { instance = it }
+                .addMigrations(trackMetadata, permissionState, ringtoneRequests, clipMetadata, canonicalI18nValues).build().also { instance = it }
             }
         }
     }

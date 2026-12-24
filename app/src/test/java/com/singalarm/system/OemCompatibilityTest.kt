@@ -1,7 +1,11 @@
 package com.singalarm.system
 
+import com.singalarm.R
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
 import org.junit.Test
+import org.w3c.dom.Element
 
 class OemCompatibilityTest {
     @Test fun manufacturerAndBrandIdentifySupportedFamilies() {
@@ -17,37 +21,49 @@ class OemCompatibilityTest {
         }
     }
 
-    @Test fun familiesHaveBrandFreeInstructionsAndManualGuides() {
+    @Test fun familiesHaveValidResourceGuidesAndBrandFreeCopy() {
+        val resRoot = listOf("src/main/res", "app/src/main/res").map(::File).first { it.isDirectory }
+        val zhStrings = loadStrings(File(resRoot, "values-zh-rCN/strings.xml"))
         val excluded = listOf("荣耀", "华为", "小米", "OPPO", "vivo", "三星", "HarmonyOS", "Android")
         for (family in OemFamily.entries) {
-            val messages = mutableListOf(OemCompatibility.ringChannelGuidance(family))
+            assertTrue(OemCompatibility.ringChannelGuidanceRes(family) != 0)
             val ringGuide = OemCompatibility.ringChannelGuide(family)
             assertTrue("$family ring steps empty", ringGuide.steps.isNotEmpty())
-            ringGuide.pathHint?.let { messages.add(it) }
             ringGuide.steps.forEach { step ->
-                messages.add(step.label)
-                if (step.action == OemSettingAction.MODE) assertTrue("$family: ${step.label}", step.tag.isNotBlank())
-                if (step.tag.isNotBlank()) messages.add(step.tag)
+                assertTrue("$family step labelRes", step.labelRes != 0)
+                if (step.action == OemSettingAction.MODE) assertTrue("$family mode tagRes", step.tagRes != 0)
             }
             val guide = OemCompatibility.backgroundGuide(family, "com.singalarm")
             if (family == OemFamily.STANDARD) assertNull(guide) else {
                 val bg = requireNotNull(guide)
                 assertTrue(bg.requiresManualConfirmation)
-                assertEquals("后台自启动", bg.title)
+                assertEquals(R.string.oem_bg_title, bg.titleRes)
+                assertTrue(bg.guidanceRes != 0)
+                assertTrue(bg.manualPathRes != 0)
                 assertTrue("$family bg steps empty", bg.steps.isNotEmpty())
-                messages.addAll(listOf(bg.title, bg.guidance, bg.manualPath))
                 bg.steps.forEach { step ->
-                    messages.add(step.label)
-                    if (step.action == OemSettingAction.MODE) assertTrue("$family: ${step.label}", step.tag.isNotBlank())
-                    if (step.tag.isNotBlank()) messages.add(step.tag)
+                    assertTrue("$family bg step labelRes", step.labelRes != 0)
+                    if (step.action == OemSettingAction.MODE) assertTrue("$family bg mode tagRes", step.tagRes != 0)
                 }
                 if (family == OemFamily.SAMSUNG) assertTrue(bg.candidateIntents.isEmpty())
             }
-            for (message in messages) {
-                assertTrue(message.isNotBlank())
-                for (term in excluded) {
-                    assertFalse("$family: $message", message.contains(term, ignoreCase = true))
-                }
+        }
+        for ((key, value) in zhStrings) {
+            if (!key.startsWith("oem_")) continue
+            assertTrue(key, value.isNotBlank())
+            for (term in excluded) {
+                assertFalse("$key: $value", value.contains(term, ignoreCase = true))
+            }
+        }
+    }
+
+    private fun loadStrings(file: File): Map<String, String> {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val nodes = doc.getElementsByTagName("string")
+        return buildMap {
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i) as Element
+                put(el.getAttribute("name"), el.textContent)
             }
         }
     }

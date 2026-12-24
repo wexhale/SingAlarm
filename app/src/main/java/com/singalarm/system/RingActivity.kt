@@ -12,6 +12,7 @@ import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import com.singalarm.R
 import com.singalarm.audio.*
 import com.singalarm.data.*
 import java.time.LocalTime
@@ -21,6 +22,9 @@ import kotlinx.coroutines.flow.collect
 import kotlin.math.*
 
 class RingActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrapContext(newBase))
+    }
     companion object {
         private val sessionSettings = java.util.WeakHashMap<RingSound, SingingSettings>()
         fun preview(context: Context, alarm: Alarm, settingsBars: Boolean = false) = context.startActivity(Intent(context,RingActivity::class.java).putExtra("preview",alarm).putExtra("settingsBars",settingsBars))
@@ -161,7 +165,7 @@ class RingActivity : ComponentActivity() {
             try {
                 startForegroundService(Intent(this, RingService::class.java))
             } catch (_: RuntimeException) {
-                Toast.makeText(this, "系统限制启动响铃，请重试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.ring_blocked_start_toast), Toast.LENGTH_SHORT).show()
                 finish()
             }
         }
@@ -172,7 +176,7 @@ class RingActivity : ComponentActivity() {
         ringingLayout.showCapture(active.singingStarted)
         val message = active.singingMessage.ifEmpty { sound.status }
         status.text = message
-        ringingLayout.emphasizeForceClose(message.contains("强制关闭"))
+        ringingLayout.emphasizeForceClose(active.emphasizeForceClose)
         renderProgress()
     }
 
@@ -185,9 +189,9 @@ class RingActivity : ComponentActivity() {
         val a=sound.alarm
         ringingLayout=RingLayout(this,colors,a,preview,{finish()},{if(a.singing) requestCapture() else end()},
             {askQuestion()},{recordTrial=it},if(preview)a.snoozeCount>0 else service?.canSnooze()==true,{
-                if(preview) end("再响预览已结束")
+                if(preview) end(getString(R.string.ring_snooze_preview_ended))
                 else if(RingService.current?.snooze(session)==true){completed=true;stopCapture()}
-                else status.text="再响预约失败，请检查闹钟权限"
+                else status.text=getString(R.string.ring_snooze_failed)
             })
         setContentView(ringingLayout)
         clock=ringingLayout.clock; status=ringingLayout.status; total=ringingLayout.total
@@ -196,10 +200,31 @@ class RingActivity : ComponentActivity() {
         renderProgress()
         status.text=sound.status
         val boundSound = sound
-        ringingLayout.song.text = ringtoneDisplayName(a.ringUri, emptyList())
-        if (a.ringUri != SILENT_RING_URI && StorageEnvironment.isUserUnlockedSafe(this)) scope.execute {
+        val initialSongTitle = ringtoneDisplayName(this, a.ringUri, emptyList())
+        ringingLayout.song.text = initialSongTitle
+        if (needsCustomSongTitleLookup(a.ringUri) && StorageEnvironment.isUserUnlockedSafe(this)) {
+            ui.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    val libraryTitle = runCatching {
+                        Store.get(this@RingActivity).dao().track(a.ringUri)?.localizedName(this@RingActivity)
+                    }.getOrNull()
+                    val metadataTitle = if (libraryTitle.isNullOrBlank()) {
+                        lockSongTitle(this@RingActivity, a.ringUri, initialSongTitle)
+                    } else null
+                    selectRingSongTitle(libraryTitle, metadataTitle, initialSongTitle)
+                }
+                if (!isDestroyed && !isFinishing && sound === boundSound) {
+                    ringingLayout.song.text = resolved
+                }
+            }
+        }
+        if (a.ringUri != SILENT_RING_URI && (BuiltinRingtones.isBuiltinOrDefault(a.ringUri) || StorageEnvironment.isUserUnlockedSafe(this))) scope.execute {
             val loaded = runCatching {
-                MelodyTemplate.load(if (preview) Prefs.template(this, a.ringUri) else sessionTemplate(this, session))
+                if (BuiltinRingtones.isBuiltinOrDefault(a.ringUri)) {
+                    BuiltinRingtones.loadTemplate(this, a.ringUri)
+                } else {
+                    MelodyTemplate.load(if (preview) Prefs.template(this, a.ringUri) else sessionTemplate(this, session))
+                }
             }.getOrNull()
             runOnUiThread {
                 if (!isDestroyed && !isFinishing && sound === boundSound) {
@@ -210,13 +235,13 @@ class RingActivity : ComponentActivity() {
         }
         handler.removeCallbacks(tick)
         handler.post(tick)
-        if (preview && completed) ringingLayout.showFinished("闹钟已关闭"){finish()}
+        if (preview && completed) ringingLayout.showFinished(getString(R.string.ring_dismissed)){finish()}
     }
     override fun onNewIntent(i:Intent) { super.onNewIntent(i); setIntent(i); recreate() }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
     private fun renderProgress() {
         progress.progress=accumulated.toInt()
-        total.text=if(sound.alarm.singing) "有效跟唱 %.1f / %d 秒".format(accumulated/1000.0,sound.alarm.targetSeconds) else ""
+        total.text=if(sound.alarm.singing) getString(R.string.ring_effective_progress, accumulated/1000.0, sound.alarm.targetSeconds) else ""
     }
     private fun requestCapture() {
         if (completed || capturing || permissionSession != null) return
@@ -238,8 +263,8 @@ class RingActivity : ComponentActivity() {
         else {
             ringingLayout.emphasizeForceClose(true)
             status.text = if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
-                "麦克风权限已被拒绝，请到系统设置开启或使用强制关闭"
-            else "麦克风未授权，可重试或强制关闭"
+                getString(R.string.ring_mic_permanently_denied)
+            else getString(R.string.ring_mic_not_granted)
         }
     }
     private fun capture() {
@@ -251,10 +276,10 @@ class RingActivity : ComponentActivity() {
             if (visible && started && !completed) {
                 if (!hasMicPerm) {
                     ringingLayout.emphasizeForceClose(true)
-                    status.text = "麦克风未授权，可重试或强制关闭"
+                    status.text = getString(R.string.ring_mic_not_granted)
                 } else if (ref == null || !sound.original) {
                     ringingLayout.emphasizeForceClose(true)
-                    status.text = "本曲暂无可用旋律模板，可强制关闭"
+                    status.text = getString(R.string.ring_no_melody_template)
                 }
             }
             return
@@ -285,11 +310,11 @@ class RingActivity : ComponentActivity() {
                     if(token==generation && !isFinishing && (preview || RingService.current?.session==session)) {
                         showVoice(block, row?.let { it.intervals.isNotEmpty() || it.valid })
                         if (row != null) {
-                            status.text = row.feedback()
+                            status.text = row.feedback(this@RingActivity)
                             accumulated = base + row.totalMs
                             renderProgress()
                         }
-                        if(unlocked) end("跟唱完成 · 闹钟已关闭")
+                        if(unlocked) end(getString(R.string.ring_singing_complete_dismissed))
                     }
                 }
                 !unlocked
@@ -298,87 +323,168 @@ class RingActivity : ComponentActivity() {
                     capturing=false
                     ringingLayout.showCapture(false)
                     ringingLayout.emphasizeForceClose(true)
-                    status.text="录音中断，可重试或强制关闭"
+                    status.text=getString(R.string.ring_recording_interrupted)
                 }
             } }, { trial?.close() })
         }
     }
     private fun askQuestion() {
-        val a=(11..99).random(); val b=(11..99).random()
-        fun card(rgb:Int,radius:Int)=android.graphics.drawable.GradientDrawable().apply {
-            setColor(rgb);cornerRadius=dp(radius).toFloat()
-        }
-        val dialog=Dialog(this)
+        val problem = ForceCloseMathChallenge.next()
+        val dangerColor = 0xFFFF8A80.toInt()
+        val strokePx = maxOf(1, dp(1))
+        val errorStrokePx = maxOf(2, (1.5f * resources.displayMetrics.density).roundToInt())
+        fun card(rgb: Int, radius: Int, border: Int? = null, borderWidth: Int = strokePx) =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(rgb)
+                cornerRadius = dp(radius).toFloat()
+                if (border != null) setStroke(borderWidth, border)
+            }
+        val dialog = Dialog(this)
         this.dialog = dialog
-        val cardBackground = card(colors.card, 24)
-        val fieldBackground = card(colors.background, 10)
-        val actions = mutableListOf<TextView>()
+        val cardBackground = card(colors.card, 22, colors.border)
+        val groupBackground = card(colors.background, 16)
+        val fieldBackground = card(colors.card, 12, colors.border)
         val dividers = mutableListOf<View>()
-        val root=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            background=cardBackground
-            clipToOutline=true
+        var hasError = false
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBackground
+            clipToOutline = true
         }
-        val title = TextView(this).apply {
-            text="强制关闭";textSize=22f;gravity=Gravity.CENTER
-            typeface=Typeface.DEFAULT_BOLD;includeFontPadding=false
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-        root.addView(title,LinearLayout.LayoutParams(-1,dp(78)))
-        val equation=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-            setPadding(dp(24),0,dp(24),dp(24))
+        val headerIcon = RingIconView(this, RingVectorIcon.ALARM_OFF, dp(28).toFloat()).apply {
+            contentDescription = getString(R.string.ring_force_close)
+            iconColor = dangerColor
+        }
+        content.addView(headerIcon, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+            bottomMargin = dp(14)
+        })
+        val equation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = groupBackground
+            setPadding(dp(16), dp(18), dp(16), dp(18))
         }
         val question = TextView(this).apply {
-            text="$a × $b =";textSize=30f;includeFontPadding=false
+            text = "${problem.a} × ${problem.b} ="
+            textSize = 26f
+            fontFeatureSettings = "tnum"
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
         }
         equation.addView(question)
-        val input=EditText(this).apply {
-            inputType=android.text.InputType.TYPE_CLASS_NUMBER;isSingleLine=true
-            background=fieldBackground
-            setPadding(dp(12),dp(10),dp(12),dp(10))
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+            gravity = Gravity.CENTER
+            textSize = 24f
+            fontFeatureSettings = "tnum"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            background = fieldBackground
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (hasError && !s.isNullOrEmpty()) {
+                        hasError = false
+                        fieldBackground.setStroke(strokePx, colors.border)
+                    }
+                }
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
         }
-        equation.addView(input,LinearLayout.LayoutParams(dp(146),dp(56)).apply { leftMargin=dp(14) })
-        root.addView(equation)
-        fun action(label:String, accent:Boolean, click:()->Unit) {
-            root.addView(View(this).also { dividers.add(it) },
-                LinearLayout.LayoutParams(-1,maxOf(1,dp(1))))
-            root.addView(TextView(this).apply {
-                text=label;textSize=18f;actions.add(this);gravity=Gravity.CENTER
-                isClickable=true;isFocusable=true
+        equation.addView(input, LinearLayout.LayoutParams(dp(116), dp(48)).apply { leftMargin = dp(12) })
+        content.addView(equation, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(content, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        fun submit() {
+            if (input.text.toString().toIntOrNull() == problem.answer) {
+                challenge = false
+                dialog.dismiss()
+                end()
+            } else {
+                hasError = true
+                fieldBackground.setStroke(errorStrokePx, dangerColor)
+                input.text.clear()
+                input.requestFocus()
+                val offset = dp(8).toFloat()
+                android.animation.ObjectAnimator.ofFloat(
+                    input, View.TRANSLATION_X, 0f, -offset, offset, -offset * 0.6f, offset * 0.6f, 0f
+                ).apply { duration = 260L }.start()
+            }
+        }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                submit()
+                true
+            } else false
+        }
+
+        root.addView(View(this).also { dividers.add(it) }, LinearLayout.LayoutParams(-1, strokePx))
+        val actionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun iconAction(
+            icon: RingVectorIcon,
+            description: String,
+            accent: Boolean,
+            click: () -> Unit
+        ): Pair<FrameLayout, RingIconView> {
+            val iconView = RingIconView(this, icon, dp(26).toFloat())
+            val slot = FrameLayout(this).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = description
                 attachSmoothPress(
                     glowColor = { if (accent) colors.accent else colors.foreground },
                     maxGlowAlpha = if (accent) 46 else 31
                 )
                 setOnClickListener { click() }
-            },LinearLayout.LayoutParams(-1,dp(58)))
+                addView(iconView, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+            }
+            return slot to iconView
         }
-        action("确认", true) {
-            if(input.text.toString().toIntOrNull()==a*b) { challenge=false; dialog.dismiss(); end() }
-            else input.error="答案有误，闹钟仍在响铃"
-        }
-        action("取消", false) { dialog.dismiss() }
-        dialog.setOnDismissListener { if (this.dialog === dialog) { if (!preview) RingService.current?.pauseChallenge(session, false); challenge=false; this.dialog=null; recolorDialog=null } }
+        val (cancelSlot, cancelIcon) = iconAction(RingVectorIcon.ALARM_CANCEL, getString(R.string.common_cancel), false) { dialog.dismiss() }
+        val (confirmSlot, confirmIcon) = iconAction(RingVectorIcon.ALARM_CHECKED, getString(R.string.common_confirm), true) { submit() }
+        actionBar.addView(cancelSlot, LinearLayout.LayoutParams(0, dp(54), 1f))
+        actionBar.addView(View(this).also { dividers.add(it) }, LinearLayout.LayoutParams(strokePx, dp(54)))
+        actionBar.addView(confirmSlot, LinearLayout.LayoutParams(0, dp(54), 1f))
+        root.addView(actionBar, LinearLayout.LayoutParams(-1, dp(54)))
+
+        dialog.setOnDismissListener { if (this.dialog === dialog) { if (!preview) RingService.current?.pauseChallenge(session, false); challenge = false; this.dialog = null; recolorDialog = null } }
         recolorDialog = { theme ->
             cardBackground.setColor(theme.card)
-            fieldBackground.setColor(theme.background)
-            title.setTextColor(theme.foreground)
+            cardBackground.setStroke(strokePx, theme.border)
+            groupBackground.setColor(theme.background)
+            fieldBackground.setColor(theme.card)
+            fieldBackground.setStroke(if (hasError) errorStrokePx else strokePx, if (hasError) dangerColor else theme.border)
+            headerIcon.iconColor = dangerColor
             question.setTextColor(theme.foreground)
             input.setTextColor(theme.foreground)
             input.setHintTextColor(theme.muted)
-            actions.forEach { it.setTextColor(theme.accent) }
-            dividers.forEach { it.setBackgroundColor((theme.border and 0xffffff) or 0x33000000) }
+            cancelIcon.iconColor = theme.muted
+            confirmIcon.iconColor = theme.accent
+            dividers.forEach { it.setBackgroundColor(theme.border) }
         }
         recolorDialog?.invoke(colors)
         dialog.setContentView(root)
         if (!preview) RingService.current?.pauseChallenge(session, true)
-        challenge=true
+        challenge = true
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout((resources.displayMetrics.widthPixels*.88f).toInt(),ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout((resources.displayMetrics.widthPixels * .88f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
+        input.requestFocus()
     }
-    private fun end(message:String="闹钟已关闭") {
+    private fun end(message:String=getString(R.string.ring_dismissed)) {
         if(completed) return
         val endingSession = session
         val service = RingService.current
@@ -394,7 +500,7 @@ class RingActivity : ComponentActivity() {
             service?.finishSession(endingSession)
             if (notifyDismissal && service?.session != endingSession &&
                 RingSessionBus.activeSession.value?.sessionId != endingSession) {
-                Toast.makeText(applicationContext, "闹钟已关闭", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, getString(R.string.ring_dismissed), Toast.LENGTH_SHORT).show()
             }
             if (RingSessionBus.activeSession.value == null) finish()
         }

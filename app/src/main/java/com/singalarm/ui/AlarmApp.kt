@@ -1,14 +1,12 @@
 package com.singalarm.ui
 
+import android.content.Context
 import android.widget.Toast
-import androidx.room.withTransaction
-import kotlinx.coroutines.flow.first
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,28 +14,47 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.*
-import com.singalarm.data.*
+import androidx.room.withTransaction
+import com.singalarm.R
 import com.singalarm.analysis.DraftAnalysisState
 import com.singalarm.analysis.RingtoneAnalysisCoordinator
 import com.singalarm.analysis.TrackAnalysis
+import com.singalarm.data.*
 import com.singalarm.system.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.*
-import java.time.format.DateTimeFormatter
 import kotlin.math.sin
 
-internal fun resolveLibraryBackTarget(origin: String) = when (origin) {
-    "闹钟铃声", "默认铃声" -> origin
-    else -> "设置"
+internal enum class AppPage(@StringRes val titleRes: Int) {
+    ALARMS(R.string.page_alarms),
+    SETTINGS(R.string.page_settings),
+    ADD_ALARM(R.string.page_add_alarm),
+    EDIT_ALARM(R.string.page_edit_alarm),
+    REPEAT(R.string.page_repeat),
+    LIBRARY(R.string.page_library),
+    RECOGNITION(R.string.page_recognition),
+    PREVIEW(R.string.page_preview),
+    FIRST_PERMISSION(R.string.page_permissions),
+    PERMISSIONS(R.string.page_permissions),
+    ABOUT(R.string.about_header_title),
+    ABOUT_DOC(R.string.about_header_title),
+    RING_CALENDAR(R.string.page_ring_calendar)
+}
+
+internal fun resolveLibraryBackTarget(origin: AppPage): AppPage = when (origin) {
+    AppPage.ADD_ALARM, AppPage.EDIT_ALARM -> origin
+    else -> AppPage.SETTINGS
+}
+
+internal fun reconcileDefaultRingUri(defaultUri: String, tracks: List<Track>): String {
+    if (defaultUri.isBlank()) return ""
+    return if (tracks.any { it.uri == defaultUri && TrackStatus.isReady(it.status) }) defaultUri else ""
 }
 
 internal fun reconcileDraftRingUri(draft: Alarm, tracks: List<Track>, defaultUri: String): Alarm {
@@ -51,22 +68,31 @@ internal fun Alarm.timeText() = "%02d:%02d".format(hour, minute)
 internal enum class RingtoneSelection { RANGE, ANALYZE, SELECT }
 
 internal fun ringtoneSelection(track: Track, requiresAnalysis: Boolean): RingtoneSelection = when {
-    track.status == "就绪" -> RingtoneSelection.SELECT
-    !track.isClip -> RingtoneSelection.RANGE
+    TrackStatus.isReady(track.status) -> RingtoneSelection.SELECT
     requiresAnalysis -> RingtoneSelection.ANALYZE
     else -> RingtoneSelection.SELECT
 }
 
 internal fun ephemeralAnalysisTarget(track: Track, analyze: Boolean, created: Boolean): String? =
-    track.uri.takeIf { track.isClip && track.status != "就绪" && analyze && created }
-internal fun Alarm.ruleText() = when (repeat) {
-    "每隔N天" -> "每隔 ${interval} 天"
-    "自定义" -> "周" + "一二三四五六日".filterIndexed { i, _ -> weekdays and (1 shl i) != 0 }
+    track.uri.takeIf { track.isClip && !TrackStatus.isReady(track.status) && analyze && created }
+
+internal fun Alarm.ruleText(context: Context): String = when (AlarmRepeat.normalize(repeat)) {
+    AlarmRepeat.ONCE -> context.getString(R.string.repeat_once)
+    AlarmRepeat.DAILY -> context.getString(R.string.repeat_daily)
+    AlarmRepeat.WEEKDAYS -> context.getString(R.string.repeat_weekdays)
+    AlarmRepeat.WEEKENDS -> context.getString(R.string.repeat_weekends)
+    AlarmRepeat.INTERVAL_DAYS -> context.getString(R.string.repeat_every_n_days_value, interval)
+    AlarmRepeat.CUSTOM -> {
+        val sep = context.getString(R.string.list_separator)
+        WEEKDAY_DISPLAY_ORDER
+            .filter { i -> (weekdays and (1 shl i)) != 0 }
+            .joinToString(sep) { i -> context.getString(WEEKDAY_LABEL_RES[i]) }
+    }
     else -> repeat
 }
 
 internal fun newAlarmDraft(
-    now: LocalTime, defaultUri: String, singing: Boolean, vibration: Boolean, targetSeconds: Int
+    now: LocalTime, defaultUri: String, singing: Boolean = false, vibration: Boolean, targetSeconds: Int
 ): Alarm = Alarm(
     hour = now.hour, minute = now.minute, ringUri = defaultUri, singing = singing,
     vibration = vibration, targetSeconds = targetSeconds
@@ -77,18 +103,14 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f)); Text(value, color = MaterialTheme.colorScheme.primary)
-        Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-private fun List<String>.permissionLabels() = joinToString("、") {
-    when (it) {
-        "精确闹钟" -> "闹钟和提醒"
-        "全屏响铃" -> "全屏通知"
-        "通知" -> "通知"
-        else -> it
-    }
-}
+private fun List<RequiredPermission>.permissionLabels(context: Context): String =
+    joinToString(context.getString(R.string.list_separator)) { context.getString(it.labelRes) }
+
+private enum class AlarmDialogKind { RESTORE_SINGING, DELETE, SWITCH }
 
 @Composable
 fun AlarmApp(foregroundEntry: Int) {
@@ -97,6 +119,7 @@ fun AlarmApp(foregroundEntry: Int) {
     var recovered by remember(ctx) { mutableStateOf(false) }
     LaunchedEffect(ctx) {
         ScheduleCoordinator.serial { LibraryDeletion(ctx).replay() }
+        BuiltinRingtones.ensureSeeded(ctx, Store.get(ctx).dao())
         recovered = true
     }
     if (!recovered) return
@@ -109,12 +132,14 @@ fun AlarmApp(foregroundEntry: Int) {
     val loadedTracks by remember(dao) { dao.tracks() }.collectAsState(initial = null)
     val tracks = loadedTracks.orEmpty()
     val scope = rememberCoroutineScope()
-    var page by rememberSaveable { mutableStateOf(if (prefs.getBoolean("permissionGuideShown", false)) "闹钟" else "首次授权") }
+    var page by rememberSaveable {
+        mutableStateOf(if (prefs.getBoolean("permissionGuideShown", false)) AppPage.ALARMS else AppPage.FIRST_PERMISSION)
+    }
     var aboutDocument by rememberSaveable { mutableStateOf<AboutDocument?>(null) }
     var draft by rememberSaveable { mutableStateOf(Alarm()) }
-    var libraryOrigin by rememberSaveable { mutableStateOf("设置") }
+    var libraryOrigin by rememberSaveable { mutableStateOf(AppPage.SETTINGS) }
     var repeatDraft by rememberSaveable { mutableStateOf(Alarm()) }
-    var dialog by rememberSaveable { mutableStateOf("") }
+    var dialog by rememberSaveable { mutableStateOf<AlarmDialogKind?>(null) }
     var selected by rememberSaveable { mutableStateOf(Alarm()) }
     var saving by remember { mutableStateOf(false) }
     var defaultUri by remember { mutableStateOf(prefs.getString("ringUri", "") ?: "") }
@@ -126,26 +151,16 @@ fun AlarmApp(foregroundEntry: Int) {
         defaultUri = prefs.getString("ringUri", "").orEmpty()
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val defaultRequest by coordinator.defaultRequest.collectAsState()
-    var defaultPanel by rememberSaveable(defaultRequest?.id) { mutableStateOf<AnalysisPanel?>(null) }
     var local by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var persisted by rememberSaveable { mutableStateOf<RingRequest?>(null) }
     var changed by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf<AnalysisPanel?>(null) }
     var askedUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var rangeSource by rememberSaveable { mutableStateOf<String?>(null) }
-    var defaultClip by rememberSaveable { mutableStateOf<String?>(null) }
     var alarmClips by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var failedRequestId by rememberSaveable { mutableStateOf<String?>(null) }
     fun discardAlarmClip(requestId: String?) {
         val uri = alarmClips[requestId] ?: return
         alarmClips = HashMap(alarmClips.filterKeys { it != requestId })
-        scope.launch(NonCancellable) { coordinator.discardNewClip(uri) }
-    }
-    fun discardDefaultClip(except: String? = null) {
-        val uri = defaultClip ?: return
-        if (uri == except) return
-        defaultClip = null
         scope.launch(NonCancellable) { coordinator.discardNewClip(uri) }
     }
     val request = local ?: persisted?.takeUnless { changed }
@@ -197,10 +212,14 @@ fun AlarmApp(foregroundEntry: Int) {
     }
     LaunchedEffect(loadedTracks, defaultUri) {
         val current = loadedTracks ?: return@LaunchedEffect
-        val ready = current.filter { it.status == "就绪" }.map { it.uri }.toSet()
+        val reconciledDefault = reconcileDefaultRingUri(defaultUri, current)
+        if (reconciledDefault != defaultUri) {
+            prefs.edit().putString("ringUri", reconciledDefault).apply()
+            defaultUri = reconciledDefault
+        }
+        val ready = current.filter { TrackStatus.isReady(it.status) }.map { it.uri }.toSet()
         alarmClips = HashMap(alarmClips.filterValues { it !in ready })
-        if (defaultClip in ready) defaultClip = null
-        draft = reconcileDraftRingUri(draft, current, defaultUri)
+        draft = reconcileDraftRingUri(draft, current, reconciledDefault)
         if (local?.let { request -> current.none { it.uri == request.target } } == true) {
             releaseLocal()
             askedUri = null
@@ -214,7 +233,7 @@ fun AlarmApp(foregroundEntry: Int) {
         val saved = persisted ?: return@LaunchedEffect
         val alarmId = draft.id
         val (pending, latest, failed) = Store.get(ctx).withTransaction {
-            Triple(dao.pendingRingtone(alarmId), dao.alarm(alarmId), dao.track(saved.target)?.status == "分析失败")
+            Triple(dao.pendingRingtone(alarmId), dao.alarm(alarmId), TrackStatus.isFailed(dao.track(saved.target)?.status.orEmpty()))
         }
         if (persisted == saved && draft.id == alarmId && pending?.requestId != saved.id) {
             persisted = null
@@ -244,7 +263,7 @@ fun AlarmApp(foregroundEntry: Int) {
         else -> draft.ringUri
     }
     LaunchedEffect(tracks) {
-        tracks.filter { it.status == "未分析" && it.durationMs <= 0 }.forEach { track ->
+        tracks.filter { TrackStatus.isUnanalyzed(it.status) && it.durationMs <= 0 }.forEach { track ->
             val (artist, duration) = withContext(Dispatchers.IO) {
                 readAudioMetadata(ctx, android.net.Uri.parse(track.uri))
             }
@@ -258,28 +277,32 @@ fun AlarmApp(foregroundEntry: Int) {
         }
     }
     LaunchedEffect(Unit) {
-        if (!prefs.getBoolean("practiceInstalled",false)) {
-            val practice=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){PracticeTrack.create(ctx)}
+        if (!prefs.getBoolean("practiceInstalled", false)) {
+            val practice = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PracticeTrack.create(ctx) }
             dao.addTrack(practice)
-            val settings=prefs.edit().putBoolean("practiceInstalled",true)
-            if(!prefs.contains("ringUri")) {defaultUri=practice.uri;settings.putString("ringUri",practice.uri)}
-            settings.apply()
+            prefs.edit().putBoolean("practiceInstalled", true).apply()
+            if (!prefs.contains("ringUri")) {
+                coordinator.startDefault(practice.uri)
+                coordinator.defaultRequest.value?.takeIf { it.uri == practice.uri }?.let {
+                    coordinator.backgroundDefault(it.id)
+                }
+            }
         }
     }
     LaunchedEffect(coordinator) { coordinator.recover() }
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
     var candidate by rememberSaveable { mutableStateOf<Alarm?>(null) }
-    var origin by rememberSaveable { mutableStateOf("") }
+    var origin by rememberSaveable { mutableStateOf(AppPage.ALARMS) }
     var exitAfterSave by rememberSaveable { mutableStateOf(false) }
     var hint by remember { mutableStateOf("") }
     LaunchedEffect(foregroundEntry) {
-        if (page == "首次授权") prefs.edit().putBoolean("permissionGuideShown",true).apply()
+        if (page == AppPage.FIRST_PERMISSION) prefs.edit().putBoolean("permissionGuideShown", true).apply()
         else if (foregroundEntry > 0) {
             val needsMic = dao.alarms().any { it.singing && (it.enabled || it.pendingPermission) }
             val access = AlarmAccess.read(ctx)
             val absent = (access.missing(needsMic) + access.recommendedMissing()).distinct()
             if (absent.isNotEmpty()) {
-                hint = "待授权：" + absent.permissionLabels()
+                hint = ctx.getString(R.string.home_pending_permissions_banner, absent.permissionLabels(ctx))
                 kotlinx.coroutines.delay(1000)
                 hint = ""
             }
@@ -296,239 +319,194 @@ fun AlarmApp(foregroundEntry: Int) {
         saving = true
         scope.launch {
             try {
-                val alarm = if (a.enabled) a.copy(pendingPermission=false) else a
+                val alarm = if (a.enabled) a.copy(pendingPermission = false) else a
                 val edit = if (exit) ringtoneEdit(request, changed) else RingtoneEdit.Keep
                 if (edit is RingtoneEdit.Background) coordinator.registerDraft(edit.requestId, edit.targetUri)
-                if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) toast("预约失败，已保存为待授权闹钟")
-                if (exit) { resetEditor(keepClip = edit is RingtoneEdit.Background); page = "闹钟" }
+                if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) {
+                    toast(ctx.getString(R.string.alarm_save_schedule_failed_toast))
+                }
+                if (exit) { resetEditor(keepClip = edit is RingtoneEdit.Background); page = AppPage.ALARMS }
             } catch (_: LibrarySongUnavailable) {
                 val latest = dao.alarm(a.id)
                 if (latest != null) {
                     resetEditor()
                     draft = latest
-                    dialog = "恢复跟唱"
+                    dialog = AlarmDialogKind.RESTORE_SINGING
                 }
             } finally { saving = false }
         }
     }
-    if (dialog == "恢复跟唱") {
+    if (dialog == AlarmDialogKind.RESTORE_SINGING) {
         val track = tracks.firstOrNull { it.uri == draft.ringUri }
-        SingAlarmDialog(if (track == null) "请选择一首已分析歌曲。" else "请重新分析这首歌，或选择一首已分析歌曲。", buildList {
-            add(DialogAction("取消") { dialog = "" })
-            if (track != null) add(DialogAction("重新分析") {
-                dialog = ""
-                page = "闹钟铃声"
-                if (ringtoneSelection(track, true) == RingtoneSelection.RANGE) rangeSource = track.uri
-                else startAlarmAnalysis(track.uri)
-            })
-            add(DialogAction("选择已分析歌曲") { dialog = ""; page = "闹钟铃声" })
-        }) { dialog = "" }
+        RestoreSingingDialog(
+            canReanalyze = track != null,
+            onReanalyze = {
+                dialog = null
+                if (track != null) {
+                    libraryOrigin = if (draft.id == 0L) AppPage.ADD_ALARM else AppPage.EDIT_ALARM
+                    page = AppPage.LIBRARY
+                    startAlarmAnalysis(track.uri)
+                }
+            },
+            onChooseSong = {
+                dialog = null
+                libraryOrigin = if (draft.id == 0L) AppPage.ADD_ALARM else AppPage.EDIT_ALARM
+                page = AppPage.LIBRARY
+            },
+            onDismiss = { dialog = null }
+        )
     }
     fun back() {
         if (saving) return
-        if (page == "新增闹钟" || page == "编辑闹钟") resetEditor()
-        if(page == "权限管理" && candidate != null) {
+        if (page == AppPage.ADD_ALARM || page == AppPage.EDIT_ALARM) resetEditor()
+        if (page == AppPage.PERMISSIONS && candidate != null) {
             page = origin
             val alarm = requireNotNull(candidate)
-            if(AlarmAccess.read(ctx).missing(alarm.singing).isEmpty()) {
+            if (AlarmAccess.read(ctx).missing(alarm.singing).isEmpty()) {
                 candidate = null
                 save(alarm, exitAfterSave)
             }
             return
         }
-        page = when(page) {
-        "首次授权" -> "闹钟"
-        "识别参数" -> "设置"
-        "新增闹钟", "编辑闹钟", "设置" -> "闹钟"
-        "铃声库" -> resolveLibraryBackTarget(libraryOrigin)
-        "关于文档" -> {
-            aboutDocument = null
-            "关于"
+        page = when (page) {
+            AppPage.FIRST_PERMISSION -> AppPage.ALARMS
+            AppPage.RECOGNITION -> AppPage.SETTINGS
+            AppPage.ADD_ALARM, AppPage.EDIT_ALARM, AppPage.SETTINGS -> AppPage.ALARMS
+            AppPage.LIBRARY -> resolveLibraryBackTarget(libraryOrigin)
+            AppPage.ABOUT_DOC -> {
+                aboutDocument = null
+                AppPage.ABOUT
+            }
+            AppPage.PREVIEW, AppPage.PERMISSIONS, AppPage.ABOUT -> AppPage.SETTINGS
+            AppPage.RING_CALENDAR -> AppPage.REPEAT
+            else -> if (draft.id == 0L) AppPage.ADD_ALARM else AppPage.EDIT_ALARM
         }
-        "默认铃声", "预览", "权限管理", "关于" -> "设置"
-        "响铃日历" -> "重复"
-        else -> if (draft.id == 0L) "新增闹钟" else "编辑闹钟"
-    } }
-    BackHandler(page != "闹钟") { back() }
-    val root = page == "闹钟" || page == "设置"
-    val editorPage = page == "新增闹钟" || page == "编辑闹钟"
-    val side = if (page == "设置") 20.dp else if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
+    }
+    BackHandler(page != AppPage.ALARMS) { back() }
+    val root = page == AppPage.ALARMS || page == AppPage.SETTINGS
+    val editorPage = page == AppPage.ADD_ALARM || page == AppPage.EDIT_ALARM
+    val side = if (page == AppPage.SETTINGS) 20.dp else if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp <= 375) 16.dp else 24.dp
     val background = when (page) {
-        "设置", "权限管理", "首次授权", "关于", "关于文档" -> MaterialTheme.colorScheme.background
+        AppPage.SETTINGS, AppPage.PERMISSIONS, AppPage.FIRST_PERMISSION, AppPage.ABOUT, AppPage.ABOUT_DOC ->
+            MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
-        if(hint.isNotEmpty()) Text(hint,Modifier.padding(horizontal=side))
-        val permissionGuide = page == "首次授权"
-        val headerTitle = if (permissionGuide) "权限管理" else page
-        val editorCountdown = if (editorPage) {
-            val now by produceState(System.currentTimeMillis()) {
-                while (true) {
-                    value = System.currentTimeMillis()
-                    kotlinx.coroutines.delay(15000)
-                }
-            }
-            draft.countdownLabel(now)
-        } else null
+        if (hint.isNotEmpty()) Text(hint, Modifier.padding(horizontal = side))
+        val permissionGuide = page == AppPage.FIRST_PERMISSION
+        val headerPage = if (permissionGuide) AppPage.PERMISSIONS else page
+        val effectiveDefaultUri = BuiltinRingtones.effectiveDefaultUri(defaultUri)
         val openAddAlarm = {
             resetEditor()
-            draft = newAlarmDraft(LocalTime.now(), defaultUri, singing=tracks.any{it.uri==defaultUri && it.status=="就绪"},
-                vibration=prefs.getBoolean("vibration",true), targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds))
-            page="新增闹钟"
+            draft = newAlarmDraft(LocalTime.now(), effectiveDefaultUri, singing = false,
+                vibration = prefs.getBoolean("vibration", true), targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds))
+            page = AppPage.ADD_ALARM
         }
-        if (page == "关于") AboutHeader("关于 SingAlarm") { back() }
-        else if (page == "关于文档") AboutHeader(aboutDocument?.title ?: "关于 SingAlarm") { back() }
-        else if (page != "铃声库") AppHeader(headerTitle, side, onBack={back()}, onAdd=openAddAlarm, onSave={
-            if(page=="重复"){ draft=repeatDraft;back() }
-            else if(request?.background != true && draft.soundType == AlarmSoundType.SILENT && draft.singing)
-                toast("静音铃声无法用于跟唱，请关闭跟唱或更换铃声")
-            else if(request?.background != true && (changed || draft.id == 0L || alarms.find { it.id == draft.id }?.singing != true) && draft.singing && tracks.none { it.uri==draft.ringUri && it.status=="就绪" })
-                toast("请选择已完成旋律分析的歌曲")
-            else save(draft.copy(skipAt=0),true)
-        },saveEnabled=page!="重复" || repeatDraft.repeat!="自定义" || repeatDraft.weekdays!=0,
-            editorCountdown = editorCountdown,
-            action={
-                if (page == "默认铃声" || page == "闹钟铃声") {
-                    SmoothOutlinedButton(
-                        onClick = { libraryOrigin = page; page = "铃声库" },
-                        shape = RoundedCornerShape(10.dp),
-                        accent = true,
-                        border = BorderStroke(1.dp, Color(theme.border)),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(theme.card), contentColor = ProtoAccent),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.Default.FormatListBulleted, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("铃声库")
-                    }
-                }
-            })
-        val isRingtone = page=="闹钟铃声" || page=="默认铃声"
-        val isAboutDoc = page=="关于文档"
+        val saveEditor = {
+            val effectiveDraftUri = BuiltinRingtones.effectiveDefaultUri(draft.ringUri)
+            if (request?.background != true && draft.soundType == AlarmSoundType.SILENT && draft.singing)
+                toast(ctx.getString(R.string.alarm_silent_cannot_sing_toast))
+            else if (request?.background != true && (changed || draft.id == 0L || alarms.find { it.id == draft.id }?.singing != true) &&
+                draft.singing && !BuiltinRingtones.isBuiltinUri(effectiveDraftUri) &&
+                tracks.none { it.uri == draft.ringUri && TrackStatus.isReady(it.status) })
+                toast(ctx.getString(R.string.alarm_select_analyzed_song_toast))
+            else save(draft.copy(skipAt = 0), true)
+        }
+        if (page == AppPage.ABOUT) AboutHeader(stringResource(R.string.about_header_title)) { back() }
+        else if (page == AppPage.ABOUT_DOC) AboutHeader(aboutDocument?.let { stringResource(it.titleRes) } ?: stringResource(R.string.about_header_title)) { back() }
+        else if (page != AppPage.LIBRARY && !editorPage) AppHeader(headerPage, side, onBack = { back() }, onAdd = openAddAlarm, onSave = {
+            if (page == AppPage.REPEAT) { draft = repeatDraft; back() }
+        }, saveEnabled = page != AppPage.REPEAT || AlarmRepeat.normalize(repeatDraft.repeat) != AlarmRepeat.CUSTOM || repeatDraft.weekdays != 0)
+        val isAboutDoc = page == AppPage.ABOUT_DOC
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportWidth = maxWidth
             val viewportHeight = maxHeight
             key(page, aboutDocument) { Column(Modifier.fillMaxSize()
-                .then(if(page=="铃声库") Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd)))) else Modifier)
-                .then(if(isRingtone) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientEnd)))) else Modifier)
-                .then(if(page=="铃声库" || isRingtone || isAboutDoc) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(horizontal=if(root || editorPage) side else if(page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else if(headerTitle=="权限管理") 15.dp else 24.dp)
-                .padding(top=if(root || editorPage || page=="预览" || page=="铃声库" || isAboutDoc) 0.dp else if(headerTitle=="权限管理") 14.dp else 20.dp)) {
-                when(page) {
-                    "闹钟" -> {
-                        if (activeSession != null) Choice("返回活动响铃") { RingActivity.openActive(ctx) }
-                        HomePage(alarms, tracks, edit={ alarm -> scope.launch {
+                .then(if (page == AppPage.LIBRARY) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart), Color(theme.gradientMiddle), Color(theme.gradientEnd)))) else Modifier)
+                .then(if (page == AppPage.LIBRARY || isAboutDoc) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal = if (root || editorPage) side else if (page == AppPage.PREVIEW || page == AppPage.LIBRARY || isAboutDoc) 0.dp else if (headerPage == AppPage.PERMISSIONS) 15.dp else 24.dp)
+                .padding(top = if (root || editorPage || page == AppPage.PREVIEW || page == AppPage.LIBRARY || isAboutDoc) 0.dp else if (headerPage == AppPage.PERMISSIONS) 14.dp else 20.dp)) {
+                when (page) {
+                    AppPage.ALARMS -> {
+                        if (activeSession != null) Choice(stringResource(R.string.home_return_active_ring)) { RingActivity.openActive(ctx) }
+                        HomePage(alarms, tracks, edit = { alarm -> scope.launch {
                             val (latest, pending) = Store.get(ctx).withTransaction {
                                 dao.alarm(alarm.id) to dao.pendingRingtone(alarm.id)
                             }
-                            if (latest != null && page == "闹钟") {
+                            if (latest != null && page == AppPage.ALARMS) {
                                 resetEditor()
                                 draft = latest.normalizeForRinging()
-                                persisted = pending?.let { RingRequest(it.targetUri, it.previousUri, it.requestId, background=true, saved=true) }
-                                page = "编辑闹钟"
+                                persisted = pending?.let { RingRequest(it.targetUri, it.previousUri, it.requestId, background = true, saved = true) }
+                                page = AppPage.EDIT_ALARM
                             }
                         }},
-                        toggle={ if(it.enabled){selected=it;dialog="开关"} else save(it.copy(enabled=true,skipAt=0)) },
-                        delete={a->scope.launch {coordinator.deleteAlarm(a.id)}})
+                        toggle = { if (it.enabled) { selected = it; dialog = AlarmDialogKind.SWITCH } else save(it.copy(enabled = true, skipAt = 0)) },
+                        delete = { a -> scope.launch { coordinator.deleteAlarm(a.id) } })
                     }
-                    "新增闹钟","编辑闹钟" -> Editor(draft,{ updated ->
+                    AppPage.ADD_ALARM, AppPage.EDIT_ALARM -> Editor(draft, { updated ->
                         val turnedOffSinging = draft.singing && !updated.singing
                         draft = updated
                         if (turnedOffSinging && request != null) selectUri(previousUri(request))
-                    },{if(it=="重复") repeatDraft=draft;page=it}, tracks,{dialog="删除"},
-                        displayedUri, request?.background == true)
-                    "重复" -> RepeatPage(repeatDraft){repeatDraft=it}
-                    "闹钟铃声","默认铃声" -> {
-                        val edit=page=="闹钟铃声"
-                        fun choose(track:Track) {
-                            when {
-                                edit && request?.target == track.uri -> panel = AnalysisPanel.PROGRESS
-                                !edit && defaultRequest?.uri == track.uri -> defaultPanel = AnalysisPanel.PROGRESS
-                                else -> when (ringtoneSelection(track, !edit || draft.singing)) {
-                                    RingtoneSelection.RANGE -> rangeSource = track.uri
-                                    RingtoneSelection.ANALYZE -> if (edit) startAlarmAnalysis(track.uri) else {
-                                        discardDefaultClip(track.uri)
-                                        scope.launch { coordinator.startDefault(track.uri) }
-                                    }
-                                    RingtoneSelection.SELECT -> if (edit) selectUri(track.uri) else {
-                                        discardDefaultClip(track.uri)
-                                        scope.launch { coordinator.selectDefault(track.uri) }
-                                    }
-                                }
-                            }
-                        }
-                        tracks.firstOrNull { it.uri == rangeSource }?.let { source ->
-                            RingtoneRangeSheet(source, dao, edit && !draft.singing, { rangeSource = null }) { clip, analyze, created ->
-                                rangeSource = null
-                                val ephemeral = ephemeralAnalysisTarget(clip, analyze, created)
+                    }, { targetPage ->
+                        if (targetPage == AppPage.REPEAT) repeatDraft = draft
+                        if (targetPage == AppPage.LIBRARY) libraryOrigin = page
+                        page = targetPage
+                    }, tracks, { dialog = AlarmDialogKind.DELETE },
+                        onSave = saveEditor,
+                        displayedUri = displayedUri,
+                        analyzing = request?.background == true)
+                    AppPage.REPEAT -> RepeatPage(repeatDraft) { repeatDraft = it }
+                    AppPage.LIBRARY -> if (loadedTracks != null) {
+                        val edit = libraryOrigin == AppPage.ADD_ALARM || libraryOrigin == AppPage.EDIT_ALARM
+                        val progressUri = if (edit) request?.takeIf { it.background }?.target else null
+                        val progressSong = progressUri?.let { ringtoneDisplayName(ctx, it, tracks) }
+                        Library(
+                            dao = dao,
+                            tracks = tracks,
+                            defaultUri = effectiveDefaultUri,
+                            selectedUri = if (edit) BuiltinRingtones.effectiveDefaultUri(displayedUri).takeUnless { displayedUri == SILENT_RING_URI }.orEmpty() else "",
+                            side = side,
+                            onBack = ::back,
+                            onSelectTrack = { track ->
                                 if (edit) {
-                                    if (analyze && clip.status != "就绪") {
-                                        startAlarmAnalysis(clip.uri, newClip = ephemeral != null)
-                                    } else {
-                                        selectUri(clip.uri)
-                                        if (!analyze) back()
-                                    }
-                                } else {
-                                    discardDefaultClip(clip.uri)
-                                    if (ephemeral != null) defaultClip = ephemeral
-                                    scope.launch {
-                                        if (clip.status == "就绪") coordinator.selectDefault(clip.uri)
-                                        else coordinator.startDefault(clip.uri)
+                                    if (request?.target == track.uri) panel = AnalysisPanel.PROGRESS
+                                    else when (ringtoneSelection(track, draft.singing)) {
+                                        RingtoneSelection.ANALYZE -> startAlarmAnalysis(track.uri)
+                                        RingtoneSelection.SELECT, RingtoneSelection.RANGE -> selectUri(track.uri)
                                     }
                                 }
-                            }
-                        }
-                        val progressUri = if (edit) request?.takeIf { it.background }?.target
-                            else defaultRequest?.takeIf { it.background }?.uri
-                        if (progressUri != null) {
-                            val song = ringtoneDisplayName(progressUri, tracks)
-                            ListItem(
-                                headlineContent = { Text("查看分析进度") },
-                                supportingContent = { Text(song, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                trailingContent = { Icon(Icons.Default.ChevronRight, null) },
-                                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                                    if (edit) panel = AnalysisPanel.PROGRESS else defaultPanel = AnalysisPanel.PROGRESS
-                                }.semantics {
-                                    contentDescription = "查看分析进度"
-                                    stateDescription = song
-                                }
-                            )
-                        }
-                        if(edit) { RingtoneVibration(draft.vibration){draft=draft.copy(vibration=it)};Spacer(Modifier.height(16.dp)) }
-                        val selectedUri = if (edit) displayedUri else defaultUri
-                        val row: @Composable (Track) -> Unit = { track ->
-                            RingtoneRow(track, track.uri == selectedUri) { choose(track) }
-                            Spacer(Modifier.height(14.dp))
-                        }
-                        key(page, if (edit) draft.id else null) {
-                            RingtoneGroups(dao, tracks, ::choose, row)
-                        }
-                    }
-                    "铃声库" -> if (loadedTracks != null) {
-                        Library(dao, tracks, defaultUri, side, ::back) { defaultUri = it }
+                            },
+                            defaultChanged = { defaultUri = it },
+                            progressBannerSong = progressSong,
+                            onOpenProgressBanner = {
+                                if (edit) panel = AnalysisPanel.PROGRESS
+                            },
+                            selectionMode = edit
+                        )
                     } else CircularProgressIndicator()
-                    "设置","识别参数" -> Settings(page=="识别参数",alarms,tracks,defaultUri,{
-                        if (it == "铃声库") libraryOrigin = "设置"
-                        page = it
-                    },{ enabled ->
-                        scope.launch { repository.updateAllVibration(enabled);prefs.edit().putBoolean("vibration",enabled).apply() }
+                    AppPage.SETTINGS, AppPage.RECOGNITION -> Settings(page == AppPage.RECOGNITION, alarms, tracks, effectiveDefaultUri, { targetPage ->
+                        if (targetPage == AppPage.LIBRARY) libraryOrigin = AppPage.SETTINGS
+                        page = targetPage
+                    }, { enabled ->
+                        scope.launch { repository.updateAllVibration(enabled); prefs.edit().putBoolean("vibration", enabled).apply() }
                     })
-                    "预览" -> PreviewCards(viewportHeight,ringtoneDisplayName(defaultUri, tracks),defaultUri){ singing ->
-                        RingActivity.preview(ctx,Alarm(ringUri=defaultUri,singing=singing,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)),settingsBars=true)
+                    AppPage.PREVIEW -> PreviewCards(viewportHeight, ringtoneDisplayName(ctx, effectiveDefaultUri, tracks), effectiveDefaultUri) { singing ->
+                        RingActivity.preview(ctx, Alarm(ringUri = effectiveDefaultUri, singing = singing, targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)), settingsBars = true)
                     }
-                    "首次授权", "权限管理" -> {
+                    AppPage.FIRST_PERMISSION, AppPage.PERMISSIONS -> {
                         Permissions(firstLaunch = permissionGuide)
-                        if (permissionGuide) SmoothTextButton(onClick = { back() }) { Text("进入闹钟") }
+                        if (permissionGuide) SmoothTextButton(onClick = { back() }) { Text(stringResource(R.string.perm_enter_alarms)) }
                     }
-                    "关于" -> AboutScreen { doc ->
+                    AppPage.ABOUT -> AboutScreen { doc ->
                         aboutDocument = doc
-                        page = "关于文档"
+                        page = AppPage.ABOUT_DOC
                     }
-                    "关于文档" -> aboutDocument?.let { AboutDocumentScreen(it) }
+                    AppPage.ABOUT_DOC -> aboutDocument?.let { AboutDocumentScreen(it) }
+                    AppPage.RING_CALENDAR -> Unit
                 }
-                if(page!="铃声库" && !isAboutDoc) Spacer(Modifier.height(16.dp))
+                if (page != AppPage.LIBRARY && !isAboutDoc) Spacer(Modifier.height(16.dp))
             } }
-            if (page == "闹钟") {
+            if (page == AppPage.ALARMS) {
                 DraggableAddAlarmBall(
                     prefs = prefs,
                     stageWidth = viewportWidth,
@@ -537,51 +515,25 @@ fun AlarmApp(foregroundEntry: Int) {
                 )
             }
         }
-        if(page=="识别参数") SmoothButton(onClick={
-            val track = tracks.firstOrNull { it.uri==defaultUri && it.status=="就绪" }
-                ?: tracks.firstOrNull { it.status=="就绪" }
-            if(track == null) toast("请先在铃声库完成一首歌曲的旋律分析")
-            else RingActivity.preview(ctx,Alarm(ringUri=track.uri,singing=true,targetSeconds=prefs.getInt("duration",10).coerceIn(SettingsRanges.durationSeconds)))
-        },modifier=Modifier.fillMaxWidth().padding(horizontal=side,vertical=8.dp).height(52.dp),shape=RoundedCornerShape(26.dp)){
-            Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(19.dp))
+        if (page == AppPage.RECOGNITION) SmoothButton(onClick = {
+            val track = tracks.firstOrNull { it.uri == effectiveDefaultUri && TrackStatus.isReady(it.status) }
+                ?: tracks.firstOrNull { TrackStatus.isReady(it.status) }
+            if (track == null) toast(ctx.getString(R.string.alarm_test_recognition_need_song_toast))
+            else RingActivity.preview(ctx, Alarm(ringUri = track.uri, singing = true, targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)))
+        }, modifier = Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp).height(52.dp), shape = RoundedCornerShape(26.dp)) {
+            Icon(SingAlarmIcons.MicFilled, contentDescription = null, modifier = Modifier.size(SingAlarmIconSize.Medium))
             Spacer(Modifier.width(8.dp))
-            Text("测试识别效果")
+            Text(stringResource(R.string.alarm_test_recognition_button))
         }
-        if(root) AppNav(page){page=it}
+        if (root) AppNav(page) { page = it }
     }
     val target = askedUri ?: request?.target
-    if (page == "默认铃声") {
-        val active = defaultRequest
-        val uri = active?.uri
-        val visible = when {
-            active == null || (active.background && defaultPanel == null) -> null
-            active.state == DraftAnalysisState.FAILED -> AnalysisPanel.FAILED
-            active.state == DraftAnalysisState.READY -> AnalysisPanel.READY
-            else -> defaultPanel ?: AnalysisPanel.PROGRESS
-        }
-        if (uri != null && visible != null) {
-            val track = tracks.firstOrNull { it.uri == uri }
-            RingtoneAnalysisDialog(visible, ringtoneDisplayName(uri, tracks), active?.background == true,
-                progress[uri] ?: 0.takeIf { track?.status == "分析中" }, track?.detail.orEmpty(),
-                show = { defaultPanel = it },
-                start = {
-                    discardDefaultClip(uri)
-                    scope.launch { coordinator.startDefault(uri, active?.id) }
-                },
-                cancel = { active?.let {
-                    if (defaultClip == it.uri) discardDefaultClip()
-                    scope.launch { coordinator.cancelDefault(it.id) }
-                } },
-                use = { active?.let { scope.launch { coordinator.confirmDefault(it.id) } } },
-                handoff = { active?.let { scope.launch { coordinator.backgroundDefault(it.id) } }; defaultPanel = null },
-                currentDefault = ringtoneDisplayName(defaultUri, tracks))
-        }
-    }
-    panel?.takeIf { target != null && candidate == null && page in listOf("闹钟铃声", "新增闹钟", "编辑闹钟") }?.let { current ->
+    val libraryAlarmMode = libraryOrigin == AppPage.ADD_ALARM || libraryOrigin == AppPage.EDIT_ALARM
+    panel?.takeIf { target != null && candidate == null && (page in listOf(AppPage.ADD_ALARM, AppPage.EDIT_ALARM) || (page == AppPage.LIBRARY && libraryAlarmMode)) }?.let { current ->
         val uri = requireNotNull(target)
         val track = tracks.firstOrNull { it.uri == uri }
-        RingtoneAnalysisDialog(current, ringtoneDisplayName(uri, tracks), request?.background == true,
-            progress[uri] ?: 0.takeIf { track?.status == "分析中" }, track?.detail.orEmpty(),
+        RingtoneAnalysisDialog(current, ringtoneDisplayName(ctx, uri, tracks), request?.background == true,
+            progress[uri] ?: 0.takeIf { TrackStatus.isAnalyzing(track?.status.orEmpty()) }, track?.detail.orEmpty(),
             show = { next ->
                 panel = next
                 if (next == null) askedUri = null
@@ -600,7 +552,10 @@ fun AlarmApp(foregroundEntry: Int) {
                 }
                 askedUri = null
                 panel = null
-                if (current == AnalysisPanel.FAILED) page = "闹钟铃声"
+                if (current == AnalysisPanel.FAILED) {
+                    libraryOrigin = if (draft.id == 0L) AppPage.ADD_ALARM else AppPage.EDIT_ALARM
+                    page = AppPage.LIBRARY
+                }
             },
             use = { selectUri(uri) },
             handoff = {
@@ -608,78 +563,61 @@ fun AlarmApp(foregroundEntry: Int) {
                 panel = null
             })
     }
-    candidate?.takeIf { page != "权限管理" }?.let { alarm ->
-        SingAlarmDialog("启用闹钟需要" + AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(),
-            listOf(DialogAction("去授权"){page="权限管理"},
-                DialogAction("保存但暂不启用"){
-                    candidate=null
-                    save(alarm.copy(enabled=false,pendingPermission=true),exitAfterSave)
+    candidate?.takeIf { page != AppPage.PERMISSIONS }?.let { alarm ->
+        SingAlarmDialog(
+            stringResource(R.string.alarm_permission_required_title, AlarmAccess.read(ctx).missing(alarm.singing).permissionLabels(ctx)),
+            listOf(
+                DialogAction(stringResource(R.string.alarm_permission_go_grant)) { page = AppPage.PERMISSIONS },
+                DialogAction(stringResource(R.string.alarm_permission_save_disabled)) {
+                    candidate = null
+                    save(alarm.copy(enabled = false, pendingPermission = true), exitAfterSave)
                 },
-                DialogAction("取消"){candidate=null})
-        ){candidate=null}
+                DialogAction(stringResource(R.string.common_cancel)) { candidate = null }
+            )
+        ) { candidate = null }
     }
-    if (dialog == "删除") AlertDialog(onDismissRequest={dialog=""},title={ Text("删除闹钟？") },
-        text={ Text("删除后无法撤销。") },
-        confirmButton={ SmoothTextButton({scope.launch{coordinator.deleteAlarm(draft.id);resetEditor();page="闹钟"};dialog=""}){Text("删除")} },
-        dismissButton={SmoothTextButton({dialog=""},accent=false){Text("取消")}})
-    else if (dialog == "开关") androidx.compose.ui.window.Dialog(onDismissRequest = { dialog = "" }) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Color(theme.card)) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(selected.timeText() + " 闹钟", Modifier.padding(top = 8.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.titleMedium)
-                AlarmActionRow(if (selected.skipAt > System.currentTimeMillis()) "恢复下次响铃" else "跳过下一次响铃") {
-                    val now = System.currentTimeMillis()
-                    val skip = if (selected.skipAt > now) 0L else selected.nextOccurrence(now) ?: 0L
-                    save(selected.copy(skipAt = skip, enabled = selected.repeat != "仅一次" || skip == 0L))
-                    dialog = ""
-                }
-                AlarmActionRow("完全关闭闹钟") {
-                    save(selected.copy(enabled = false, skipAt = 0))
-                    dialog = ""
-                }
-                SmoothTextButton(onClick = { dialog = "" }, accent = false) {
-                    Text("取消", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlarmActionRow(label: String, onClick: () -> Unit) {
-    SmoothButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
-        accent = false,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color(LocalAppTheme.current.border).copy(alpha = 0.35f),
-            contentColor = MaterialTheme.colorScheme.onSurface
+    if (dialog == AlarmDialogKind.DELETE) AlertDialog(
+        onDismissRequest = { dialog = null },
+        title = { Text(stringResource(R.string.alarm_delete_title)) },
+        text = { Text(stringResource(R.string.alarm_delete_message)) },
+        confirmButton = { SmoothTextButton({ scope.launch { coordinator.deleteAlarm(draft.id); resetEditor(); page = AppPage.ALARMS }; dialog = null }) { Text(stringResource(R.string.common_delete)) } },
+        dismissButton = { SmoothTextButton({ dialog = null }, accent = false) { Text(stringResource(R.string.common_cancel)) } }
+    )
+    else if (dialog == AlarmDialogKind.SWITCH) {
+        val now = System.currentTimeMillis()
+        AlarmSwitchDialog(
+            timeText = selected.timeText(),
+            skipped = selected.skipAt > now,
+            onToggleSkip = {
+                val clickNow = System.currentTimeMillis()
+                val skip = if (selected.skipAt > clickNow) 0L else selected.nextOccurrence(clickNow) ?: 0L
+                save(selected.copy(skipAt = skip, enabled = !AlarmRepeat.isOnce(selected.repeat) || skip == 0L))
+                dialog = null
+            },
+            onTurnOff = {
+                save(selected.copy(enabled = false, skipAt = 0))
+                dialog = null
+            },
+            onDismiss = { dialog = null }
         )
-    ) {
-        Text(label, style = MaterialTheme.typography.titleMedium)
     }
 }
 
 @Composable
-internal fun Toggle(label:String, value:Boolean, change:(Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-        Text(label,Modifier.weight(1f)); SingSwitch(checked = value, onCheckedChange = change)
+internal fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f)); SingSwitch(checked = value, onCheckedChange = change)
     }
 }
 
 @Composable
-internal fun Spectrum(modifier:Modifier) {
+internal fun Spectrum(modifier: Modifier) {
     val theme = LocalAppTheme.current
     Canvas(modifier) {
-        for(i in 0..19) {
-            val x=(i+0.5f)*size.width/20
-            val h=(0.12f+0.75f*kotlin.math.abs(sin(i*1.9f))*sin((i+1)*Math.PI.toFloat()/21))*size.height/2
-            drawLine(Color(theme.accent),Offset(x,size.height/2-h),Offset(x,size.height/2+h),size.width/36)
+        for (i in 0..19) {
+            val x = (i + 0.5f) * size.width / 20
+            val h = (0.12f + 0.75f * kotlin.math.abs(sin(i * 1.9f)) * sin((i + 1) * Math.PI.toFloat() / 21)) * size.height / 2
+            drawLine(Color(theme.accent), Offset(x, size.height / 2 - h), Offset(x, size.height / 2 + h), size.width / 36)
         }
     }
 }

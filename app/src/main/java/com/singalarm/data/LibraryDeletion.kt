@@ -72,6 +72,7 @@ internal class LibraryDeletion(private val ctx: Context) {
 
     // Caller owns ScheduleCoordinator. A single outstanding journal entry serializes recovery.
     suspend fun confirm(uri: String, remove: Boolean, shown: Set<Long>): List<DeletionImpact>? {
+        if (BuiltinRingtones.isBuiltinUri(uri)) return emptyList()
         replay()
         val affected = affected(uri)
         if (affected.any { it.alarm.id !in shown }) return affected
@@ -109,7 +110,7 @@ internal class LibraryDeletion(private val ctx: Context) {
                 .forEach { dao.clearPending(it.alarmId) }
             dao.clearLibrary(uri)
             if (remove) dao.deleteTrack(uri)
-            else dao.track(uri)?.let { dao.putTrack(it.copy(status = "未分析", detail = "")) }
+            else dao.track(uri)?.let { dao.putTrack(it.copy(status = TrackStatus.UNANALYZED, detail = "")) }
         }
         replayLibraryDeletion(StorageEnvironment.isUserUnlockedSafe(ctx), { updateRows() }, {
             for (id in ids) {
@@ -120,9 +121,9 @@ internal class LibraryDeletion(private val ctx: Context) {
             for (id in ids) dao.alarm(id)?.takeIf { it.revision == versions.getLong(id.toString()) + 1 }
                 ?.let { AlarmRepository(ctx).synchronize(it) }
             deleteLibraryFile(Prefs.template(ctx, uri))
+            val settings = Prefs.shared(ctx)
+            if (settings.getString("ringUri", "") == uri) check(settings.edit().putString("ringUri", "").commit())
             if (remove) {
-                val settings = Prefs.shared(ctx)
-                if (settings.getString("ringUri", "") == uri) check(settings.edit().putString("ringUri", "").commit())
                 check(prefs.edit().putBoolean("release:$uri", true).commit())
             }
             cleanup()

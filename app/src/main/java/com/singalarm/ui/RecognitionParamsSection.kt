@@ -1,6 +1,9 @@
 package com.singalarm.ui
 
+import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -25,16 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,9 +36,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -65,12 +60,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.singalarm.R
 import com.singalarm.data.Prefs
 import com.singalarm.system.SingingSettings
 import kotlin.math.PI
@@ -91,9 +90,17 @@ internal object RecognitionParamsMath {
     fun formatDurationLabel(seconds: Int): String =
         "${seconds.coerceIn(SettingsRanges.durationSeconds)} 秒"
 
+    fun formatDurationLabel(context: Context, seconds: Int): String =
+        context.getString(R.string.duration_seconds, seconds.coerceIn(SettingsRanges.durationSeconds))
+
     fun formatVolumeLabel(volume: Int): String {
         val clamped = volume.coerceIn(SettingsRanges.percent)
         return if (clamped == 0) "最低" else "$clamped%"
+    }
+
+    fun formatVolumeLabel(context: Context, volume: Int): String {
+        val clamped = volume.coerceIn(SettingsRanges.percent)
+        return if (clamped == 0) context.getString(R.string.recognition_volume_min) else "$clamped%"
     }
 
     fun snapDurationSeconds(raw: Float): Int {
@@ -110,12 +117,30 @@ internal object RecognitionParamsMath {
         return value.roundToInt().coerceIn(SettingsRanges.durationSeconds)
     }
 
+    @StringRes
+    fun pitchModeLabelRes(pitch: Int): Int = when (pitch.coerceIn(SettingsRanges.percent)) {
+        0 -> R.string.recognition_pitch_mode_0
+        in 1..30 -> R.string.recognition_pitch_mode_loose
+        in 31..60 -> R.string.recognition_pitch_mode_standard
+        100 -> R.string.recognition_pitch_mode_challenge
+        else -> R.string.recognition_pitch_mode_strict
+    }
+
     fun pitchModeLabel(pitch: Int): String = when (pitch.coerceIn(SettingsRanges.percent)) {
         0 -> "仅看音量 · 不限音调"
         in 1..30 -> "宽松 · 允许八度"
         in 31..60 -> "标准 · 允许八度"
         100 -> "挑战 · 原曲音高"
         else -> "严格 · 需原八度"
+    }
+
+    @StringRes
+    fun pitchModeDetailRes(pitch: Int): Int = when (pitch.coerceIn(SettingsRanges.percent)) {
+        0 -> R.string.recognition_pitch_detail_0
+        in 1..30 -> R.string.recognition_pitch_detail_loose
+        in 31..60 -> R.string.recognition_pitch_detail_standard
+        100 -> R.string.recognition_pitch_detail_challenge
+        else -> R.string.recognition_pitch_detail_strict
     }
 
     fun pitchModeDetail(pitch: Int): String = when (pitch.coerceIn(SettingsRanges.percent)) {
@@ -187,6 +212,15 @@ internal fun RecognitionParamsSection(
         mutableIntStateOf(snapshot.pitch.coerceIn(SettingsRanges.percent))
     }
     var expandedTip by remember { mutableStateOf<RecognitionTipCard?>(null) }
+
+    LaunchedEffect(ctx) {
+        WheelTickPlayer.prepare(ctx)
+    }
+
+    fun toggleTip(card: RecognitionTipCard) {
+        expandedTip = if (expandedTip == card) null else card
+        WheelTickPlayer.playSelect(ctx)
+    }
 
     fun saveInt(key: String, value: Int) {
         prefs.edit().putInt(key, value).apply()
@@ -275,15 +309,13 @@ internal fun RecognitionParamsSection(
             outline = outline
         ) {
             ParamCardHeader(
-                icon = Icons.Outlined.Timer,
-                title = "默认跟唱时长",
+                icon = SingAlarmIcons.Timer,
+                title = stringResource(R.string.recognition_duration_title),
                 accent = accent,
                 muted = muted,
                 foreground = foreground,
                 tipOpen = expandedTip == RecognitionTipCard.DURATION,
-                onToggleTip = {
-                    expandedTip = if (expandedTip == RecognitionTipCard.DURATION) null else RecognitionTipCard.DURATION
-                },
+                onToggleTip = { toggleTip(RecognitionTipCard.DURATION) },
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -296,7 +328,7 @@ internal fun RecognitionParamsSection(
                             track = offTrack
                         )
                         Text(
-                            text = RecognitionParamsMath.formatDurationLabel(duration),
+                            text = RecognitionParamsMath.formatDurationLabel(ctx, duration),
                             color = accent,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold
@@ -306,7 +338,7 @@ internal fun RecognitionParamsSection(
             )
             TipBanner(
                 visible = expandedTip == RecognitionTipCard.DURATION,
-                text = "闹钟响铃后需要累计达标的跟唱时长，支持 5–60 秒微调，在 10 / 30 / 60 秒处轻微吸附。",
+                text = stringResource(R.string.recognition_duration_tip),
                 outline = outline,
                 muted = muted,
                 foreground = foreground
@@ -335,22 +367,20 @@ internal fun RecognitionParamsSection(
             outline = outline
         ) {
             ParamCardHeader(
-                icon = Icons.Outlined.Mic,
-                title = "音量",
+                icon = SingAlarmIcons.Mic,
+                title = stringResource(R.string.recognition_volume_title),
                 accent = accent,
                 muted = muted,
                 foreground = foreground,
                 tipOpen = expandedTip == RecognitionTipCard.VOLUME,
-                onToggleTip = {
-                    expandedTip = if (expandedTip == RecognitionTipCard.VOLUME) null else RecognitionTipCard.VOLUME
-                },
+                onToggleTip = { toggleTip(RecognitionTipCard.VOLUME) },
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
-                            text = RecognitionParamsMath.formatVolumeLabel(volume),
+                            text = RecognitionParamsMath.formatVolumeLabel(ctx, volume),
                             color = accent,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold
@@ -367,11 +397,7 @@ internal fun RecognitionParamsSection(
             )
             TipBanner(
                 visible = expandedTip == RecognitionTipCard.VOLUME,
-                text = if (volume == 0) {
-                    "声音清晰可辨即可，无需压过铃声。向右拖动虚线门槛可提高响度要求。"
-                } else {
-                    "虚线是音量门槛：档位越高，需要唱得越响才能累计达标时长。"
-                },
+                text = stringResource(if (volume == 0) R.string.recognition_volume_tip_min else R.string.recognition_volume_tip_normal),
                 outline = outline,
                 muted = muted,
                 foreground = foreground
@@ -382,10 +408,10 @@ internal fun RecognitionParamsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.VolumeDown,
+                    imageVector = SingAlarmIcons.VolumeDown,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = muted.copy(alpha = 0.85f)
+                    modifier = Modifier.size(SingAlarmIconSize.Medium),
+                    tint = NormalIconTint
                 )
                 VolumeWedgeSlider(
                     modifier = Modifier.weight(1f),
@@ -405,10 +431,10 @@ internal fun RecognitionParamsSection(
                     }
                 )
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+                    imageVector = SingAlarmIcons.VolumeUp,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = muted.copy(alpha = 0.85f)
+                    modifier = Modifier.size(SingAlarmIconSize.Medium),
+                    tint = NormalIconTint
                 )
             }
         }
@@ -421,15 +447,13 @@ internal fun RecognitionParamsSection(
             outline = outline
         ) {
             ParamCardHeader(
-                icon = Icons.Outlined.MusicNote,
-                title = "音调",
+                icon = SingAlarmIcons.MusicNote,
+                title = stringResource(R.string.recognition_pitch_title),
                 accent = accent,
                 muted = muted,
                 foreground = foreground,
                 tipOpen = expandedTip == RecognitionTipCard.PITCH,
-                onToggleTip = {
-                    expandedTip = if (expandedTip == RecognitionTipCard.PITCH) null else RecognitionTipCard.PITCH
-                },
+                onToggleTip = { toggleTip(RecognitionTipCard.PITCH) },
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -465,7 +489,7 @@ internal fun RecognitionParamsSection(
                         .background(accent)
                 )
                 Text(
-                    text = RecognitionParamsMath.pitchModeLabel(pitch),
+                    text = stringResource(RecognitionParamsMath.pitchModeLabelRes(pitch)),
                     color = muted,
                     fontSize = 12.5.sp,
                     lineHeight = 16.sp
@@ -473,7 +497,7 @@ internal fun RecognitionParamsSection(
             }
             TipBanner(
                 visible = expandedTip == RecognitionTipCard.PITCH,
-                text = "${RecognitionParamsMath.pitchModeDetail(pitch)} 白线代表原唱主旋律，绿带为允许容差，拖动下方滑块可 0%–100% 精细微调。",
+                text = "${stringResource(RecognitionParamsMath.pitchModeDetailRes(pitch))} ${stringResource(R.string.recognition_pitch_tip_suffix)}",
                 outline = outline,
                 muted = muted,
                 foreground = foreground
@@ -551,38 +575,47 @@ private fun ParamCardHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(19.dp),
-            tint = accent
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = title,
-            color = foreground,
-            fontSize = 15.5.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onToggleTip)
-                .semantics { contentDescription = "${title}说明" },
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Outlined.Info,
+                imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = if (tipOpen) accent else muted.copy(alpha = 0.72f)
+                modifier = Modifier.size(SingAlarmIconSize.Medium),
+                tint = accent
             )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = false),
+                color = foreground,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.width(4.dp))
+            val tipCd = stringResource(R.string.recognition_tip_cd, title)
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleTip)
+                    .semantics { contentDescription = tipCd },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = SingAlarmIcons.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(SingAlarmIconSize.Small),
+                    tint = if (tipOpen) accent else muted.copy(alpha = 0.72f)
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         trailing()
     }
 }
@@ -617,7 +650,7 @@ private fun TipBanner(
 }
 
 @Composable
-private fun DurationMiniRing(progress: Float, accent: Color, track: Color) {
+internal fun DurationMiniRing(progress: Float, accent: Color, track: Color) {
     Canvas(modifier = Modifier.size(18.dp)) {
         val stroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
         drawArc(
@@ -665,7 +698,7 @@ private fun StatusBadge(
     )
     Box(
         modifier = Modifier
-            .size(20.dp)
+            .size(24.dp)
             .clip(CircleShape)
             .background(bg)
             .border(1.6.dp, border, CircleShape),
@@ -673,15 +706,15 @@ private fun StatusBadge(
     ) {
         when (status) {
             ParamStatus.PASS -> Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = "达标",
-                modifier = Modifier.size(13.dp),
+                imageVector = SingAlarmIcons.Check,
+                contentDescription = stringResource(R.string.recognition_status_pass_cd),
+                modifier = Modifier.size(15.dp),
                 tint = onAccent
             )
             ParamStatus.WARN -> Icon(
-                imageVector = Icons.Outlined.PriorityHigh,
-                contentDescription = "未达标",
-                modifier = Modifier.size(13.dp),
+                imageVector = SingAlarmIcons.PriorityHigh,
+                contentDescription = stringResource(R.string.recognition_status_warn_cd),
+                modifier = Modifier.size(14.dp),
                 tint = onAccent
             )
             ParamStatus.IDLE -> Unit
@@ -701,15 +734,23 @@ private fun DrawScope.drawSliderThumb(cx: Float, cy: Float, accent: Color, foreg
 }
 
 @Composable
-private fun DurationWaveformSlider(
+internal fun DurationWaveformSlider(
     seconds: Int,
     animTime: Float,
     accent: Color,
     offTrack: Color,
     outline: Color,
     foreground: Color,
-    onSecondsChange: (Int) -> Unit
+    onSecondsChange: (Int) -> Unit,
+    enabled: Boolean = true,
+    contentDescription: String = stringResource(R.string.recognition_duration_title)
 ) {
+    val ctx = LocalContext.current
+    val durationStateText = RecognitionParamsMath.formatDurationLabel(ctx, seconds)
+    val currentSeconds = rememberUpdatedState(seconds)
+    val currentOnChange = rememberUpdatedState(onSecondsChange)
+    var lastSfxMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    LaunchedEffect(ctx) { WheelTickPlayer.prepare(ctx) }
     val barCount = 32
     val barHeights = remember {
         FloatArray(barCount) { i ->
@@ -717,12 +758,21 @@ private fun DurationWaveformSlider(
         }
     }
 
-    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float) {
+    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float, isTap: Boolean) {
         val usable = max(1f, widthPx - 2f * padPx)
         val frac = ((xPx - padPx) / usable).coerceIn(0f, 1f)
         val raw = SettingsRanges.durationSeconds.first +
             frac * (SettingsRanges.durationSeconds.last - SettingsRanges.durationSeconds.first)
-        onSecondsChange(RecognitionParamsMath.snapDurationSeconds(raw))
+        val next = RecognitionParamsMath.snapDurationSeconds(raw)
+        if (next != currentSeconds.value) {
+            currentOnChange.value(next)
+            val isSnap = next in RecognitionParamsMath.durationSnapPoints
+            val now = SystemClock.elapsedRealtime()
+            if (isTap || isSnap || shouldEmitWheelTick(now, lastSfxMs, SLIDER_SFX_THROTTLE_MS)) {
+                lastSfxMs = now
+                WheelTickPlayer.playDurationTick(ctx, next, isSnap)
+            }
+        }
     }
 
     Canvas(
@@ -730,20 +780,28 @@ private fun DurationWaveformSlider(
             .fillMaxWidth()
             .height(58.dp)
             .semantics {
-                contentDescription = "默认跟唱时长"
-                stateDescription = RecognitionParamsMath.formatDurationLabel(seconds)
+                this.contentDescription = contentDescription
+                stateDescription = durationStateText
+                if (!enabled) disabled()
             }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx())
+            .then(
+                if (enabled) {
+                    Modifier
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx(), isTap = true)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx(), isTap = false)
+                            }
+                        }
+                } else {
+                    Modifier
                 }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx())
-                }
-            }
+            )
     ) {
         val pad = 14.dp.toPx()
         val usable = max(1f, size.width - 2f * pad)
@@ -760,7 +818,7 @@ private fun DurationWaveformSlider(
             val bx = pad + i * gw + gw * 0.2f
             val bw = gw * 0.6f
             val lit = bx + bw * 0.5f <= thumbX
-            val pulse = if (lit) 1f + 0.11f * sin(animTime * 5.6f + i * 0.55f) else 1f
+            val pulse = if (enabled && lit) 1f + 0.11f * sin(animTime * 5.6f + i * 0.55f) else 1f
             val bh = barHeights[i] * maxBarH * pulse
             val alpha = if (lit) 0.52f + 0.48f * (i.toFloat() / barCount) else 1f
             drawRoundRect(
@@ -797,28 +855,44 @@ private fun VolumeWedgeSlider(
     foreground: Color,
     onVolumeChange: (Int) -> Unit
 ) {
-    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float) {
+    val ctx = LocalContext.current
+    val currentVolume = rememberUpdatedState(volume)
+    val currentOnChange = rememberUpdatedState(onVolumeChange)
+    var lastSfxMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+
+    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float, isTap: Boolean) {
         val usable = max(1f, widthPx - 2f * padPx)
         val frac = ((xPx - padPx) / usable).coerceIn(0f, 1f)
-        onVolumeChange((frac * 100f).roundToInt().coerceIn(SettingsRanges.percent))
+        val next = (frac * 100f).roundToInt().coerceIn(SettingsRanges.percent)
+        if (next != currentVolume.value) {
+            currentOnChange.value(next)
+            val isBoundary = next == SettingsRanges.percent.first || next == SettingsRanges.percent.last
+            val now = SystemClock.elapsedRealtime()
+            if (isTap || isBoundary || shouldEmitWheelTick(now, lastSfxMs, SLIDER_SFX_THROTTLE_MS)) {
+                lastSfxMs = now
+                WheelTickPlayer.playVolumePulse(ctx, next)
+            }
+        }
     }
 
+    val volumeCd = stringResource(R.string.recognition_volume_title)
+    val volumeStateText = RecognitionParamsMath.formatVolumeLabel(ctx, volume)
     Canvas(
         modifier = modifier
             .height(58.dp)
             .semantics {
-                contentDescription = "音量"
-                stateDescription = RecognitionParamsMath.formatVolumeLabel(volume)
+                contentDescription = volumeCd
+                stateDescription = volumeStateText
             }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx())
+                    updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx(), isTap = true)
                 }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx())
+                    updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx(), isTap = false)
                 }
             }
     ) {
@@ -1027,30 +1101,55 @@ private fun PitchFineTuneSlider(
     foreground: Color,
     onPitchChange: (Int) -> Unit
 ) {
-    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float) {
+    val ctx = LocalContext.current
+    val currentPitch = rememberUpdatedState(pitch)
+    val currentOnChange = rememberUpdatedState(onPitchChange)
+    var lastSfxMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+
+    fun updateFromX(xPx: Float, widthPx: Float, padPx: Float, isTap: Boolean) {
         val usable = max(1f, widthPx - 2f * padPx)
         val frac = ((xPx - padPx) / usable).coerceIn(0f, 1f)
-        onPitchChange((frac * 100f).roundToInt().coerceIn(SettingsRanges.percent))
+        val next = (frac * 100f).roundToInt().coerceIn(SettingsRanges.percent)
+        val prev = currentPitch.value
+        if (next != prev) {
+            currentOnChange.value(next)
+            val isMilestone = pitchModeBucket(prev) != pitchModeBucket(next) ||
+                next in RecognitionParamsMath.pitchScalePoints
+            val now = SystemClock.elapsedRealtime()
+            if (isTap || isMilestone || shouldEmitWheelTick(now, lastSfxMs, SLIDER_SFX_THROTTLE_MS)) {
+                lastSfxMs = now
+                WheelTickPlayer.playPitchTone(ctx, next, isMilestone)
+            }
+        }
     }
 
+    fun selectScalePreset(target: Int) {
+        onPitchChange(target)
+        lastSfxMs = SystemClock.elapsedRealtime()
+        WheelTickPlayer.playPitchTone(ctx, target, isMilestone = true)
+    }
+
+    val pitchCd = stringResource(R.string.recognition_pitch_title)
+    val pitchModeText = stringResource(RecognitionParamsMath.pitchModeLabelRes(pitch))
+    val pitchStateText = stringResource(R.string.recognition_pitch_slider_state_cd, pitch, pitchModeText)
     Column(modifier = Modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
                 .semantics {
-                    contentDescription = "音调"
-                    stateDescription = "$pitch%，${RecognitionParamsMath.pitchModeLabel(pitch)}"
+                    contentDescription = pitchCd
+                    stateDescription = pitchStateText
                 }
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx())
+                        updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx(), isTap = true)
                     }
                 }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx())
+                        updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx(), isTap = false)
                     }
                 }
         ) {
@@ -1096,13 +1195,13 @@ private fun PitchFineTuneSlider(
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PitchScaleLabel("0%", active = pitch <= 2, accent = accent, muted = muted) { onPitchChange(0) }
+            PitchScaleLabel("0%", active = pitch <= 2, accent = accent, muted = muted) { selectScalePreset(0) }
             Spacer(Modifier.weight(0.30f))
-            PitchScaleLabel("30%", active = abs(pitch - 30) <= 2, accent = accent, muted = muted) { onPitchChange(30) }
+            PitchScaleLabel("30%", active = abs(pitch - 30) <= 2, accent = accent, muted = muted) { selectScalePreset(30) }
             Spacer(Modifier.weight(0.30f))
-            PitchScaleLabel("60%", active = abs(pitch - 60) <= 2, accent = accent, muted = muted) { onPitchChange(60) }
+            PitchScaleLabel("60%", active = abs(pitch - 60) <= 2, accent = accent, muted = muted) { selectScalePreset(60) }
             Spacer(Modifier.weight(0.40f))
-            PitchScaleLabel("100%", active = pitch >= 98, accent = accent, muted = muted) { onPitchChange(100) }
+            PitchScaleLabel("100%", active = pitch >= 98, accent = accent, muted = muted) { selectScalePreset(100) }
         }
     }
 }

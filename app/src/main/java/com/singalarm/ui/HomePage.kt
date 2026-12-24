@@ -5,14 +5,13 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -22,19 +21,27 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import android.content.SharedPreferences
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.singalarm.R
 import com.singalarm.data.*
+import com.singalarm.system.DateFormatting
 import com.singalarm.system.OccurrenceCalculator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,48 +59,48 @@ private val line: Color @Composable get() = Color(LocalAppTheme.current.border)
 
 @Composable
 internal fun AppHeader(
-    page: String,
+    page: AppPage,
     side: Dp,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
-    editorCountdown: String? = null,
     action: @Composable () -> Unit = {}
-){
+) {
     val theme = LocalAppTheme.current
-    if (page == "预览") {
-        Row(Modifier.fillMaxWidth().background(Color(0xff0e1414)).height(60.dp).padding(horizontal=12.dp),
-            verticalAlignment=Alignment.CenterVertically) {
-            SmoothIconButton(onClick=onBack) { Icon(Icons.Outlined.ChevronLeft,"返回",tint=Color.White) }
-            Text(page,color=Color(0xffedf4f1),fontSize=23.sp,fontWeight=FontWeight.Bold)
+    val title = stringResource(page.titleRes)
+    val backCd = stringResource(R.string.common_back)
+    if (page == AppPage.PREVIEW) {
+        Row(Modifier.fillMaxWidth().background(Color(0xff0e1414)).height(60.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            SmoothIconButton(onClick = onBack) { Icon(SingAlarmIcons.ChevronLeft, backCd, tint = Color.White) }
+            Text(title, color = Color(0xffedf4f1), fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
-        HorizontalDivider(color=Color(0xff34403d))
+        HorizontalDivider(color = Color(0xff34403d))
         return
     }
-    if (page == "权限管理") {
+    if (page == AppPage.PERMISSIONS) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             SmoothIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Outlined.ChevronLeft, "返回", tint = muted)
+                Icon(SingAlarmIcons.ChevronLeft, backCd, tint = NormalIconTint)
             }
-            Text(page, color = foreground, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(title, color = foreground, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
         HorizontalDivider(color = Color(theme.border).copy(alpha = 0.6f))
         return
     }
-    val root=page=="闹钟" || page=="设置"
-    val editor=page=="新增闹钟" || page=="编辑闹钟"
+    val root = page == AppPage.ALARMS || page == AppPage.SETTINGS
     if (root) {
         Row(
             Modifier.fillMaxWidth().padding(start = side, end = side, top = 12.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(page, color = foreground, fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = foreground, fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Image(
                     painter = painterResource(R.drawable.brand_header_icon),
@@ -103,151 +110,35 @@ internal fun AppHeader(
                 Text("SingAlarm", fontSize = 14.sp, lineHeight = 21.sp, color = ProtoAccent, fontWeight = FontWeight.Bold)
             }
         }
-    } else if (editor) {
-        EditorHeader(
-            side = side,
-            countdown = editorCountdown,
-            saveEnabled = saveEnabled,
-            onBack = onBack,
-            onSave = onSave
-        )
     } else {
-        Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal=20.dp)){
-            SmoothIconButton(onClick=onBack,Modifier.align(Alignment.CenterStart).size(44.dp)){
-                Icon(Icons.Outlined.ChevronLeft,"返回",Modifier.size(30.dp),tint=muted)
+        Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp)) {
+            SmoothIconButton(onClick = onBack, Modifier.align(Alignment.CenterStart).size(44.dp)) {
+                Icon(SingAlarmIcons.ChevronLeft, backCd, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
             }
-            Text(page,Modifier.align(Alignment.CenterStart).padding(start=58.dp),
-                color=foreground,fontWeight=FontWeight.Bold,fontSize=23.sp)
-            Box(Modifier.align(Alignment.CenterEnd)){action()}
-            if(page=="重复") SmoothIconButton(onClick=onSave,Modifier.align(Alignment.CenterEnd).size(44.dp),enabled=saveEnabled,accent=true){
-                Icon(Icons.Outlined.Check,"保存重复设置",tint=muted.copy(alpha=if(saveEnabled)1f else .38f))
-            }
-        }
-        HorizontalDivider(color=line)
-    }
-}
-
-@Composable
-private fun EditorHeader(
-    side: Dp,
-    countdown: String?,
-    saveEnabled: Boolean,
-    onBack: () -> Unit,
-    onSave: () -> Unit
-) {
-    val theme = LocalAppTheme.current
-    val editorSide = if (side <= 16.dp) 24.dp else 28.dp
-    val btnShape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = editorSide - 3.dp, end = editorSide - 3.dp, top = 8.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        val backInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clickable(
-                    interactionSource = backInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onBack
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .smoothPressSurface(
-                        interactionSource = backInteraction,
-                        shape = btnShape,
-                        accent = false
-                    )
-                    .size(38.dp)
-                    .clip(btnShape)
-                    .background(Color(theme.border).copy(alpha = 0.55f))
-                    .border(1.dp, Color(theme.border), btnShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.Close, "返回", Modifier.size(19.dp), tint = muted)
-            }
-        }
-
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(CircleShape)
-                    .background(Color(theme.card))
-                    .border(1.dp, Color(theme.border), CircleShape)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (countdown != null) {
-                    Spacer(Modifier.size(6.dp).background(ProtoAccent, CircleShape))
+            Text(title, Modifier.align(Alignment.CenterStart).padding(start = 58.dp),
+                color = foreground, fontWeight = FontWeight.Bold, fontSize = 23.sp)
+            Box(Modifier.align(Alignment.CenterEnd)) { action() }
+            if (page == AppPage.REPEAT) {
+                val (spinTrigger, triggerSave) = rememberWindUpConfirm(onConfirm = onSave)
+                SmoothIconButton(onClick = triggerSave, Modifier.align(Alignment.CenterEnd).size(44.dp), enabled = saveEnabled, accent = true) {
+                    WindUpCheckIcon(stringResource(R.string.repeat_save_cd), size = 30.dp, spinTrigger = spinTrigger, alpha = if (saveEnabled) 1f else .38f)
                 }
-                Text(
-                    text = countdown ?: "请选择响铃时间",
-                    color = muted,
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
-
-        val saveInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clickable(
-                    interactionSource = saveInteraction,
-                    indication = null,
-                    enabled = saveEnabled,
-                    role = Role.Button,
-                    onClick = onSave
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .smoothPressSurface(
-                        interactionSource = saveInteraction,
-                        shape = btnShape,
-                        accent = true,
-                        enabled = saveEnabled
-                    )
-                    .size(38.dp)
-                    .alpha(if (saveEnabled) 1f else 0.38f)
-                    .clip(btnShape)
-                    .background(ProtoAccent.copy(alpha = 0.14f))
-                    .border(1.dp, ProtoAccent.copy(alpha = 0.34f), btnShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.Check, "保存闹钟", Modifier.size(19.dp), tint = ProtoAccent)
-            }
-        }
+        HorizontalDivider(color = line)
     }
 }
 
 @Composable
-internal fun AppNav(page: String, select: (String) -> Unit) {
+internal fun AppNav(page: AppPage, select: (AppPage) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(ProtoBackground)
             .padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("闹钟" to Icons.Outlined.Alarm, "设置" to Icons.Outlined.Settings).forEach { (label, icon) ->
-            val selected = page == label
+        listOf(AppPage.ALARMS to SingAlarmIcons.Alarm, AppPage.SETTINGS to SingAlarmIcons.Settings).forEach { (tab, icon) ->
+            val selected = page == tab
+            val label = stringResource(tab.titleRes)
             val interactionSource = remember { MutableInteractionSource() }
             val bgColor by animateColorAsState(
                 targetValue = if (selected) panel else Color.Transparent,
@@ -268,11 +159,11 @@ internal fun AppNav(page: String, select: (String) -> Unit) {
                         interactionSource = interactionSource,
                         indication = rememberSmoothIndication(accent = selected),
                         role = Role.Tab,
-                        onClick = { select(label) }
+                        onClick = { select(tab) }
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, label, Modifier.size(24.dp), tint = iconTint)
+                Icon(icon, label, Modifier.size(SingAlarmIconSize.Large), tint = iconTint)
             }
         }
     }
@@ -285,23 +176,20 @@ private val CLIP_RANGE_SUFFIX = Regex("""[•·]\s*\d{2}:\d{2}\s*-\s*\d{2}:\d{2}
 private const val HOME_FAB_DOCK_LEFT_KEY = "home_add_fab_dock_left"
 private const val HOME_FAB_Y_FRACTION_KEY = "home_add_fab_y_fraction"
 
-internal fun formatCompactCountdown(minutes: Long): String {
-    val clamped = minutes.coerceAtLeast(1L)
-    val h = clamped / 60
-    val m = clamped % 60
-    return when {
-        h > 0 && m > 0 -> "${h}h ${m}m"
-        h > 0 -> "${h}h"
-        else -> "${m}m"
-    }
+internal fun formatCountdownHms(remainingMs: Long): String {
+    val totalSeconds = ceil(remainingMs.coerceAtLeast(0L) / 1000.0).toLong().coerceAtLeast(1L)
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val s = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
 }
 
 internal fun homeRingtoneLabel(rawName: String): String =
     rawName.replace(CLIP_RANGE_SUFFIX, "").trim()
 
-internal fun alarmWeekdayMask(alarm: Alarm): Int? = when (alarm.repeat) {
-    "工作日" -> 0b0011111
-    "自定义" -> alarm.weekdays
+internal fun alarmWeekdayMask(alarm: Alarm): Int? = when (AlarmRepeat.normalize(alarm.repeat)) {
+    AlarmRepeat.WEEKDAYS -> 0b0011111
+    AlarmRepeat.CUSTOM -> alarm.weekdays
     else -> null
 }
 
@@ -349,7 +237,7 @@ internal fun DraggableAddAlarmBall(
     val theme = LocalAppTheme.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val ballSize = 54.dp
+    val ballSize = 64.dp
     val margin = 16.dp
     val ballSizePx = with(density) { ballSize.toPx() }
     val marginPx = with(density) { margin.toPx() }
@@ -373,12 +261,18 @@ internal fun DraggableAddAlarmBall(
     }
 
     val fabInteraction = remember { MutableInteractionSource() }
+    val pressed by fabInteraction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (dragging) 1.08f else 1f,
+        targetValue = when {
+            dragging -> 1.08f
+            pressed -> 0.90f
+            else -> 1f
+        },
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "fabScale"
     )
 
+    val addAlarmCd = stringResource(R.string.home_add_alarm_cd)
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
@@ -387,21 +281,13 @@ internal fun DraggableAddAlarmBall(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(
-                elevation = if (dragging) 14.dp else 10.dp,
-                shape = CircleShape,
-                ambientColor = ProtoAccent.copy(alpha = 0.35f),
-                spotColor = ProtoAccent.copy(alpha = 0.45f)
-            )
-            .clip(CircleShape)
-            .background(ProtoAccent)
             .semantics {
-                contentDescription = "新增闹钟"
+                contentDescription = addAlarmCd
                 role = Role.Button
             }
             .clickable(
                 interactionSource = fabInteraction,
-                indication = rememberSmoothIndication(accent = false),
+                indication = null,
                 onClick = onClick
             )
             .pointerInput(stageWidthPx, stageHeightPx) {
@@ -450,11 +336,42 @@ internal fun DraggableAddAlarmBall(
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Outlined.Add,
+        FilledDialAlarmIcon(
+            imageVector = SingAlarmIcons.FloatingAdd,
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = Color(theme.background)
+            size = 54.dp,
+            tint = ProtoAccent,
+            faceFill = Color(theme.background)
+        )
+    }
+}
+
+@Composable
+private fun FilledDialAlarmIcon(
+    imageVector: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?,
+    size: Dp,
+    tint: Color,
+    faceFill: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawBehind {
+                drawCircle(
+                    color = faceFill,
+                    radius = this.size.minDimension * (6.4f / 24f),
+                    center = Offset(this.size.width * 0.5f, this.size.height * (14f / 24f))
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            modifier = Modifier.fillMaxSize(),
+            tint = tint
         )
     }
 }
@@ -493,11 +410,22 @@ private fun WeekdayDots(mask: Int, enabled: Boolean) {
 @Composable
 internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,toggle:(Alarm)->Unit,delete:(Alarm)->Unit){
     val theme = LocalAppTheme.current
+    val ctx = LocalContext.current
     val haptic=LocalHapticFeedback.current
-    val now by produceState(System.currentTimeMillis()){while(true){value=System.currentTimeMillis();delay(15000)}}
-    val next=alarms.filter{it.enabled}.mapNotNull{it.nextOccurrence(now)}.minOrNull()
-    val date=next?.let{Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())}
-    val minutes=next?.let{ceil((it-now)/60000.0).toLong()}?:0
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val now by produceState(System.currentTimeMillis(), lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val current = System.currentTimeMillis()
+                value = current
+                val nextTickDelay = (1000L - (current % 1000L)).coerceAtLeast(16L)
+                delay(nextTickDelay)
+            }
+        }
+    }
+    val next = alarms.filter { it.enabled }.mapNotNull { it.nextOccurrence(now) }.minOrNull()
+    val date = next?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
+    val remainingMs = next?.let { (it - now).coerceAtLeast(0L) } ?: 0L
     val heroShape=RoundedCornerShape(20.dp)
     Box(Modifier.fillMaxWidth().clip(heroShape).background(Brush.linearGradient(listOf(Color(theme.gradientStart),Color(theme.gradientMiddle),Color(theme.gradientEnd))))
         .border(1.dp,Color(theme.border),heroShape)){
@@ -520,7 +448,7 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                         .background(if (next != null) ProtoAccent else muted.copy(alpha = 0.45f), CircleShape)
                 )
                 Text(
-                    "下一次响铃",
+                    stringResource(R.string.home_next_ring),
                     fontSize = 13.sp,
                     color = if (next != null) Color(theme.accent) else muted.copy(alpha = 0.65f)
                 )
@@ -543,25 +471,30 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
             ) {
                 if (next != null) {
                     Icon(
-                        imageVector = Icons.Outlined.HourglassEmpty,
+                        imageVector = SingAlarmIcons.HourglassEmpty,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier
+                            .size(SingAlarmIconSize.Small)
+                            .alignBy { (it.measuredHeight * (20.675f / 24f)).roundToInt() },
                         tint = ProtoAccent
                     )
                     Text(
-                        text = formatCompactCountdown(minutes),
+                        text = formatCountdownHms(remainingMs),
+                        modifier = Modifier.alignByBaseline(),
                         style = TextStyle(
-                            fontSize = 13.sp,
+                            fontSize = 18.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = "tnum",
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
                         ),
                         color = ProtoAccent
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Outlined.AlarmOff,
-                        contentDescription = "暂无已开启的闹钟",
-                        modifier = Modifier.size(16.dp),
+                        imageVector = SingAlarmIcons.AlarmOff,
+                        contentDescription = stringResource(R.string.home_no_enabled_alarms_cd),
+                        modifier = Modifier.size(SingAlarmIconSize.Small),
                         tint = muted.copy(alpha = 0.65f)
                     )
                 }
@@ -575,12 +508,13 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
     val named=groups.keys.filter{it.isNotBlank()}
     (named+"").forEach{label->
         val items=groups[label].orEmpty()
-        if(named.isNotEmpty() && items.isNotEmpty())Text(label.ifEmpty{"其他"},Modifier.padding(bottom=8.dp),color=muted,fontSize=14.sp)
+        if(named.isNotEmpty() && items.isNotEmpty())Text(label.ifEmpty{ stringResource(R.string.common_other) },Modifier.padding(bottom=8.dp),color=muted,fontSize=14.sp)
         items.forEach{a->
             val shape=RoundedCornerShape(16.dp)
+            val normalizedRepeat = AlarmRepeat.normalize(a.repeat)
             val weekMask = alarmWeekdayMask(a)
-            val hasRuleBadge = a.pendingPermission || a.repeat == "每天" || a.repeat == "每隔N天" || weekMask != null
-            val songLabel = homeRingtoneLabel(ringtoneDisplayName(a.ringUri, tracks))
+            val hasRuleBadge = a.pendingPermission || normalizedRepeat == AlarmRepeat.DAILY || normalizedRepeat == AlarmRepeat.INTERVAL_DAYS || weekMask != null
+            val songLabel = homeRingtoneLabel(ringtoneDisplayName(ctx, a.ringUri, tracks))
             val cardInteraction = remember { MutableInteractionSource() }
             val timeColor by animateColorAsState(
                 targetValue = if (a.enabled) foreground else Color(theme.muted),
@@ -593,7 +527,11 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                 label = "alarmDailyTint"
             )
             val soundTint by animateColorAsState(
-                targetValue = if (a.singing && a.enabled) ProtoAccent else muted,
+                targetValue = when {
+                    a.singing && a.enabled -> ProtoAccent
+                    a.enabled -> NormalIconTint
+                    else -> muted
+                },
                 animationSpec = SmoothMotion.colorSpec(),
                 label = "alarmSoundTint"
             )
@@ -630,28 +568,28 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                         ){
                             if (a.pendingPermission) {
                                 Icon(
-                                    imageVector = Icons.Outlined.WarningAmber,
-                                    contentDescription = "待授权",
-                                    modifier = Modifier.size(15.dp),
+                                    imageVector = SingAlarmIcons.WarningAmber,
+                                    contentDescription = stringResource(R.string.home_pending_permission),
+                                    modifier = Modifier.size(SingAlarmIconSize.Small),
                                     tint = Color(theme.pending)
                                 )
-                            } else if (a.repeat == "每天") {
+                            } else if (normalizedRepeat == AlarmRepeat.DAILY) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Repeat,
-                                    contentDescription = "每天",
-                                    modifier = Modifier.size(15.dp),
+                                    imageVector = SingAlarmIcons.Repeat,
+                                    contentDescription = stringResource(R.string.repeat_daily),
+                                    modifier = Modifier.size(SingAlarmIconSize.Small),
                                     tint = dailyTint
                                 )
-                            } else if (a.repeat == "每隔N天") {
+                            } else if (normalizedRepeat == AlarmRepeat.INTERVAL_DAYS) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Repeat,
-                                        contentDescription = "每隔 ${a.interval} 天",
-                                        modifier = Modifier.size(14.dp),
-                                        tint = muted
+                                        imageVector = SingAlarmIcons.Repeat,
+                                        contentDescription = stringResource(R.string.repeat_every_n_days_value, a.interval),
+                                        modifier = Modifier.size(SingAlarmIconSize.Small),
+                                        tint = if (a.enabled) NormalIconTint else muted
                                     )
                                     Text(
                                         text = "${a.interval}d",
@@ -669,16 +607,16 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
 
                             if (a.soundType == AlarmSoundType.SILENT) {
                                 Icon(
-                                    imageVector = Icons.Outlined.VolumeOff,
-                                    contentDescription = "静音",
-                                    modifier = Modifier.size(15.dp),
+                                    imageVector = SingAlarmIcons.VolumeOff,
+                                    contentDescription = stringResource(R.string.home_silent),
+                                    modifier = Modifier.size(16.dp),
                                     tint = muted
                                 )
                             } else {
                                 Icon(
-                                    imageVector = if (a.singing) Icons.Outlined.Mic else Icons.Outlined.MusicNote,
-                                    contentDescription = if (a.singing) "跟唱闹钟" else "普通闹钟",
-                                    modifier = Modifier.size(15.dp),
+                                    imageVector = if (a.singing) SingAlarmIcons.Mic else SingAlarmIcons.MusicNote,
+                                    contentDescription = stringResource(if (a.singing) R.string.home_singing_alarm else R.string.home_normal_alarm),
+                                    modifier = Modifier.size(16.dp),
                                     tint = soundTint
                                 )
                                 if (songLabel.isNotBlank()) {
@@ -698,15 +636,35 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                 }
                 if(deleting) {
                     val delInteraction = remember { MutableInteractionSource() }
-                    Box(Modifier.align(Alignment.TopStart).offset((-6).dp,(-7).dp)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(theme.pending),CircleShape)
-                        .clickable(
-                            interactionSource = delInteraction,
-                            indication = rememberSmoothIndication(accent = false)
-                        ){delete(a);if(alarms.size==1)deleting=false},contentAlignment=Alignment.Center){
-                        Icon(Icons.Outlined.Remove,"删除 ${a.timeText()} 闹钟",Modifier.size(17.dp),tint=Color(theme.background))
+                    val delPressed by delInteraction.collectIsPressedAsState()
+                    val delScale by animateFloatAsState(
+                        targetValue = if (delPressed) 0.88f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "delScale"
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset((-11).dp, (-12).dp)
+                            .size(36.dp)
+                            .clickable(
+                                interactionSource = delInteraction,
+                                indication = null,
+                                role = Role.Button
+                            ) { delete(a); if (alarms.size == 1) deleting = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FilledDialAlarmIcon(
+                            imageVector = SingAlarmIcons.Remove,
+                            contentDescription = stringResource(R.string.home_delete_alarm_cd, a.timeText()),
+                            size = 26.dp,
+                            tint = Color(theme.pending),
+                            faceFill = Color(theme.background),
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = delScale
+                                scaleY = delScale
+                            }
+                        )
                     }
                 }
             }
@@ -721,8 +679,8 @@ internal fun RingtoneVibration(enabled:Boolean,change:(Boolean)->Unit){
     val theme = LocalAppTheme.current
     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).background(Color(theme.card),RoundedCornerShape(8.dp)).padding(horizontal=12.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Icon(Icons.Outlined.Vibration,null,Modifier.size(22.dp),tint=muted)
-        Text("此闹钟震动",Modifier.weight(1f),color=foreground)
+        Icon(SingAlarmIcons.Vibration,null,Modifier.size(SingAlarmIconSize.Medium),tint=if(enabled) NormalIconTint else muted)
+        Text(stringResource(R.string.editor_vibrate_alarm),Modifier.weight(1f),color=foreground)
         SingSwitch(checked = enabled, onCheckedChange = change, width = 44.dp, height = 26.dp)
     }
 }
@@ -744,17 +702,19 @@ internal fun RingtoneRow(track:Track,selected:Boolean,choose:()->Unit){
             indication = rememberSmoothIndication(accent = selected),
             onClick = choose
         ).padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-        Icon(Icons.Outlined.GraphicEq,null,Modifier.size(22.dp),tint=iconTint)
-        Text(track.name,Modifier.weight(1f),color=color)
+        val ctx = LocalContext.current
+        Icon(SingAlarmIcons.GraphicEq,null,Modifier.size(SingAlarmIconSize.Medium),tint=iconTint)
+        Text(track.localizedName(ctx),Modifier.weight(1f),color=color)
         Text(if(track.durationMs>0)"%02d:%02d".format(track.durationMs/60000,track.durationMs/1000%60) else "—:—",color=Color(theme.muted),fontSize=13.sp)
-        Box(Modifier.size(20.dp)){if(selected)Icon(Icons.Outlined.Check,"已选",tint=ProtoAccent)}
+        Box(Modifier.size(SingAlarmIconSize.Medium)){if(selected)Icon(SingAlarmIcons.Check,stringResource(R.string.common_selected),tint=ProtoAccent)}
     }
 }
 
 @Composable
 internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolean)->Unit){
-    val songLabel = remember(uri) { ringtoneDisplayName(uri, emptyList()) }
-    val snoozeLabel = remember { com.singalarm.system.SnoozeNotification.buttonText(Alarm().snoozeSeconds) }
+    val ctx = LocalContext.current
+    val songLabel = remember(ctx, track, uri) { track.ifBlank { ringtoneDisplayName(ctx, uri, emptyList()) } }
+    val snoozeLabel = remember(ctx) { com.singalarm.system.SnoozeNotification.buttonText(ctx, Alarm().snoozeSeconds) }
     val now by produceState(LocalDateTime.now()){while(true){value=LocalDateTime.now();delay(1000)}}
     val pager = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
@@ -789,7 +749,7 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    if (singing) "跟唱闹钟" else "普通闹钟",
+                    stringResource(if (singing) R.string.home_singing_alarm else R.string.home_normal_alarm),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xffebf3f0),
@@ -835,12 +795,26 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("强制关闭", color = Color(0x8AA6ABC2), fontSize = 9.sp)
+                                Text(
+                                    stringResource(R.string.ring_force_close),
+                                    color = Color(0x8AA6ABC2),
+                                    fontSize = 9.sp,
+                                    lineHeight = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = TextStyle(
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        lineHeightStyle = LineHeightStyle(
+                                            alignment = LineHeightStyle.Alignment.Center,
+                                            trim = LineHeightStyle.Trim.Both
+                                        )
+                                    )
+                                )
                             }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(now.format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.CHINA)),color=Color(0xffabc0b9),fontSize=12.sp,textAlign=TextAlign.Center)
+                    Text(DateFormatting.formatMonthDayWeekday(ctx, now),color=Color(0xffabc0b9),fontSize=12.sp,textAlign=TextAlign.Center)
                     Text(now.format(DateTimeFormatter.ofPattern("HH:mm")),fontSize=58.sp,lineHeight=66.sp,fontWeight=FontWeight.Medium,color=Color(0xffebf3f0),textAlign=TextAlign.Center)
                     Spacer(Modifier.height(4.dp))
                     Text(songLabel,color=Color(0xffacb7b4),fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())
@@ -881,10 +855,10 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                                 .border(1.5.dp, Color(theme.accent), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.ArrowForward, null, Modifier.size(15.dp), tint = Color(theme.accent))
+                            Icon(SingAlarmIcons.ArrowForward, null, Modifier.size(SingAlarmIconSize.Small), tint = Color(theme.accent))
                         }
                         Text(
-                            if (singing) "滑动开始跟唱" else "滑动关闭闹钟",
+                            stringResource(if (singing) R.string.notif_ring_slide_sing else R.string.notif_ring_slide_dismiss),
                             color = Color(theme.muted),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
@@ -893,9 +867,9 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                             modifier = Modifier.align(Alignment.Center).padding(horizontal = 40.dp)
                         )
                         Icon(
-                            Icons.Outlined.ChevronRight,
+                            SingAlarmIcons.ChevronRight,
                             null,
-                            Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(16.dp),
+                            Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(SingAlarmIconSize.Small),
                             tint = Color(theme.muted)
                         )
                     }

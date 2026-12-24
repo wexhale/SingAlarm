@@ -10,8 +10,12 @@ import java.nio.file.StandardCopyOption
 import kotlin.math.*
 
 object PracticeTrack {
+    const val FILE_NAME = "singalarm-practice.wav"
+
+    fun isPracticeUri(uri: String): Boolean = uri.endsWith("/$FILE_NAME")
+
     fun create(context: Context): Track {
-        val destination = File(context.filesDir, "singalarm-practice.wav")
+        val destination = File(context.filesDir, FILE_NAME)
         if (!destination.exists()) {
             val notes = intArrayOf(57,60,62,64,62,60,57,55,57,62,65,64,62,59,55,57)
             val rate = 16000
@@ -36,6 +40,6 @@ object PracticeTrack {
                 Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } finally { temp.delete() }
         }
-        return Track(Uri.fromFile(destination).toString(), "跟唱练习曲", "等待分析", durationMs = 12000)
+        return Track(Uri.fromFile(destination).toString(), "跟唱练习曲", TrackStatus.QUEUED, durationMs = 12000)
     }
 }

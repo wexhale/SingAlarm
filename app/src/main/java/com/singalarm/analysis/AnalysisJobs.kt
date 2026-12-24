@@ -29,12 +29,12 @@ internal class AnalysisQueue(dispatcher: CoroutineDispatcher) {
             try {
                 mutex.withLock {
                     if (active[uri]?.first != id || !exists()) return@launch
-                    status("等待分析", "")
+                    status(TrackStatus.QUEUED, "")
                 }
                 permits.withPermit {
                     mutex.withLock {
                         if (active[uri]?.first != id || !exists()) return@launch
-                        status("分析中", "")
+                        status(TrackStatus.ANALYZING, "")
                     }
                     val publish = analyze { !isActive || active[uri]?.first != id }
                     mutex.withLock {
@@ -49,7 +49,7 @@ internal class AnalysisQueue(dispatcher: CoroutineDispatcher) {
                 if (e is CancellationException) throw e
                 mutex.withLock {
                     ensureActive()
-                    if (active[uri]?.first == id && exists()) status("分析失败", e.message ?: "无法读取音频")
+                    if (active[uri]?.first == id && exists()) status(TrackStatus.FAILED, TrackErrorCode.normalize(e.message ?: TrackErrorCode.READ_AUDIO_FAILED))
                     finished = true
                 }
             } finally {
@@ -57,7 +57,7 @@ internal class AnalysisQueue(dispatcher: CoroutineDispatcher) {
                     mutex.withLock {
                         if (active[uri]?.first == id) {
                             try {
-                                if (!finished && exists()) status("未分析", "")
+                                if (!finished && exists()) status(TrackStatus.UNANALYZED, "")
                             } finally {
                                 active.remove(uri)
                                 cleanup()
@@ -111,7 +111,7 @@ internal object TrackAnalysis {
                 }
                 val publish: suspend () -> Unit = {
                     template.save(Prefs.template(ctx, uri))
-                    dao.putTrack(metadata.copy(status = "就绪", detail = ""))
+                    dao.putTrack(metadata.copy(status = TrackStatus.READY, detail = ""))
                 }
                 publish
             }, cleanup = { progress.update { it - uri } })

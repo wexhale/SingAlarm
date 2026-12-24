@@ -8,10 +8,10 @@ import org.junit.Test
 
 class RingtoneNavigationTest {
     @Test fun libraryReturnsToItsOrigin() {
-        for (page in listOf("闹钟铃声", "默认铃声", "设置")) {
+        for (page in listOf(AppPage.ADD_ALARM, AppPage.EDIT_ALARM, AppPage.SETTINGS)) {
             assertEquals(page, resolveLibraryBackTarget(page))
         }
-        assertEquals("设置", resolveLibraryBackTarget("编辑闹钟"))
+        assertEquals(AppPage.SETTINGS, resolveLibraryBackTarget(AppPage.ALARMS))
     }
 
     @Test fun deletionPreservesOtherEditsAndRequiresAnAvailableDefault() {
@@ -29,6 +29,6 @@ class RingtoneNavigationTest {
 
     @Test fun libraryHeaderUsesMatchesOrSelectedCount() {
         assertEquals("共 3 首", libraryHeaderCountText(false, 3, 1))
-        assertEquals("已选 1 首", libraryHeaderCountText(true, 3, 1))
+        assertEquals("已选 1 首，共 3 首", libraryHeaderCountText(true, 3, 1))
     }
 }

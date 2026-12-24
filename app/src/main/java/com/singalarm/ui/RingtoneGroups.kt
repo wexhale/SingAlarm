@@ -3,9 +3,6 @@ package com.singalarm.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,7 +17,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.filled.Add
 import androidx.lifecycle.ViewModelProvider
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -30,13 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import com.singalarm.R
+import com.singalarm.data.TrackStatus
 
 internal fun groupRingtones(tracks: List<Track>, query: String): Map<Boolean, List<Track>> {
     val keyword = query.trim()
     return tracks.filter { it.name.contains(keyword, ignoreCase = true) }
-        .sortedWith(compareByDescending<Track> { it.status == "就绪" }
+        .sortedWith(compareByDescending<Track> { TrackStatus.isReady(it.status) }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.uri })
-        .groupBy { it.status == "就绪" }
+        .groupBy { TrackStatus.isReady(it.status) }
 }
 
 @Composable
@@ -46,7 +45,7 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
     var request by rememberSaveable(vm.instance) { mutableStateOf<String?>(null) }
     val picker = key(vm.instance) {
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            vm.receive(request, activity.applicationContext, dao, uris)
+            vm.receive(request, com.singalarm.system.AppLanguage.wrapContext(activity.applicationContext), dao, uris)
         }
     }
     DisposableEffect(activity) {
@@ -60,19 +59,19 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
                 picker.launch(arrayOf("audio/*"))
             } catch (_: android.content.ActivityNotFoundException) {
                 vm.finish(it)
-                Toast.makeText(activity, "无法打开文件选择器", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, activity.getString(R.string.ringtone_groups_picker_failed), Toast.LENGTH_LONG).show()
             }
         }
         Unit
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        Text("选择铃声", color = Color(theme.foreground), style = MaterialTheme.typography.titleMedium,
+        Text(stringResource(R.string.ringtone_groups_title), color = Color(theme.foreground), style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold)
         SmoothFilledIconButton(onClick = launch, enabled = vm.request == null, shape = CircleShape,
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ProtoAccent,
                 contentColor = Color(theme.background), disabledContainerColor = ProtoAccent.copy(alpha = 0.38f))) {
-            Icon(Icons.Default.Add, "导入音频")
+            Icon(SingAlarmIcons.Add, stringResource(R.string.library_import_audio))
         }
     }
     var query by rememberSaveable { mutableStateOf("") }
@@ -90,7 +89,8 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
             state.requestScrollToItem(0)
         }
         if (batch.failures.isNotEmpty()) {
-            Toast.makeText(activity, "读取失败：" + batch.failures.joinToString("、"), Toast.LENGTH_LONG).show()
+            val sep = activity.getString(R.string.list_separator)
+            Toast.makeText(activity, activity.getString(R.string.ringtone_groups_read_failed, batch.failures.joinToString(sep)), Toast.LENGTH_LONG).show()
         }
     }
     val byUri = remember(tracks) { tracks.associateBy { it.uri } }
@@ -108,13 +108,13 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
         decorationBox = { inner ->
             Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = Color(theme.muted))
+                Icon(SingAlarmIcons.Search, null, Modifier.size(26.dp), tint = NormalIconTint)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("搜索铃声名称", color = Color(theme.muted))
+                    if (query.isEmpty()) Text(stringResource(R.string.ringtone_groups_search_placeholder), color = Color(theme.muted))
                     inner()
                 }
                 if (query.isNotEmpty()) SmoothIconButton(onClick = { query = "" }) {
-                    Icon(Icons.Default.Close, "清除搜索", tint = Color(theme.muted))
+                    Icon(SingAlarmIcons.Clear, stringResource(R.string.library_search_clear_cd), tint = NormalIconTint)
                 }
             }
         }
@@ -122,16 +122,16 @@ internal fun RingtoneGroups(dao: AlarmDao, tracks: List<Track>, choose: (Track) 
     Spacer(Modifier.height(6.dp))
     LazyColumn(Modifier.fillMaxWidth().imePadding(), state = state) {
         if (top.isNotEmpty()) {
-            item { Text("本次导入", Modifier.padding(vertical = 12.dp)) }
+            item { Text(stringResource(R.string.ringtone_groups_imported), Modifier.padding(vertical = 12.dp)) }
             items(top, key = { it.uri }) { row(it) }
         }
         if (groups.isEmpty() && top.isEmpty()) item {
-            Text(if (query.isBlank()) "暂无铃声" else "未找到匹配的铃声",
+            Text(stringResource(if (query.isBlank()) R.string.ringtone_groups_empty else R.string.ringtone_groups_no_match),
                 Modifier.padding(vertical = 16.dp), color = Color(theme.muted))
         }
         for ((ready, songs) in groups) {
             item {
-                Text(if (ready) "已分析" else "未分析", Modifier.padding(vertical = 12.dp),
+                Text(stringResource(if (ready) R.string.ringtone_groups_analyzed else R.string.ringtone_groups_unanalyzed), Modifier.padding(vertical = 12.dp),
                     color = Color(theme.foreground), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold)
             }

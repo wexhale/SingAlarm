@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -37,11 +37,11 @@ private const val feedbackEmail = "F_bearing@outlook.com"
 private const val releasesUrl = "https://github.com/wexhale/SingAlarm/releases"
 private const val issuesUrl = "https://github.com/wexhale/SingAlarm/issues"
 
-internal enum class AboutDocument(val title: String) {
-    UserAgreement("用户协议"),
-    PrivacyPolicy("隐私政策"),
-    ThirdPartySharing("第三方信息共享清单"),
-    OpenSourceLicenses("开源软件声明")
+internal enum class AboutDocument(@StringRes val titleRes: Int) {
+    UserAgreement(R.string.about_doc_user_agreement),
+    PrivacyPolicy(R.string.about_doc_privacy_policy),
+    ThirdPartySharing(R.string.about_doc_third_party_sharing),
+    OpenSourceLicenses(R.string.about_doc_open_source)
 }
 
 internal sealed interface DocumentBlock {
@@ -89,22 +89,22 @@ internal fun parseStructuredDocument(raw: String): List<DocumentBlock> {
 }
 
 private enum class AboutItem(
-    val label: String,
+    @StringRes val labelRes: Int,
     val icon: ImageVector,
     val document: AboutDocument? = null
 ) {
-    CheckUpdate("检查更新", Icons.Outlined.Refresh),
-    UserAgreement("用户协议", Icons.Outlined.Article, AboutDocument.UserAgreement),
-    PrivacyPolicy("隐私政策", Icons.Outlined.Lock, AboutDocument.PrivacyPolicy),
-    ThirdPartySharing("第三方信息共享清单", Icons.Outlined.Share, AboutDocument.ThirdPartySharing),
-    OpenSourceLicenses("开源软件声明", Icons.Outlined.Description, AboutDocument.OpenSourceLicenses),
-    ContactUs("联系我们", Icons.Outlined.Email)
+    CheckUpdate(R.string.about_item_check_update, SingAlarmIcons.Refresh),
+    UserAgreement(R.string.about_doc_user_agreement, SingAlarmIcons.Article, AboutDocument.UserAgreement),
+    PrivacyPolicy(R.string.about_doc_privacy_policy, SingAlarmIcons.Lock, AboutDocument.PrivacyPolicy),
+    ThirdPartySharing(R.string.about_doc_third_party_sharing, SingAlarmIcons.Share, AboutDocument.ThirdPartySharing),
+    OpenSourceLicenses(R.string.about_doc_open_source, SingAlarmIcons.Description, AboutDocument.OpenSourceLicenses),
+    ContactUs(R.string.about_item_contact_us, SingAlarmIcons.Email)
 }
 
 @Composable
-internal fun AboutHeader(title: String = "关于 SingAlarm", back: () -> Unit) {
+internal fun AboutHeader(title: String = stringResource(R.string.about_header_title), back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmoothIconButton(onClick = back) { Icon(Icons.Outlined.ChevronLeft, "返回") }
+        SmoothIconButton(onClick = back) { Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back)) }
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
@@ -149,7 +149,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Surface(shape = RoundedCornerShape(50), color = colors.secondaryContainer) {
                 Text(
-                    version?.let { "版本 $it" } ?: "版本未知",
+                    version?.let { stringResource(R.string.about_version, it) } ?: stringResource(R.string.about_version_unknown),
                     Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     textAlign = TextAlign.Center
@@ -157,7 +157,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             Text(
-                "唱对了，才算真正醒来",
+                stringResource(R.string.about_tagline),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 24.dp),
                 color = colors.primary,
@@ -165,7 +165,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "把闹钟变成一段必须由你完成的旋律。SingAlarm 提取歌曲旋律，跟随你的歌声判断音高与节奏，让清晨的第一次开口成为醒来的开始。",
+                stringResource(R.string.about_description),
                 Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
@@ -185,7 +185,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(releasesUrl)))
                                 } catch (_: ActivityNotFoundException) {
-                                    fallbackLink = "未找到可用浏览器" to releasesUrl
+                                    fallbackLink = context.getString(R.string.about_no_browser_title) to releasesUrl
                                 }
                             }
                             item == AboutItem.ContactUs -> showContactSheet = true
@@ -196,7 +196,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Icon(item.icon, null, tint = colors.primary)
-                    Text(item.label, Modifier.weight(1f))
+                    Text(stringResource(item.labelRes), Modifier.weight(1f))
                     if (item == AboutItem.CheckUpdate && version != null) {
                         Text(
                             "v$version",
@@ -204,7 +204,7 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
                             color = colors.onSurfaceVariant
                         )
                     }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
+                    Icon(SingAlarmIcons.ChevronRight, null, tint = colors.onSurfaceVariant)
                 }
             }
         }
@@ -218,12 +218,12 @@ internal fun AboutScreen(onOpenDocument: (AboutDocument) -> Unit) {
             confirmButton = {
                 SmoothTextButton(onClick = {
                     clipboard.setText(AnnotatedString(url))
-                    Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.about_link_copied_toast), Toast.LENGTH_SHORT).show()
                     fallbackLink = null
-                }) { Text("复制链接") }
+                }) { Text(stringResource(R.string.about_copy_link)) }
             },
             dismissButton = {
-                SmoothTextButton(onClick = { fallbackLink = null }, accent = false) { Text("关闭") }
+                SmoothTextButton(onClick = { fallbackLink = null }, accent = false) { Text(stringResource(R.string.common_close)) }
             }
         )
     }
@@ -251,51 +251,51 @@ private fun ContactSheet(version: String?, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("联系我们", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                SmoothIconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
+                Text(stringResource(R.string.about_item_contact_us), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             }
             Text(
-                "如有使用问题、建议反馈或隐私合规咨询，欢迎通过以下方式联系 SingAlarm 开发者：",
+                stringResource(R.string.about_contact_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant
             )
             ContactChannelCard(
-                icon = Icons.Outlined.Email,
-                title = "电子邮箱",
+                icon = SingAlarmIcons.Email,
+                title = stringResource(R.string.about_contact_email_title),
                 detail = feedbackEmail,
-                primaryLabel = "发送邮件",
+                primaryLabel = stringResource(R.string.about_contact_send_email),
                 onPrimary = {
-                    val subject = Uri.encode("SingAlarm 反馈咨询（" + (version ?: "版本未知") + "）")
+                    val verLabel = version ?: context.getString(R.string.about_version_unknown)
+                    val subject = Uri.encode(context.getString(R.string.about_contact_email_subject, verLabel))
                     try {
                         context.startActivity(
                             Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$feedbackEmail?subject=$subject"))
                         )
                     } catch (_: ActivityNotFoundException) {
                         clipboard.setText(AnnotatedString(feedbackEmail))
-                        Toast.makeText(context, "未找到邮件客户端，已复制邮箱", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.about_contact_no_email_client_toast), Toast.LENGTH_SHORT).show()
                     }
                 },
                 onCopy = {
                     clipboard.setText(AnnotatedString(feedbackEmail))
-                    Toast.makeText(context, "已复制邮箱", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.about_contact_email_copied_toast), Toast.LENGTH_SHORT).show()
                 }
             )
             ContactChannelCard(
-                icon = Icons.Outlined.BugReport,
+                icon = SingAlarmIcons.BugReport,
                 title = "GitHub Issues",
                 detail = issuesUrl,
-                primaryLabel = "打开网页",
+                primaryLabel = stringResource(R.string.about_contact_open_web),
                 onPrimary = {
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(issuesUrl)))
                     } catch (_: ActivityNotFoundException) {
                         clipboard.setText(AnnotatedString(issuesUrl))
-                        Toast.makeText(context, "未找到可用浏览器，已复制链接", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.about_contact_no_browser_copied_toast), Toast.LENGTH_SHORT).show()
                     }
                 },
                 onCopy = {
                     clipboard.setText(AnnotatedString(issuesUrl))
-                    Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.about_link_copied_toast), Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -330,7 +330,7 @@ private fun ContactChannelCard(
                     onClick = onPrimary,
                     colors = ButtonDefaults.filledTonalButtonColors()
                 ) { Text(primaryLabel) }
-                SmoothOutlinedButton(onClick = onCopy) { Text("复制") }
+                SmoothOutlinedButton(onClick = onCopy) { Text(stringResource(R.string.common_copy)) }
             }
         }
     }
@@ -338,22 +338,24 @@ private fun ContactChannelCard(
 
 @Composable
 internal fun AboutDocumentScreen(document: AboutDocument) {
-    val assets = LocalContext.current.assets
+    val context = LocalContext.current
+    val resources = context.resources
+    val assets = context.assets
     val colors = MaterialTheme.colorScheme
-    val blocks = remember(document, assets) {
+    val blocks = remember(document, context) {
         when (document) {
             AboutDocument.UserAgreement ->
-                parseStructuredDocument(assets.open("legal/user_agreement.txt").bufferedReader().use { it.readText() })
+                parseStructuredDocument(resources.openRawResource(R.raw.legal_user_agreement).bufferedReader().use { it.readText() })
             AboutDocument.PrivacyPolicy ->
-                parseStructuredDocument(assets.open("legal/privacy_policy.txt").bufferedReader().use { it.readText() })
+                parseStructuredDocument(resources.openRawResource(R.raw.legal_privacy_policy).bufferedReader().use { it.readText() })
             AboutDocument.ThirdPartySharing ->
-                parseStructuredDocument(assets.open("legal/third_party_sharing.txt").bufferedReader().use { it.readText() })
+                parseStructuredDocument(resources.openRawResource(R.raw.legal_third_party_sharing).bufferedReader().use { it.readText() })
             AboutDocument.OpenSourceLicenses -> buildList {
                 val documents: List<Pair<String, String?>> = listOf(
                     "SingAlarm-Apache-2.0.txt" to "SingAlarm · Apache License 2.0",
                     "SingAlarm-NOTICE.txt" to "SingAlarm · NOTICE",
-                    "Components.txt" to "第三方开源组件清单",
-                    "Notices.txt" to "第三方开源许可声明",
+                    "Components.txt" to context.getString(R.string.about_oss_components_heading),
+                    "Notices.txt" to context.getString(R.string.about_oss_notices_heading),
                     "Oxanium-OFL.txt" to "Oxanium 2.000 · SIL Open Font License 1.1",
                 )
                 for ((file, heading) in documents) {

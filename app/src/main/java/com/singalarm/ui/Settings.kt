@@ -20,9 +20,6 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,8 +60,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.*
+import com.singalarm.R
 import com.singalarm.data.*
+import com.singalarm.system.AppLanguage
 import com.singalarm.system.OemCompatibility
 import com.singalarm.system.OemSettingAction
 import com.singalarm.system.OemSettingStep
@@ -88,12 +88,14 @@ internal object SettingsRanges {
 }
 
 @Composable
-internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>,defaultUri:String,open:(String)->Unit,vibrate:(Boolean)->Unit){
-    val ctx=LocalContext.current
-    val prefs=Prefs.shared(ctx)
+internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Track>, defaultUri: String, open: (AppPage) -> Unit, vibrate: (Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = Prefs.shared(ctx)
     val snapshot = SingingSettings.read(prefs::getInt)
     val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
+    var pickingLanguage by rememberSaveable { mutableStateOf(false) }
+    var currentLanguage by remember(ctx) { mutableStateOf(AppLanguage.current(ctx)) }
     @Composable fun divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     if (recognition) {
         RecognitionParamsSection(prefs = prefs, snapshot = snapshot)
@@ -137,7 +139,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(18.dp), tint = muted)
+                Icon(icon, null, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
             }
             Text(
                 label,
@@ -162,34 +164,44 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
         item(label, icon, Modifier.clickable(onClick = click), labelContentDescription) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 trailingExtra?.invoke()
-                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = muted)
+                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
             }
         }
     }
     Spacer(Modifier.height(2.dp))
-    heading("跟唱识别")
+    heading(stringResource(R.string.settings_section_recognition))
     Spacer(Modifier.height(8.dp))
     RecognitionCard(prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds), snapshot) {
-        open("识别参数")
+        open(AppPage.RECOGNITION)
     }
     Spacer(Modifier.height(sectionGap))
-    heading("声音")
+    heading(stringResource(R.string.settings_section_sound))
     Spacer(Modifier.height(8.dp))
     card {
-        val ringtoneName = ringtoneDisplayName(defaultUri, tracks)
+        val ringtoneName = ringtoneDisplayName(ctx, defaultUri, tracks)
         link(
-            label = ringtoneName,
-            icon = Icons.Outlined.MusicNote,
-            labelContentDescription = "默认铃声，$ringtoneName"
-        ) { open("默认铃声") }
+            label = stringResource(R.string.settings_ringtone_library),
+            icon = SingAlarmIcons.LibraryMusic,
+            labelContentDescription = stringResource(R.string.settings_ringtone_library_cd, ringtoneName),
+            trailingExtra = {
+                Text(
+                    ringtoneName,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                    color = muted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        ) { open(AppPage.LIBRARY) }
         divider()
         SystemAlarmVolume(rowPadding)
         divider()
         val allOn = alarms.isNotEmpty() && alarms.all { it.vibration }
         val vibration = if (alarms.isEmpty()) prefs.getBoolean("vibration", true) else allOn
         item(
-            label = "振动",
-            icon = Icons.Outlined.Vibration,
+            label = stringResource(R.string.settings_vibration),
+            icon = SingAlarmIcons.Vibration,
             interaction = Modifier
                 .alpha(if (alarms.isNotEmpty()) 1f else 0.42f)
                 .toggleable(
@@ -198,18 +210,25 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                     role = Role.Switch,
                     onValueChange = { confirm = it }
                 ),
-            labelContentDescription = "所有闹钟振动"
+            labelContentDescription = stringResource(R.string.settings_vibration_all_cd)
         ) {
             SingSwitch(checked = vibration, onCheckedChange = null)
         }
-        divider()
-        link("铃声库", Icons.Outlined.LibraryMusic) { open("铃声库") }
     }
     Spacer(Modifier.height(sectionGap))
-    heading("体验与系统")
+    heading(stringResource(R.string.settings_section_experience))
     Spacer(Modifier.height(8.dp))
     card {
-        item("主题", Icons.Outlined.Palette, Modifier, labelContentDescription = "主题配色") {
+        val themeSweep = LocalThemeSweepController.current
+        var sweepStyle by rememberSaveable { mutableStateOf(ThemeSweepStyle.BEAM_GRID) }
+        var sweepBidirectional by rememberSaveable { mutableStateOf(true) }
+        var sweepDurationMs by rememberSaveable { mutableStateOf(550) }
+        fun triggerThemeSwitch(target: AppTheme, style: ThemeSweepStyle = sweepStyle, bidirectional: Boolean = sweepBidirectional, durationMs: Int = sweepDurationMs) {
+            val config = ThemeSweepConfig(style = style, bidirectional = bidirectional, durationMs = durationMs)
+            if (themeSweep != null) themeSweep.switchTheme(target, config)
+            else Prefs.dpSettings(ctx).edit().putString(AppTheme.KEY, target.id).apply()
+        }
+        item(stringResource(R.string.settings_theme), SingAlarmIcons.Palette, Modifier, labelContentDescription = stringResource(R.string.settings_theme_cd)) {
             Row(
                 Modifier.selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -221,17 +240,60 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                         selected = option == theme,
                         ringColor = accent
                     ) {
-                        Prefs.dpSettings(ctx).edit().putString(AppTheme.KEY, option.id).apply()
+                        triggerThemeSwitch(option)
                     }
                 }
             }
         }
+        // TODO(temp-preview): remove temporary theme sweep preview controls once final style & timing are chosen
+        ThemeSweepTempPreviewBar(
+            selectedStyle = sweepStyle,
+            bidirectional = sweepBidirectional,
+            durationMs = sweepDurationMs,
+            horizontalPadding = rowPadding,
+            onPreviewStyle = { style ->
+                sweepStyle = style
+                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
+                triggerThemeSwitch(nextTheme, style = style)
+            },
+            onToggleDirection = {
+                sweepBidirectional = !sweepBidirectional
+                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
+                triggerThemeSwitch(nextTheme, bidirectional = sweepBidirectional)
+            },
+            onToggleDuration = {
+                sweepDurationMs = if (sweepDurationMs == 550) 780 else 550
+                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
+                triggerThemeSwitch(nextTheme, durationMs = sweepDurationMs)
+            }
+        )
+        divider()
+        val currentLanguageLabel = currentLanguage.label(ctx)
+        link(
+            label = stringResource(R.string.language_label),
+            icon = SingAlarmIcons.Language,
+            labelContentDescription = stringResource(R.string.language_cd, currentLanguageLabel),
+            trailingExtra = {
+                Text(
+                    currentLanguageLabel,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                    color = muted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        ) { pickingLanguage = true }
         divider()
         var animationEnabled by remember(prefs) { mutableStateOf(brandAnimationEnabled(prefs)) }
         var selectedStyle by remember(prefs) { mutableStateOf(LaunchStyle.saved(prefs)) }
         var draftStyle by rememberSaveable { mutableStateOf(selectedStyle) }
         var pickingStyle by rememberSaveable { mutableStateOf(false) }
         var previewStyle by remember { mutableStateOf<LaunchStyle?>(null) }
+        val selectedStyleLabel = stringResource(selectedStyle.labelRes)
+        val splashRowCd = if (animationEnabled) stringResource(R.string.settings_splash_style_cd, selectedStyleLabel)
+            else stringResource(R.string.settings_splash_enable_cd)
+        val splashSwitchCd = stringResource(R.string.settings_splash_switch_cd)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = rowPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -248,23 +310,23 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                         pickingStyle = true
                     }
                     .semantics {
-                        contentDescription = if (animationEnabled) "开屏动画样式，${selectedStyle.label}" else "开启开屏动画并选择样式"
+                        contentDescription = splashRowCd
                     },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Animation, null, Modifier.size(18.dp), tint = muted)
+                    Icon(SingAlarmIcons.Animation, null, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
                 }
                 Text(
-                    "开屏",
+                    stringResource(R.string.settings_splash),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (animationEnabled) {
-                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = accent)
+                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = accent)
                 }
             }
             SingSwitch(
@@ -273,7 +335,7 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                     prefs.edit().putBoolean(BRAND_LAUNCH_ANIMATION_KEY, enabled).apply()
                     animationEnabled = enabled
                 },
-                modifier = Modifier.semantics { contentDescription = "开屏动画开关" }
+                modifier = Modifier.semantics { contentDescription = splashSwitchCd }
             )
         }
         if (pickingStyle && previewStyle == null) {
@@ -308,13 +370,14 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
             }
         }
         divider()
-        link("预览", Icons.Outlined.GpsFixed, labelContentDescription = "设置预览") { open("预览") }
+        link(stringResource(R.string.settings_preview), SingAlarmIcons.GpsFixed, labelContentDescription = stringResource(R.string.settings_preview_cd)) { open(AppPage.PREVIEW) }
         divider()
         val pending = pendingPermissionCount(permissionStatuses().values)
         link(
-            label = "权限",
-            icon = Icons.Outlined.Shield,
-            labelContentDescription = if (pending == 0) "权限管理，全部正常" else "权限管理，${pending} 项待处理",
+            label = stringResource(R.string.settings_permissions),
+            icon = SingAlarmIcons.Shield,
+            labelContentDescription = if (pending == 0) stringResource(R.string.settings_permissions_ok_cd)
+                else stringResource(R.string.settings_permissions_pending_cd, pending),
             trailingExtra = {
                 if (pending == 0) {
                     Spacer(Modifier.size(8.dp).background(accent, CircleShape))
@@ -336,19 +399,177 @@ internal fun Settings(recognition:Boolean,alarms:List<Alarm>, tracks:List<Track>
                     }
                 }
             }
-        ) { open("权限管理") }
+        ) { open(AppPage.PERMISSIONS) }
         divider()
-        link("关于", Icons.Outlined.Info, labelContentDescription = "关于 SingAlarm") { open("关于") }
+        link(stringResource(R.string.settings_about), SingAlarmIcons.Info, labelContentDescription = stringResource(R.string.about_header_title)) { open(AppPage.ABOUT) }
     }
     Spacer(Modifier.height(20.dp))
+    if (pickingLanguage) {
+        LanguagePickerDialog(
+            current = currentLanguage,
+            onSelect = { chosen ->
+                pickingLanguage = false
+                if (chosen != currentLanguage) {
+                    currentLanguage = chosen
+                    AppLanguage.apply(ctx, chosen)
+                }
+            },
+            onDismiss = { pickingLanguage = false }
+        )
+    }
     confirm?.let { enabling ->
-        SingAlarmDialog(
-            if(enabling) "开启所有闹钟铃声震动？" else "关闭所有闹钟铃声震动？",
-            listOf(
-                DialogAction(if(enabling) "确认开启" else "确认关闭") { confirm=null; vibrate(enabling) },
-                DialogAction("取消") { confirm=null }
+        VibrationConfirmDialog(
+            enabling = enabling,
+            onConfirm = { confirm = null; vibrate(enabling) },
+            onDismiss = { confirm = null }
+        )
+    }
+}
+
+@Composable
+private fun LanguagePickerDialog(
+    current: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val theme = LocalAppTheme.current
+    val accent = MaterialTheme.colorScheme.primary
+    val border = Color(theme.border)
+    val foreground = Color(theme.foreground)
+    val muted = Color(theme.muted)
+    val shape = RoundedCornerShape(22.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(shape)
+                .background(Color(theme.card))
+                .border(1.dp, border, shape)
+        ) {
+            Text(
+                stringResource(R.string.language_dialog_title),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
+                color = foreground,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
             )
-        ) { confirm=null }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(theme.background))
+                    .border(1.dp, border, RoundedCornerShape(14.dp))
+                    .selectableGroup()
+            ) {
+                AppLanguage.entries.forEachIndexed { index, lang ->
+                    if (index > 0) HorizontalDivider(color = border)
+                    val selected = lang == current
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(lang) }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            lang.label(ctx),
+                            color = if (selected) accent else foreground,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        if (selected) {
+                            Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Small), tint = accent)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = foreground.copy(alpha = 51 / 255f))
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clickable(role = Role.Button, onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(stringResource(R.string.common_cancel), color = muted, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSweepTempPreviewBar(
+    selectedStyle: ThemeSweepStyle,
+    bidirectional: Boolean,
+    durationMs: Int,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    onPreviewStyle: (ThemeSweepStyle) -> Unit,
+    onToggleDirection: () -> Unit,
+    onToggleDuration: () -> Unit
+) {
+    val theme = LocalAppTheme.current
+    val accent = MaterialTheme.colorScheme.primary
+    val border = Color(theme.border)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val pillShape = RoundedCornerShape(10.dp)
+
+    @Composable
+    fun previewChip(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        Box(
+            modifier = modifier
+                .height(32.dp)
+                .clip(pillShape)
+                .background(if (active) accent.copy(alpha = 0.16f) else Color(theme.background))
+                .border(1.dp, if (active) accent.copy(alpha = 0.55f) else border, pillShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSmoothIndication(accent = active),
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                color = if (active) accent else muted,
+                fontSize = 12.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = horizontalPadding, end = horizontalPadding, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            previewChip("光刃网格", selectedStyle == ThemeSweepStyle.BEAM_GRID, Modifier.weight(1f)) {
+                onPreviewStyle(ThemeSweepStyle.BEAM_GRID)
+            }
+            previewChip("赛博声波", selectedStyle == ThemeSweepStyle.CYBER_WAVE, Modifier.weight(1f)) {
+                onPreviewStyle(ThemeSweepStyle.CYBER_WAVE)
+            }
+            previewChip("极简光幕", selectedStyle == ThemeSweepStyle.MINIMAL_GLOW, Modifier.weight(1f)) {
+                onPreviewStyle(ThemeSweepStyle.MINIMAL_GLOW)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            previewChip(if (bidirectional) "方向：双向交替" else "方向：固定单向", bidirectional, Modifier.weight(1f), onToggleDirection)
+            previewChip("时长：${durationMs}ms", durationMs == 550, Modifier.weight(1f), onToggleDuration)
+        }
     }
 }
 
@@ -362,6 +583,7 @@ private fun ThemeSwatchDot(option: AppTheme, selected: Boolean, ringColor: Color
         animationSpec = SmoothMotion.colorSpec(),
         label = "swatchRing"
     )
+    val optionLabel = stringResource(option.labelRes)
     Box(
         Modifier.size(44.dp)
             .clip(CircleShape)
@@ -372,7 +594,7 @@ private fun ThemeSwatchDot(option: AppTheme, selected: Boolean, ringColor: Color
                 role = Role.RadioButton,
                 onClick = onClick
             )
-            .semantics { contentDescription = option.label },
+            .semantics { contentDescription = optionLabel },
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -456,6 +678,7 @@ private fun LaunchStylePickerDialog(
                         SmoothMotion.colorSpec(),
                         label = "styleGlyphTint"
                     )
+                    val styleLabel = stringResource(style.labelRes)
                     Box(
                         Modifier.weight(1f).height(48.dp)
                             .clip(pillShape)
@@ -473,7 +696,7 @@ private fun LaunchStylePickerDialog(
                             ) {
                                 scope.launch { pagerState.animateScrollToPage(index) }
                             }
-                            .semantics { contentDescription = style.label },
+                            .semantics { contentDescription = styleLabel },
                         contentAlignment = Alignment.Center
                     ) {
                         LaunchStyleGlyph(style = style, tint = glyphTint)
@@ -501,6 +724,8 @@ private fun LaunchStylePickerDialog(
                         SmoothMotion.colorSpec(),
                         label = "styleCardBorder"
                     )
+                    val styleLabel = stringResource(style.labelRes)
+                    val cardCd = stringResource(if (active) R.string.launch_style_preview_cd else R.string.launch_style_switch_cd, styleLabel)
                     Box(
                         Modifier.width(cardWidth).height(cardHeight)
                             .graphicsLayer {
@@ -524,7 +749,7 @@ private fun LaunchStylePickerDialog(
                                 else scope.launch { pagerState.animateScrollToPage(index) }
                             }
                             .semantics {
-                                contentDescription = if (active) "全屏预览${style.label}" else "切换到${style.label}"
+                                contentDescription = cardCd
                             }
                     ) {
                         BrandLaunchPreviewStage(
@@ -548,49 +773,42 @@ private fun LaunchStylePickerDialog(
                                 .border(1.dp, border, fsShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Fullscreen, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Icon(SingAlarmIcons.Fullscreen, null, Modifier.size(SingAlarmIconSize.Medium), tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
             }
 
-            // Bottom: equal-width [✕] cancel and [✓] confirm icon buttons
+            // Bottom: full-width 3D wind-up key confirm button (system back / scrim dismisses)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val btnShape = RoundedCornerShape(16.dp)
-                val cancelInteraction = remember { MutableInteractionSource() }
                 val confirmInteraction = remember { MutableInteractionSource() }
+                val (spinTrigger, triggerConfirm) = rememberWindUpConfirm {
+                    onConfirm(styles[pagerState.currentPage])
+                }
+                val doneCd = stringResource(R.string.common_done)
                 Box(
-                    Modifier.weight(1f).height(48.dp)
+                    Modifier.fillMaxWidth().height(48.dp)
                         .clip(btnShape)
                         .background(Color(theme.background))
-                        .border(1.dp, border, btnShape)
-                        .clickable(
-                            interactionSource = cancelInteraction,
-                            indication = rememberSmoothIndication(accent = false),
-                            role = Role.Button,
-                            onClick = onDismiss
-                        )
-                        .semantics { contentDescription = "取消" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Outlined.Close, null, Modifier.size(20.dp), tint = muted)
-                }
-                Box(
-                    Modifier.weight(1f).height(48.dp)
-                        .clip(btnShape)
-                        .background(accent)
+                        .border(1.dp, accent.copy(alpha = 0.45f), btnShape)
                         .clickable(
                             interactionSource = confirmInteraction,
-                            indication = rememberSmoothIndication(accent = false),
-                            role = Role.Button
-                        ) { onConfirm(styles[pagerState.currentPage]) }
-                        .semantics { contentDescription = "完成" },
+                            indication = rememberSmoothIndication(accent = true),
+                            role = Role.Button,
+                            onClick = triggerConfirm
+                        )
+                        .semantics { contentDescription = doneCd },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Check, null, Modifier.size(22.dp), tint = Color(theme.background))
+                    WindUpCheckIcon(
+                        contentDescription = null,
+                        size = 32.dp,
+                        spinTrigger = spinTrigger
+                    )
                 }
             }
         }
@@ -661,7 +879,9 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
     val foreground = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(22.dp)
-    val volumeText = if (settings.volume == 0) "最低" else "${settings.volume}%"
+    val minLabel = stringResource(R.string.recognition_volume_min)
+    val volumeText = if (settings.volume == 0) minLabel else "${settings.volume}%"
+    val cardCd = stringResource(R.string.recognition_card_cd, duration, volumeText, settings.pitch)
     val cardInteraction = remember { MutableInteractionSource() }
     Column(
         Modifier.fillMaxWidth()
@@ -681,7 +901,7 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
                 onClick = open
             )
             .semantics {
-                contentDescription = "跟唱识别，时长 ${duration} 秒，音量 ${volumeText}，音调 ${settings.pitch}%"
+                contentDescription = cardCd
             }
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -690,10 +910,10 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
             val iconShape = RoundedCornerShape(13.dp)
             Box(Modifier.size(40.dp).background(Color(theme.gradientStart), iconShape)
                 .border(1.dp, Color(theme.border), iconShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Mic, null, Modifier.size(20.dp), tint = muted)
+                Icon(SingAlarmIcons.Mic, null, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
             }
-            Text("跟唱识别", Modifier.weight(1f), color = foreground, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = muted)
+            Text(stringResource(R.string.settings_section_recognition), Modifier.weight(1f), color = foreground, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+            Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
         }
         val statsShape = RoundedCornerShape(14.dp)
         Row(
@@ -718,7 +938,7 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, null, Modifier.size(15.dp), tint = muted)
+                        Icon(icon, null, Modifier.size(SingAlarmIconSize.Small), tint = NormalIconTint)
                         Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 value,
@@ -751,17 +971,17 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
             }
             val durationProgress = (duration - SettingsRanges.durationSeconds.first).toFloat() /
                 (SettingsRanges.durationSeconds.last - SettingsRanges.durationSeconds.first).toFloat()
-            metric(Icons.Outlined.Timer, duration.toString(), "s", durationProgress)
+            metric(SingAlarmIcons.Timer, duration.toString(), "s", durationProgress)
             Spacer(Modifier.width(1.dp).height(28.dp).background(Color(theme.border)))
             metric(
-                icon = Icons.AutoMirrored.Outlined.VolumeUp,
-                value = if (settings.volume == 0) "最低" else settings.volume.toString(),
+                icon = SingAlarmIcons.VolumeUp,
+                value = if (settings.volume == 0) minLabel else settings.volume.toString(),
                 unit = if (settings.volume == 0) "" else "%",
                 progress = settings.volume / 100f,
                 smallValue = settings.volume == 0
             )
             Spacer(Modifier.width(1.dp).height(28.dp).background(Color(theme.border)))
-            metric(Icons.Outlined.MusicNote, settings.pitch.toString(), "%", settings.pitch / 100f)
+            metric(SingAlarmIcons.MusicNote, settings.pitch.toString(), "%", settings.pitch / 100f)
         }
     }
 }
@@ -769,10 +989,10 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
 internal data class PermissionStatus(
     val ready: Boolean,
     val optional: Boolean = false,
-    val label: String = when {
-        ready -> "已允许"
-        optional -> "可选"
-        else -> "未允许"
+    @androidx.annotation.StringRes val labelRes: Int = when {
+        ready -> R.string.perm_state_granted
+        optional -> R.string.perm_state_optional
+        else -> R.string.perm_state_denied
     }
 )
 
@@ -788,42 +1008,53 @@ private enum class PermissionVisualState { READY, PENDING, OPTIONAL, MANUAL }
 
 private enum class PermissionGuideDialog { RING_CHANNEL, BACKGROUND }
 
-private val audioPermissionName get() = if (Build.VERSION.SDK_INT >= 33) "音乐和音频" else "存储"
+private enum class PermissionKey(@androidx.annotation.StringRes val labelRes: Int) {
+    NOTIFICATIONS(R.string.perm_notifications),
+    FULL_SCREEN(R.string.perm_full_screen),
+    EXACT_ALARM(R.string.perm_exact_alarm),
+    MICROPHONE(R.string.perm_microphone),
+    BATTERY(R.string.perm_battery),
+    RING_CHANNEL(R.string.perm_ring_channel),
+    AUDIO_MEDIA(R.string.perm_audio_media),
+    STORAGE(R.string.perm_storage)
+}
+
+private val audioPermissionKey get() = if (Build.VERSION.SDK_INT >= 33) PermissionKey.AUDIO_MEDIA else PermissionKey.STORAGE
 
 private val audioReadPermission get() =
-    if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 @Composable
-private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
+private fun permissionStatuses(refresh: Int = 0): Map<PermissionKey, PermissionStatus> {
     val ctx = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var resumed by remember { mutableIntStateOf(0) }
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if(event == Lifecycle.Event.ON_RESUME) resumed++ }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    return remember(ctx,resumed,refresh) {
+    return remember(ctx, resumed, refresh) {
         val access = com.singalarm.system.AlarmAccess.states(ctx)
         val granted = com.singalarm.system.PermissionGrantState.GRANTED
         val notifications = ctx.getSystemService(NotificationManager::class.java)
-        val importance = notifications.ensureRingChannel().importance
+        val importance = notifications.ensureRingChannel(ctx).importance
         buildMap {
-            put("通知", PermissionStatus(access.notifications == granted))
-            if(Build.VERSION.SDK_INT>=34) put("全屏通知", PermissionStatus(access.fullScreen == granted))
-            put("闹钟和提醒", PermissionStatus(access.exact == granted))
-            put("麦克风", PermissionStatus(access.microphone == granted))
-            put("忽略电池优化", PermissionStatus(access.battery == granted))
-            put("闹钟响铃", PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, label = when (importance) {
-                NotificationManager.IMPORTANCE_NONE -> "已关闭"
-                NotificationManager.IMPORTANCE_MIN -> "最低"
-                NotificationManager.IMPORTANCE_LOW -> "低"
-                NotificationManager.IMPORTANCE_DEFAULT -> "默认"
-                NotificationManager.IMPORTANCE_HIGH -> "高"
-                NotificationManager.IMPORTANCE_MAX -> "最高"
-                else -> "查看设置"
+            put(PermissionKey.NOTIFICATIONS, PermissionStatus(access.notifications == granted))
+            if (Build.VERSION.SDK_INT >= 34) put(PermissionKey.FULL_SCREEN, PermissionStatus(access.fullScreen == granted))
+            put(PermissionKey.EXACT_ALARM, PermissionStatus(access.exact == granted))
+            put(PermissionKey.MICROPHONE, PermissionStatus(access.microphone == granted))
+            put(PermissionKey.BATTERY, PermissionStatus(access.battery == granted))
+            put(PermissionKey.RING_CHANNEL, PermissionStatus(importance != NotificationManager.IMPORTANCE_NONE, labelRes = when (importance) {
+                NotificationManager.IMPORTANCE_NONE -> R.string.perm_importance_none
+                NotificationManager.IMPORTANCE_MIN -> R.string.perm_importance_min
+                NotificationManager.IMPORTANCE_LOW -> R.string.perm_importance_low
+                NotificationManager.IMPORTANCE_DEFAULT -> R.string.perm_importance_default
+                NotificationManager.IMPORTANCE_HIGH -> R.string.perm_importance_high
+                NotificationManager.IMPORTANCE_MAX -> R.string.perm_importance_max
+                else -> R.string.perm_importance_check
             }))
-            put(audioPermissionName, PermissionStatus(
+            put(audioPermissionKey, PermissionStatus(
                 ready = ctx.checkSelfPermission(audioReadPermission) == PackageManager.PERMISSION_GRANTED,
                 optional = true
             ))
@@ -832,13 +1063,13 @@ private fun permissionStatuses(refresh: Int = 0): Map<String,PermissionStatus> {
 }
 
 @Composable
-internal fun Permissions(firstLaunch: Boolean){
-    val ctx=LocalContext.current
-    var revision by remember {mutableIntStateOf(0)}
+internal fun Permissions(firstLaunch: Boolean) {
+    val ctx = LocalContext.current
+    var revision by remember { mutableIntStateOf(0) }
     val activity = ctx as com.singalarm.MainActivity
-    val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
     val statuses = permissionStatuses(revision)
-    val uri=Uri.parse("package:${ctx.packageName}")
+    val uri = Uri.parse("package:${ctx.packageName}")
     val family = OemCompatibility.detectFamily(Build.MANUFACTURER, Build.BRAND)
     val ringGuide = remember(family) { OemCompatibility.ringChannelGuide(family) }
     val backgroundGuide = remember(family, ctx) { OemCompatibility.backgroundGuide(family, ctx.packageName) }
@@ -847,15 +1078,15 @@ internal fun Permissions(firstLaunch: Boolean){
 
     fun details() {
         runCatching { activity.openPermissionSettings(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) }
-            .onFailure { android.widget.Toast.makeText(ctx, "无法打开系统设置，请手动前往系统设置", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(ctx, ctx.getString(R.string.perm_open_settings_failed_toast), android.widget.Toast.LENGTH_SHORT).show() }
     }
     fun request(permission: String) {
         val prefs = Prefs.shared(ctx)
         val asked = "requested:$permission"
-        if (prefs.getBoolean(asked,false) && !activity.shouldShowRequestPermissionRationale(permission)) {
+        if (prefs.getBoolean(asked, false) && !activity.shouldShowRequestPermissionRationale(permission)) {
             details()
         } else {
-            prefs.edit().putBoolean(asked,true).apply()
+            prefs.edit().putBoolean(asked, true).apply()
             ask.launch(permission)
         }
     }
@@ -879,7 +1110,7 @@ internal fun Permissions(firstLaunch: Boolean){
     if (firstLaunch) {
         Spacer(Modifier.height(10.dp))
         Text(
-            "建议先开启「通知」和「闹钟和提醒」",
+            stringResource(R.string.perm_first_launch_hint),
             Modifier.padding(horizontal = 4.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.5.sp,
@@ -891,37 +1122,38 @@ internal fun Permissions(firstLaunch: Boolean){
 
     val requiredKeys = remember {
         buildList {
-            add("通知")
-            if (Build.VERSION.SDK_INT >= 34) add("全屏通知")
-            add("闹钟和提醒")
-            add("麦克风")
-            add("忽略电池优化")
+            add(PermissionKey.NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= 34) add(PermissionKey.FULL_SCREEN)
+            add(PermissionKey.EXACT_ALARM)
+            add(PermissionKey.MICROPHONE)
+            add(PermissionKey.BATTERY)
         }
     }
 
     Column(panel) {
-        requiredKeys.forEachIndexed { index, name ->
-            val status = statuses.getValue(name)
+        requiredKeys.forEachIndexed { index, key ->
+            val status = statuses.getValue(key)
             val granted = status.ready
             val activate: () -> Unit = {
-                when (name) {
-                    "麦克风" -> if (granted) details() else request(Manifest.permission.RECORD_AUDIO)
-                    "通知" -> if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                when (key) {
+                    PermissionKey.MICROPHONE -> if (granted) details() else request(Manifest.permission.RECORD_AUDIO)
+                    PermissionKey.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         request(Manifest.permission.POST_NOTIFICATIONS)
                     else systemPage(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName))
-                    "闹钟和提醒" -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri))
-                    "全屏通知" -> if (Build.VERSION.SDK_INT >= 34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri)) else details()
-                    "忽略电池优化" -> systemPage(if (granted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    PermissionKey.EXACT_ALARM -> systemPage(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri))
+                    PermissionKey.FULL_SCREEN -> if (Build.VERSION.SDK_INT >= 34) systemPage(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, uri)) else details()
+                    PermissionKey.BATTERY -> systemPage(if (granted) Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         else Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
+                    else -> details()
                 }
             }
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             PermissionRow(
-                name = name,
-                icon = permissionIcon(name),
+                name = stringResource(key.labelRes),
+                icon = permissionIcon(key),
                 visualState = if (granted) PermissionVisualState.READY else PermissionVisualState.PENDING,
-                statusDescription = status.label,
+                statusDescription = stringResource(status.labelRes),
                 onClick = activate
             )
         }
@@ -930,32 +1162,32 @@ internal fun Permissions(firstLaunch: Boolean){
     Spacer(Modifier.height(12.dp))
 
     Column(panel) {
-        val audioStatus = statuses.getValue(audioPermissionName)
+        val audioStatus = statuses.getValue(audioPermissionKey)
         PermissionRow(
-            name = audioPermissionName,
-            icon = permissionIcon(audioPermissionName),
+            name = stringResource(audioPermissionKey.labelRes),
+            icon = permissionIcon(audioPermissionKey),
             visualState = if (audioStatus.ready) PermissionVisualState.READY else PermissionVisualState.OPTIONAL,
-            statusDescription = audioStatus.label
+            statusDescription = stringResource(audioStatus.labelRes)
         ) {
             if (audioStatus.ready) details() else request(audioReadPermission)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        val ringStatus = statuses.getValue("闹钟响铃")
+        val ringStatus = statuses.getValue(PermissionKey.RING_CHANNEL)
         PermissionRow(
-            name = "闹钟响铃",
-            icon = Icons.Outlined.NotificationsActive,
+            name = stringResource(PermissionKey.RING_CHANNEL.labelRes),
+            icon = SingAlarmIcons.NotificationsActive,
             visualState = if (ringStatus.ready) PermissionVisualState.MANUAL else PermissionVisualState.PENDING,
-            statusDescription = ringStatus.label
+            statusDescription = stringResource(ringStatus.labelRes)
         ) {
             activeDialog = PermissionGuideDialog.RING_CHANNEL
         }
         if (backgroundGuide != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             PermissionRow(
-                name = backgroundGuide.title,
-                icon = Icons.Outlined.Tune,
+                name = stringResource(backgroundGuide.titleRes),
+                icon = SingAlarmIcons.Tune,
                 visualState = PermissionVisualState.MANUAL,
-                statusDescription = "需手动确认"
+                statusDescription = stringResource(R.string.perm_state_manual)
             ) {
                 backgroundFallback = false
                 activeDialog = PermissionGuideDialog.BACKGROUND
@@ -975,9 +1207,9 @@ internal fun Permissions(firstLaunch: Boolean){
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-            Icon(Icons.Outlined.Settings, null, Modifier.size(15.dp), tint = muted)
-            Text("系统设置", color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(15.dp), tint = muted)
+            Icon(SingAlarmIcons.Settings, null, Modifier.size(SingAlarmIconSize.Small), tint = NormalIconTint)
+            Text(stringResource(R.string.perm_system_settings), color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
         }
     }
     Spacer(Modifier.height(20.dp))
@@ -985,12 +1217,12 @@ internal fun Permissions(firstLaunch: Boolean){
     when (activeDialog) {
         PermissionGuideDialog.RING_CHANNEL -> {
             OemChecklistDialog(
-                title = "闹钟响铃",
-                icon = Icons.Outlined.NotificationsActive,
-                pathHint = ringGuide.pathHint,
+                title = stringResource(PermissionKey.RING_CHANNEL.labelRes),
+                icon = SingAlarmIcons.NotificationsActive,
+                pathHint = ringGuide.pathHintRes?.let { stringResource(it) },
                 steps = ringGuide.steps,
                 manualPath = null,
-                primaryLabel = "前往设置",
+                primaryLabel = stringResource(R.string.perm_go_settings),
                 onPrimary = {
                     activeDialog = null
                     systemPage(
@@ -1004,12 +1236,12 @@ internal fun Permissions(firstLaunch: Boolean){
         }
         PermissionGuideDialog.BACKGROUND -> if (backgroundGuide != null) {
             OemChecklistDialog(
-                title = backgroundGuide.title,
-                icon = Icons.Outlined.Tune,
+                title = stringResource(backgroundGuide.titleRes),
+                icon = SingAlarmIcons.Tune,
                 pathHint = null,
                 steps = backgroundGuide.steps,
-                manualPath = if (backgroundFallback) backgroundGuide.manualPath else null,
-                primaryLabel = if (backgroundFallback) "应用详情" else "前往设置",
+                manualPath = if (backgroundFallback) stringResource(backgroundGuide.manualPathRes) else null,
+                primaryLabel = stringResource(if (backgroundFallback) R.string.perm_app_details else R.string.perm_go_settings),
                 onPrimary = {
                     if (backgroundFallback) {
                         activeDialog = null
@@ -1042,15 +1274,14 @@ private fun permissionTint(status: PermissionStatus) = when {
     else -> Color(LocalAppTheme.current.pending)
 }
 
-private fun permissionIcon(name: String): ImageVector = when (name) {
-    "通知" -> Icons.Outlined.Notifications
-    "闹钟响铃" -> Icons.Outlined.NotificationsActive
-    "闹钟和提醒" -> Icons.Outlined.Alarm
-    "麦克风" -> Icons.Outlined.Mic
-    "忽略电池优化" -> Icons.Outlined.BatteryChargingFull
-    "全屏通知" -> Icons.Outlined.Fullscreen
-    audioPermissionName -> Icons.Outlined.LibraryMusic
-    else -> Icons.Outlined.Tune
+private fun permissionIcon(key: PermissionKey): ImageVector = when (key) {
+    PermissionKey.NOTIFICATIONS -> SingAlarmIcons.Notifications
+    PermissionKey.RING_CHANNEL -> SingAlarmIcons.NotificationsActive
+    PermissionKey.EXACT_ALARM -> SingAlarmIcons.Alarm
+    PermissionKey.MICROPHONE -> SingAlarmIcons.Mic
+    PermissionKey.BATTERY -> SingAlarmIcons.BatteryChargingFull
+    PermissionKey.FULL_SCREEN -> SingAlarmIcons.Fullscreen
+    PermissionKey.AUDIO_MEDIA, PermissionKey.STORAGE -> SingAlarmIcons.LibraryMusic
 }
 
 @Composable
@@ -1065,11 +1296,12 @@ private fun PermissionSummaryCard(
     val pending = Color(LocalAppTheme.current.pending)
     val tint = if (allReady) accent else pending
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val summaryCd = stringResource(R.string.perm_summary_cd, readyCount, totalRequired)
 
     Column(
         modifier
             .clearAndSetSemantics {
-                contentDescription = "必需权限已完成 $readyCount / $totalRequired 项"
+                contentDescription = summaryCd
             }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1090,9 +1322,9 @@ private fun PermissionSummaryCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        if (allReady) Icons.Outlined.VerifiedUser else Icons.Outlined.GppMaybe,
+                        if (allReady) SingAlarmIcons.VerifiedUser else SingAlarmIcons.GppMaybe,
                         null,
-                        Modifier.size(19.dp),
+                        Modifier.size(SingAlarmIconSize.Medium),
                         tint = tint
                     )
                 }
@@ -1128,9 +1360,9 @@ private fun PermissionSummaryCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (allReady) Icons.Outlined.Check else Icons.Outlined.ErrorOutline,
+                    if (allReady) SingAlarmIcons.Check else SingAlarmIcons.ErrorOutline,
                     null,
-                    Modifier.size(15.dp),
+                    Modifier.size(SingAlarmIconSize.Small),
                     tint = tint
                 )
             }
@@ -1173,7 +1405,7 @@ private fun PermissionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(icon, null, Modifier.size(19.dp), tint = leadingTint)
+        Icon(icon, null, Modifier.size(SingAlarmIconSize.Medium), tint = leadingTint)
         Text(
             name,
             Modifier.weight(1f),
@@ -1185,15 +1417,15 @@ private fun PermissionRow(
         )
         when (visualState) {
             PermissionVisualState.READY -> {
-                Icon(Icons.Outlined.Check, null, Modifier.size(19.dp), tint = accent)
+                Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
             }
             PermissionVisualState.PENDING -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp), tint = pending)
-                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+                    Icon(SingAlarmIcons.ErrorOutline, null, Modifier.size(SingAlarmIconSize.Medium), tint = pending)
+                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
                 }
             }
             PermissionVisualState.OPTIONAL -> {
@@ -1211,11 +1443,11 @@ private fun PermissionRow(
                             )
                         )
                     }
-                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
                 }
             }
             PermissionVisualState.MANUAL -> {
-                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
             }
         }
     }
@@ -1257,6 +1489,7 @@ private fun OemChecklistDialog(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    Modifier.weight(1f).padding(end = if (!pathHint.isNullOrBlank()) 8.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1266,13 +1499,16 @@ private fun OemChecklistDialog(
                             .background(accent.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(icon, null, Modifier.size(18.dp), tint = accent)
+                        Icon(icon, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
                     }
                     Text(
                         title,
+                        modifier = Modifier.weight(1f, fill = false),
                         color = foreground,
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!pathHint.isNullOrBlank()) {
@@ -1283,7 +1519,9 @@ private fun OemChecklistDialog(
                             .border(1.dp, border, RoundedCornerShape(7.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         color = muted,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1306,23 +1544,25 @@ private fun OemChecklistDialog(
                 ) {
                     steps.forEachIndexed { index, step ->
                         if (index > 0) HorizontalDivider(color = border)
+                        val stepLabel = stringResource(step.labelRes)
                         val actionDesc = when (step.action) {
-                            OemSettingAction.ON -> "开启"
-                            OemSettingAction.OFF -> "关闭"
-                            OemSettingAction.MODE -> step.tag
+                            OemSettingAction.ON -> stringResource(R.string.common_on)
+                            OemSettingAction.OFF -> stringResource(R.string.common_off)
+                            OemSettingAction.MODE -> if (step.tagRes != 0) stringResource(step.tagRes) else ""
                         }
+                        val stepCd = stringResource(R.string.perm_step_cd, stepLabel, actionDesc)
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clearAndSetSemantics {
-                                    contentDescription = "${step.label}，$actionDesc"
+                                    contentDescription = stepCd
                                 }
                                 .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                step.label,
+                                stepLabel,
                                 Modifier.weight(1f).padding(end = 10.dp),
                                 color = foreground,
                                 fontSize = 14.sp,
@@ -1371,7 +1611,7 @@ private fun OemChecklistDialog(
                     .clickable(role = Role.Button, onClick = onDismiss),
                 contentAlignment = Alignment.Center
             ) {
-                Text("取消", color = muted, fontSize = 16.sp)
+                Text(stringResource(R.string.common_cancel), color = muted, fontSize = 16.sp)
             }
         }
     }
@@ -1412,7 +1652,7 @@ private fun OemStepIndicator(
         }
         OemSettingAction.MODE -> {
             Text(
-                step.tag,
+                if (step.tagRes != 0) stringResource(step.tagRes) else "",
                 Modifier
                     .background(accent.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
                     .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
@@ -1444,21 +1684,22 @@ private fun SystemAlarmVolume(horizontalPadding: androidx.compose.ui.unit.Dp) {
     val fixed = manager.isVolumeFixed || minimum == maximum
     val percent = if (maximum > minimum) ((current - minimum) * 100f / (maximum - minimum)).roundToInt() else 100
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val volumeCd = stringResource(if (fixed) R.string.settings_alarm_volume_fixed_cd else R.string.settings_alarm_volume_cd, percent)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .padding(horizontal = horizontalPadding, vertical = 4.dp)
             .semantics {
-                contentDescription = if (fixed) "闹钟音量，系统固定 $percent%" else "闹钟音量 $percent%"
+                contentDescription = volumeCd
             },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(
-                if (fixed) Icons.Outlined.Lock else Icons.AutoMirrored.Outlined.VolumeUp,
+                if (fixed) SingAlarmIcons.Lock else SingAlarmIcons.VolumeUp,
                 null,
-                Modifier.size(18.dp),
-                tint = muted
+                Modifier.size(SingAlarmIconSize.Medium),
+                tint = if (fixed) muted else NormalIconTint
             )
         }
         if (fixed) {
@@ -1481,7 +1722,7 @@ private fun SystemAlarmVolume(horizontalPadding: androidx.compose.ui.unit.Dp) {
                     )
                     current = result.first
                     if (!result.second)
-                        android.widget.Toast.makeText(ctx, "系统未允许此音量", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(ctx, ctx.getString(R.string.settings_alarm_volume_denied_toast), android.widget.Toast.LENGTH_SHORT).show()
                 },
                 valueRange = minimum.toFloat()..maximum.toFloat(),
                 modifier = Modifier.weight(1f)

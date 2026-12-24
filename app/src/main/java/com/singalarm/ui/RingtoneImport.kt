@@ -9,8 +9,10 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.singalarm.R
 import com.singalarm.data.AlarmDao
 import com.singalarm.data.Track
+import com.singalarm.data.TrackStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,7 +57,7 @@ internal suspend fun importDocuments(ctx: Context, dao: AlarmDao, uris: List<Uri
                     if (it.moveToFirst()) it.getString(0) else null
                 }
             }?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                ?: "文件 ${index + 1}"
+                ?: ctx.getString(R.string.library_file_fallback_name, index + 1)
             try {
                 resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val extractor = MediaExtractor()
@@ -71,7 +73,7 @@ internal suspend fun importDocuments(ctx: Context, dao: AlarmDao, uris: List<Uri
                 val existing = dao.track(key) ?: scannedUri(ctx, uri)?.let { dao.track(it) }
                 if (existing != null) ImportItem(name, existing) else {
                     val (artist, duration) = readAudioMetadata(ctx, uri)
-                    val track = Track(key, name.substringBeforeLast('.').ifBlank { name }, "未分析",
+                    val track = Track(key, name.substringBeforeLast('.').ifBlank { name }, TrackStatus.UNANALYZED,
                         artist = artist, durationMs = duration)
                     val added = dao.addTrack(track) != -1L
                     ImportItem(name, if (added) track else dao.track(key), added)

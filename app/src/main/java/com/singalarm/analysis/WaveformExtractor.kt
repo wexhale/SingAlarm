@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.singalarm.data.TrackErrorCode
 import java.nio.ByteOrder
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -22,11 +23,11 @@ object WaveformExtractor {
             extractor.setDataSource(context, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: error("文件中没有音轨")
+            } ?: error(TrackErrorCode.NO_AUDIO_TRACK)
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val durationUs = format.getLong(MediaFormat.KEY_DURATION, 0L)
-            require(durationUs > 0) { "无法读取音轨时长" }
+            require(durationUs > 0) { TrackErrorCode.DURATION_UNREADABLE }
             val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
             try {
                 decoder.configure(format, null, null, 0)
@@ -81,7 +82,7 @@ object WaveformExtractor {
                     val width = when (encoding) {
                         AudioFormat.ENCODING_PCM_FLOAT -> 4
                         AudioFormat.ENCODING_PCM_16BIT -> 2
-                        else -> error("不支持此 PCM 编码")
+                        else -> error(TrackErrorCode.UNSUPPORTED_PCM)
                     }
                     val pcm = checkNotNull(decoder.getOutputBuffer(index)).order(ByteOrder.nativeOrder())
                     pcm.limit(info.offset + info.size)

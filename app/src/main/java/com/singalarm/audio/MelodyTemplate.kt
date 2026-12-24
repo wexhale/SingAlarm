@@ -11,7 +11,7 @@ class MelodyTemplate(val reference: ShortArray, val pitches: FloatArray) {
     init {
         require(reference.size in FRAME..MAX_SAMPLES && pitches.size == reference.size / FRAME)
         require(pitches.all { it == 0f || it in 65f..1000f } && pitches.any { it > 0 }) {
-            "无法提取稳定旋律，请更换歌曲"
+            com.singalarm.data.TrackErrorCode.NO_STABLE_MELODY
         }
     }
 
@@ -42,6 +42,13 @@ class MelodyTemplate(val reference: ShortArray, val pitches: FloatArray) {
             require(input.readInt() == MAGIC) { "模板版本不兼容" }
             val size = input.readInt()
             require(size in FRAME..MAX_SAMPLES && file.length() == 8L + 2L * size + 4L * (size / FRAME)) { "模板损坏" }
+            MelodyTemplate(ShortArray(size) { input.readShort() }, FloatArray(size / FRAME) { input.readFloat() })
+        }
+
+        fun load(stream: java.io.InputStream): MelodyTemplate = DataInputStream(stream.buffered()).use { input ->
+            require(input.readInt() == MAGIC) { "模板版本不兼容" }
+            val size = input.readInt()
+            require(size in FRAME..MAX_SAMPLES) { "模板损坏" }
             MelodyTemplate(ShortArray(size) { input.readShort() }, FloatArray(size / FRAME) { input.readFloat() })
         }
     }

@@ -1,0 +1,55 @@
+META: Updated: December 18, 2026
+META: Effective: December 18, 2026
+
+The SingAlarm developer (wexhale) ("we") values your privacy and personal data protection. This Privacy Policy explains how SingAlarm (the "Software") handles information, what system permissions it requests, and how you can manage your data.
+
+## 1. Core Principle: Fully Local, Zero Uploads
+
+- The current version does not request internet access (INTERNET), does not connect to any remote server, has no user accounts, and never uploads your audio, recordings, alarm history, or device identifiers to the developer or any third party.
+- All configurations, melody analysis features, and trial captures stay strictly on your device.
+
+## 2. Information Processed Locally
+
+### 1. Alarm Configurations and Preferences
+- When you create or edit alarms, adjust recognition parameters, or choose a theme/language, the Software saves those settings in a local Room database and SharedPreferences to trigger alarms on time and restore UI state.
+
+### 2. Local Audio Import and Melody Analysis
+- When you import songs from your device as ringtones or singing tracks, the Software reads the files you choose locally, extracts melody and rhythm features, and caches them in the app's private storage without uploading anything externally.
+
+### 3. Singing Recognition and Trial Capture
+- During normal alarm ringing, the Software captures microphone audio locally in real time to evaluate pitch and rhythm matching and does not save or upload your daily singing audio.
+- Only when you explicitly enable "Trial Capture" in debug preview mode are audio captures and match logs saved locally for personal playback and tuning, and you may delete them at any time.
+
+## 3. System Permissions Explained
+
+To provide alarm ringing and singing dismissal, the Software requests the following permissions when needed. You can revoke any permission at any time in System Settings or in-app "Permissions":
+
+- Microphone (RECORD_AUDIO): Used locally in real time during alarm ringing and singing preview to capture your voice and evaluate melody matching. Denying it disables singing unlock but does not affect normal alarms.
+- Local Audio Access (READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE): Used to read local music files on your device for ringtones and melody analysis.
+- Exact Alarms (SCHEDULE_EXACT_ALARM): Ensures alarms trigger at the exact scheduled time.
+- Notifications & Full-Screen Intent (POST_NOTIFICATIONS / USE_FULL_SCREEN_INTENT): Displays high-priority alarm notifications and full-screen ringing UI over the lock screen.
+- Foreground Services (FOREGROUND_SERVICE / FOREGROUND_SERVICE_MEDIA_PLAYBACK / FOREGROUND_SERVICE_MICROPHONE): Keeps ringtone playback and real-time microphone recognition running uninterrupted while ringing.
+- Ignore Battery Optimizations & Boot Completed (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS / RECEIVE_BOOT_COMPLETED): Restores and preserves alarm schedules across reboots and aggressive power-saving modes.
+- Audio Settings & Vibration (MODIFY_AUDIO_SETTINGS / VIBRATE): Controls alarm audio output and vibration alerts.
+
+## 4. Sharing, Transfer, and Disclosure
+
+- Because the Software runs strictly locally, we never share, transfer, or publicly disclose your personal information to any third-party company, organization, or individual.
+- See the Third-Party Data Sharing Notice for third-party SDK verification details.
+
+## 5. Data Storage and Your Rights
+
+- Storage & Retention: All data is stored solely on your device for as long as you use the Software.
+- Deletion: You can delete individual alarms or ringtone library entries inside the app, or remove all local data via System "App Info → Clear Data" or by uninstalling the Software.
+- Permissions: You may revoke microphone, storage, notification, or other permissions in System Settings at any time.
+
+## 6. Protection of Minors
+
+The Software does not collect or upload personal information from minors. If you are a minor, please review this Policy and use the Software under the guidance of a parent or guardian.
+
+## 7. Updates and Contact
+
+- If any future version introduces network features, accounts, or third-party components, we will update this Privacy Policy and the Third-Party Data Sharing Notice beforehand and notify you clearly in the app.
+- For privacy questions or inquiries, contact us via:
+- Email: F_bearing@outlook.com
+- Project Issues: https://github.com/wexhale/SingAlarm/issues

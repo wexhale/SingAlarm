@@ -1,14 +1,8 @@
 package com.singalarm.ui
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,17 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.MusicOff
-import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.Snooze
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,11 +18,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,65 +37,144 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.singalarm.R
 import com.singalarm.data.*
-import kotlin.math.roundToInt
 
 private val EditorCardShape = RoundedCornerShape(18.dp)
-private val EditorIconSlotShape = RoundedCornerShape(9.dp)
+private val EditorIconSlotShape = RoundedCornerShape(12.dp)
 
-internal fun Alarm.countdownLabel(now: Long): String? {
-    val next = nextOccurrence(now) ?: return null
-    val minutes = ((next - now + 59999) / 60000).coerceAtLeast(1)
-    val wait = listOf(minutes / 1440 to "天", minutes % 1440 / 60 to "小时", minutes % 60 to "分钟")
-        .filter { it.first > 0 }
-        .joinToString(" ") { "${it.first} ${it.second}" }
-    return "${wait}后"
+internal fun formatEditorDurationSeconds(seconds: Int): String = "${seconds}\""
+
+@Composable
+private fun EditorDurationRing(
+    seconds: Int,
+    progress: Float,
+    enabled: Boolean
+) {
+    val theme = LocalAppTheme.current
+    val trackColor = remember(theme) { Color(theme.border).copy(alpha = 0.72f) }
+    val ringColor by animateColorAsState(
+        targetValue = if (enabled) Color(theme.accent) else Color(theme.muted).copy(alpha = 0.55f),
+        animationSpec = SmoothMotion.colorSpec(),
+        label = "editorDurationRingArc"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (enabled) Color(theme.accent) else Color(theme.muted),
+        animationSpec = SmoothMotion.colorSpec(),
+        label = "editorDurationRingText"
+    )
+
+    Box(
+        modifier = Modifier.size(38.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokeWidth = 2.8.dp.toPx()
+            val inset = strokeWidth / 2f
+            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = stroke
+            )
+            drawArc(
+                color = ringColor,
+                startAngle = -90f,
+                sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = stroke
+            )
+        }
+        Text(
+            text = formatEditorDurationSeconds(seconds),
+            color = labelColor,
+            style = TextStyle(
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
 private fun EditorIconSlot(
     icon: ImageVector,
     accent: Boolean = false,
-    mutedState: Boolean = false
+    mutedState: Boolean = false,
+    interactive: Boolean = false
 ) {
     val theme = LocalAppTheme.current
     val accentColor = Color(theme.accent)
     val borderColor = Color(theme.border)
     val mutedColor = Color(theme.muted)
+    val normalColor = NormalIconTint
 
     val bg by animateColorAsState(
-        targetValue = if (accent) accentColor.copy(alpha = 0.14f) else borderColor.copy(alpha = 0.55f),
+        targetValue = when {
+            accent -> accentColor.copy(alpha = 0.14f)
+            interactive && !mutedState -> accentColor.copy(alpha = 0.16f)
+            interactive -> borderColor.copy(alpha = 0.35f)
+            else -> borderColor.copy(alpha = 0.55f)
+        },
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotBg"
     )
     val stroke by animateColorAsState(
-        targetValue = if (accent) accentColor.copy(alpha = 0.34f) else Color.Transparent,
+        targetValue = when {
+            accent -> accentColor.copy(alpha = 0.34f)
+            interactive && !mutedState -> accentColor.copy(alpha = 0.52f)
+            interactive -> mutedColor.copy(alpha = 0.48f)
+            else -> Color.Transparent
+        },
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotBorder"
     )
     val tint by animateColorAsState(
-        targetValue = if (accent) accentColor else mutedColor,
+        targetValue = when {
+            accent -> accentColor
+            interactive && !mutedState -> accentColor
+            mutedState -> mutedColor
+            else -> normalColor
+        },
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotTint"
     )
+    val borderWidth = if (interactive) 1.25.dp else 1.dp
 
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .alpha(if (!accent && mutedState) 0.62f else 1f)
+            .size(38.dp)
+            .alpha(
+                when {
+                    accent -> 1f
+                    interactive && mutedState -> 0.88f
+                    mutedState -> 0.62f
+                    else -> 1f
+                }
+            )
             .clip(EditorIconSlotShape)
             .background(bg)
-            .border(1.dp, stroke, EditorIconSlotShape),
+            .border(borderWidth, stroke, EditorIconSlotShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp), tint = tint)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(SingAlarmIconSize.Medium), tint = tint)
     }
 }
 
 @Composable
 private fun EditorCardDivider(color: Color) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp, end = 14.dp),
+        modifier = Modifier.padding(start = 64.dp, end = 14.dp),
         thickness = 1.dp,
         color = color
     )
@@ -128,14 +195,15 @@ private fun EditorPropertyRow(
         mutedValue -> Color(theme.muted)
         else -> Color(theme.foreground)
     }
+    val propertyCd = stringResource(R.string.editor_property_cd, semanticLabel, value)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 50.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$semanticLabel：$value"
+                contentDescription = propertyCd
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -154,103 +222,85 @@ private fun EditorPropertyRow(
             overflow = TextOverflow.Ellipsis
         )
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = SingAlarmIcons.ChevronRight,
             contentDescription = null,
-            modifier = Modifier.size(17.dp),
+            modifier = Modifier.size(SingAlarmIconSize.Small),
             tint = Color(theme.muted).copy(alpha = 0.70f)
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditorSingingSlider(
-    value: Int,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val theme = LocalAppTheme.current
-    val accent = Color(theme.accent)
-    val border = Color(theme.border)
-    val foreground = Color(theme.foreground)
-    val range = 1f..60f
-
-    Slider(
-        value = value.toFloat(),
-        onValueChange = { onValueChange(it.roundToInt().coerceIn(1, 60)) },
-        valueRange = range,
-        modifier = modifier
-            .height(40.dp)
-            .semantics { contentDescription = "有效跟唱时长" },
-        thumb = {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .background(accent.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Spacer(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .background(foreground, CircleShape)
-                        .border(3.dp, accent, CircleShape)
-                )
-            }
-        },
-        track = { state ->
-            val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(border, CircleShape)
-            ) {
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .fillMaxHeight()
-                        .background(accent, CircleShape)
-                )
-            }
-        }
-    )
-}
+private enum class EditorPanel { LABEL, DURATION, SNOOZE }
 
 @Composable
 internal fun Editor(
     a: Alarm,
     update: (Alarm) -> Unit,
-    open: (String) -> Unit,
+    open: (AppPage) -> Unit,
     tracks: List<Track>,
     delete: () -> Unit,
+    onSave: () -> Unit,
     displayedUri: String = a.ringUri,
     analyzing: Boolean = false
 ) {
     val theme = LocalAppTheme.current
     val ctx = LocalContext.current
-    var panel by rememberSaveable { mutableStateOf("") }
-    val title: (Int) -> String = ::durationLabel
+    var panel by rememberSaveable { mutableStateOf<EditorPanel?>(null) }
+    val title: (Int) -> String = { durationLabel(ctx, it) }
     val cardInset = if (LocalConfiguration.current.screenWidthDp <= 375) 8.dp else 4.dp
 
-    Spacer(Modifier.height(4.dp))
-    ClockHandPicker(
-        hour = a.hour,
-        minute = a.minute,
-        onTimeChange = { h, m ->
-            if (h != a.hour || m != a.minute) update(a.copy(hour = h, minute = m))
+    Spacer(Modifier.height(12.dp))
+    Box(modifier = Modifier.fillMaxWidth()) {
+        ClockHandPicker(
+            hour = a.hour,
+            minute = a.minute,
+            onTimeChange = { h, m ->
+                if (h != a.hour || m != a.minute) update(a.copy(hour = h, minute = m))
+            },
+            modifier = Modifier.padding(bottom = 74.dp)
+        )
+        val saveInteraction = remember { MutableInteractionSource() }
+        val (saveSpinTrigger, triggerEditorSave) = rememberWindUpConfirm(onConfirm = onSave)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = cardInset)
+                .size(width = 84.dp, height = 74.dp)
+                .clickable(
+                    interactionSource = saveInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = triggerEditorSave
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            WindUpCheckIcon(
+                contentDescription = stringResource(R.string.editor_save_alarm_cd),
+                modifier = Modifier
+                    .requiredSize(62.dp)
+                    .offset(y = (-1).dp),
+                size = 62.dp,
+                spinTrigger = saveSpinTrigger
+            )
         }
-    )
+    }
 
     val cardColor = Color(theme.card)
     val borderColor = Color(theme.border)
     val accentColor = Color(theme.accent)
     val pendingColor = Color(theme.pending)
     val isSilent = !analyzing && resolveAlarmSoundType(displayedUri) == AlarmSoundType.SILENT
+    var lastNonSilentUri by rememberSaveable(a.id) {
+        mutableStateOf(a.ringUri.takeUnless { it == SILENT_RING_URI }.orEmpty())
+    }
+    LaunchedEffect(a.ringUri) {
+        if (a.ringUri != SILENT_RING_URI) lastNonSilentUri = a.ringUri
+    }
     val labelEmpty = a.label.isEmpty()
     val snoozeOff = a.snoozeCount == 0
 
     Column(
-        modifier = Modifier.padding(top = 12.dp, start = cardInset, end = cardInset),
+        modifier = Modifier.padding(top = 16.dp, start = cardInset, end = cardInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Unified basic properties card
@@ -262,42 +312,149 @@ internal fun Editor(
                 .border(1.dp, borderColor, EditorCardShape)
         ) {
             EditorPropertyRow(
-                icon = Icons.Outlined.Repeat,
-                semanticLabel = "重复",
-                value = a.ruleText(),
-                onClick = { open("重复") }
+                icon = SingAlarmIcons.Repeat,
+                semanticLabel = stringResource(R.string.editor_repeat_label),
+                value = a.ruleText(ctx),
+                onClick = { open(AppPage.REPEAT) }
             )
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
-            EditorPropertyRow(
-                icon = if (isSilent) Icons.Outlined.MusicOff else Icons.Outlined.MusicNote,
-                semanticLabel = "铃声",
-                value = if (analyzing) "默认铃声 · 查看分析进度" else ringtoneDisplayName(displayedUri, tracks),
-                mutedValue = isSilent,
-                accentValue = analyzing,
-                onClick = { open("闹钟铃声") }
-            )
+            val silentToggleInteraction = remember { MutableInteractionSource() }
+            val silentToggleCd = stringResource(if (isSilent) R.string.editor_unmute_cd else R.string.editor_mute_cd)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 9.dp, top = 4.dp, bottom = 4.dp)
+                        .size(48.dp)
+                        .clip(EditorIconSlotShape)
+                        .toggleable(
+                            value = isSilent,
+                            interactionSource = silentToggleInteraction,
+                            indication = rememberSmoothIndication(accent = false),
+                            role = Role.Switch
+                        ) {
+                            if (analyzing) {
+                                Toast.makeText(ctx, ctx.getString(R.string.editor_ringtone_analyzing_silent_toast), Toast.LENGTH_SHORT).show()
+                            } else if (isSilent) {
+                                update(a.copy(ringUri = lastNonSilentUri))
+                            } else {
+                                val wasSinging = a.singing
+                                update(a.copy(ringUri = SILENT_RING_URI, singing = false))
+                                if (wasSinging) {
+                                    Toast.makeText(ctx, ctx.getString(R.string.editor_silent_switched_toast), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        .semantics { contentDescription = silentToggleCd },
+                    contentAlignment = Alignment.Center
+                ) {
+                    EditorIconSlot(
+                        icon = if (isSilent) SingAlarmIcons.MusicOff else SingAlarmIcons.MusicNote,
+                        accent = analyzing,
+                        mutedState = isSilent,
+                        interactive = true
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(start = 3.dp, end = 3.dp)
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(borderColor.copy(alpha = 0.85f))
+                )
+                val ringtoneValue = if (analyzing) stringResource(R.string.editor_ringtone_analyzing_banner)
+                    else ringtoneDisplayName(ctx, displayedUri, tracks)
+                val ringtoneCd = stringResource(R.string.editor_property_cd, stringResource(R.string.editor_ringtone_label), ringtoneValue)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .clickable(role = Role.Button, onClick = { open(AppPage.LIBRARY) })
+                        .padding(start = 8.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = ringtoneCd
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = ringtoneValue,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp),
+                        color = when {
+                            analyzing -> Color(theme.accent)
+                            isSilent -> Color(theme.muted)
+                            else -> Color(theme.foreground)
+                        },
+                        fontSize = 14.5.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = SingAlarmIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(SingAlarmIconSize.Small),
+                        tint = Color(theme.muted).copy(alpha = 0.70f)
+                    )
+                }
+            }
+            EditorCardDivider(borderColor.copy(alpha = 0.72f))
+            val vibInteraction = remember { MutableInteractionSource() }
+            val vibCd = stringResource(R.string.editor_vibrate_alarm)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(
+                        value = a.vibration,
+                        interactionSource = vibInteraction,
+                        indication = rememberSmoothIndication(accent = a.vibration),
+                        role = Role.Switch,
+                        onValueChange = { update(a.copy(vibration = it)) }
+                    )
+                    .semantics { contentDescription = vibCd }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                EditorIconSlot(icon = SingAlarmIcons.Vibration, mutedState = !a.vibration)
+                Spacer(Modifier.weight(1f))
+                SingSwitch(
+                    checked = a.vibration,
+                    onCheckedChange = null,
+                    width = 46.dp,
+                    height = 26.dp
+                )
+            }
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
             EditorPropertyRow(
-                icon = Icons.AutoMirrored.Outlined.Label,
-                semanticLabel = "标签",
-                value = if (labelEmpty) "添加标签" else a.label,
+                icon = SingAlarmIcons.Label,
+                semanticLabel = stringResource(R.string.editor_label_title),
+                value = if (labelEmpty) stringResource(R.string.editor_label_add) else a.label,
                 mutedValue = labelEmpty,
-                onClick = { panel = "标签" }
+                onClick = { panel = EditorPanel.LABEL }
             )
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
             EditorPropertyRow(
-                icon = Icons.Outlined.Timer,
-                semanticLabel = "响铃时长",
-                value = "响铃 ${title(a.durationSeconds)}",
-                onClick = { panel = "响铃时长" }
+                icon = SingAlarmIcons.Timer,
+                semanticLabel = stringResource(R.string.editor_ring_duration_label),
+                value = stringResource(R.string.editor_ring_duration_value, title(a.durationSeconds)),
+                onClick = { panel = EditorPanel.DURATION }
             )
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
             EditorPropertyRow(
-                icon = Icons.Outlined.Snooze,
-                semanticLabel = "再响",
-                value = if (snoozeOff) "关闭再响" else "再响 ${title(a.snoozeSeconds)} · ${a.snoozeCount} 次",
+                icon = SingAlarmIcons.Snooze,
+                semanticLabel = stringResource(R.string.editor_snooze_label),
+                value = if (snoozeOff) stringResource(R.string.editor_snooze_off)
+                    else stringResource(R.string.editor_snooze_value, title(a.snoozeSeconds), a.snoozeCount),
                 mutedValue = snoozeOff,
-                onClick = { panel = "小睡" }
+                onClick = { panel = EditorPanel.SNOOZE }
             )
         }
 
@@ -328,11 +485,43 @@ internal fun Editor(
             )
             .border(1.dp, singingBorder, EditorCardShape)
 
-        Column(modifier = singingCardModifier) {
+        val offTrack = remember(theme) { Color(theme.border).copy(alpha = 0.72f) }
+        val mutedColor = Color(theme.muted)
+        val sliderAccent by animateColorAsState(
+            targetValue = if (a.singing) accentColor else mutedColor.copy(alpha = 0.62f),
+            animationSpec = SmoothMotion.colorSpec(),
+            label = "editorSingingSliderAccent"
+        )
+        val sliderThumbFill by animateColorAsState(
+            targetValue = if (a.singing) Color(theme.foreground) else mutedColor.copy(alpha = 0.85f),
+            animationSpec = SmoothMotion.colorSpec(),
+            label = "editorSingingSliderThumbFill"
+        )
+        val clampedTarget = a.targetSeconds.coerceIn(SettingsRanges.durationSeconds)
+        val durationProgress = (clampedTarget - SettingsRanges.durationSeconds.first).toFloat() /
+            (SettingsRanges.durationSeconds.last - SettingsRanges.durationSeconds.first)
+        var durationAnimTime by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(a.singing) {
+            if (!a.singing) return@LaunchedEffect
+            var lastNanos = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    val dt = if (lastNanos == 0L) 0.016f
+                    else ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    lastNanos = now
+                    durationAnimTime += dt
+                }
+            }
+        }
+
+        Column(
+            modifier = singingCardModifier.padding(bottom = 12.dp)
+        ) {
+            val singingCd = stringResource(R.string.home_singing_alarm)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
+                    .heightIn(min = 56.dp)
                     .toggleable(
                         value = a.singing,
                         interactionSource = singingInteraction,
@@ -340,67 +529,48 @@ internal fun Editor(
                         role = Role.Switch
                     ) { enabled ->
                         if (enabled && a.soundType == AlarmSoundType.SILENT) {
-                            Toast.makeText(ctx, "静音铃声无法跟唱，请先选择铃声", Toast.LENGTH_LONG).show()
+                            Toast.makeText(ctx, ctx.getString(R.string.editor_silent_cannot_sing_pick_toast), Toast.LENGTH_LONG).show()
                         } else {
                             update(a.copy(singing = enabled))
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .semantics { contentDescription = singingCd }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                EditorIconSlot(icon = Icons.Outlined.Mic, accent = a.singing)
-                Text(
-                    text = "跟唱闹钟",
-                    modifier = Modifier.weight(1f),
-                    color = Color(theme.foreground),
-                    fontSize = 14.5.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                EditorIconSlot(
+                    icon = SingAlarmIcons.Mic,
+                    accent = a.singing,
+                    mutedState = !a.singing
                 )
-                SingSwitch(checked = a.singing, onCheckedChange = null, width = 46.dp, height = 26.dp)
+                Spacer(Modifier.weight(1f))
+                EditorDurationRing(
+                    seconds = clampedTarget,
+                    progress = durationProgress,
+                    enabled = a.singing
+                )
+                Spacer(Modifier.width(12.dp))
+                SingSwitch(
+                    checked = a.singing,
+                    onCheckedChange = null,
+                    width = 46.dp,
+                    height = 26.dp
+                )
             }
-
-            AnimatedVisibility(
-                visible = a.singing,
-                enter = expandVertically(tween(SmoothMotion.STATE_MS, easing = SmoothMotion.EaseOut)) +
-                    fadeIn(tween(SmoothMotion.STATE_MS, easing = SmoothMotion.EaseOut)),
-                exit = shrinkVertically(tween(SmoothMotion.STATE_MS, easing = SmoothMotion.EaseOut)) +
-                    fadeOut(tween(220, easing = SmoothMotion.EaseOut))
-            ) {
-                Column {
-                    EditorCardDivider(accentColor.copy(alpha = 0.22f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        EditorIconSlot(icon = Icons.Outlined.GraphicEq, accent = true)
-                        EditorSingingSlider(
-                            value = a.targetSeconds,
-                            onValueChange = { update(a.copy(targetSeconds = it)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${a.targetSeconds} 秒",
-                            modifier = Modifier.widthIn(min = 42.dp),
-                            color = accentColor,
-                            style = TextStyle(
-                                fontSize = 13.5.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            textAlign = TextAlign.End,
-                            maxLines = 1
-                        )
+            Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                DurationWaveformSlider(
+                    seconds = clampedTarget,
+                    animTime = durationAnimTime,
+                    accent = sliderAccent,
+                    offTrack = offTrack,
+                    outline = borderColor,
+                    foreground = sliderThumbFill,
+                    enabled = a.singing,
+                    contentDescription = stringResource(R.string.editor_effective_singing_duration_cd),
+                    onSecondsChange = { next ->
+                        if (a.singing && next != a.targetSeconds) update(a.copy(targetSeconds = next))
                     }
-                }
+                )
             }
         }
 
@@ -438,9 +608,9 @@ internal fun Editor(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "删除闹钟",
-                            modifier = Modifier.size(18.dp),
+                            imageVector = SingAlarmIcons.Delete,
+                            contentDescription = stringResource(R.string.editor_delete_alarm_cd),
+                            modifier = Modifier.size(SingAlarmIconSize.Medium),
                             tint = pendingColor
                         )
                     }
@@ -449,7 +619,11 @@ internal fun Editor(
         }
     }
 
-    if (panel == "标签") LabelPage(a, update) { panel = "" }
-    else if (panel.isNotEmpty()) TimingSheet(a, panel == "小睡", { update(it); panel = "" }, { panel = "" })
+    when (panel) {
+        EditorPanel.LABEL -> LabelPage(a, update) { panel = null }
+        EditorPanel.DURATION -> TimingSheet(a, false, { update(it); panel = null }, { panel = null })
+        EditorPanel.SNOOZE -> TimingSheet(a, true, { update(it); panel = null }, { panel = null })
+        null -> Unit
+    }
 }
 

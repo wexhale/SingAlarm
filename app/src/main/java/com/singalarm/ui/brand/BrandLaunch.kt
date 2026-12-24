@@ -41,10 +41,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class LaunchStyle(val label: String, val drawStart: Int, val drawEnd: Int, val flashStart: Int, val clockSeconds: Int) {
-    Ring("圆环时钟", 0, 2000, 2000, 2),
-    Together("时钟与波形同步", 0, 1500, 1780, 2),
-    Sequential("先时钟后波形", 1100, 2700, 2980, 1);
+internal enum class LaunchStyle(@androidx.annotation.StringRes val labelRes: Int, val drawStart: Int, val drawEnd: Int, val flashStart: Int, val clockSeconds: Int) {
+    Ring(R.string.launch_style_ring, 0, 2000, 2000, 2),
+    Together(R.string.launch_style_together, 0, 1500, 1780, 2),
+    Sequential(R.string.launch_style_sequential, 1100, 2700, 2980, 1);
 
     companion object {
         const val preference = "brandLaunchStyle"

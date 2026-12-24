@@ -9,6 +9,7 @@ import android.net.Uri
 import com.singalarm.audio.MelodyTemplate
 import com.singalarm.audio.pitch
 import com.singalarm.audio.MelodicCollector
+import com.singalarm.data.TrackErrorCode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
@@ -22,7 +23,7 @@ object SongAnalyzer {
             extractor.setDataSource(context, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: error("文件中没有音轨")
+            } ?: error(TrackErrorCode.NO_AUDIO_TRACK)
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
@@ -96,11 +97,11 @@ object SongAnalyzer {
         private var sidePower = 0.0
 
         fun append(pcm: ByteBuffer, rate: Int, channels: Int, encoding: Int) {
-            require(rate >= 8000 && channels >= 1) { "不支持此采样格式" }
+            require(rate >= 8000 && channels >= 1) { TrackErrorCode.UNSUPPORTED_SAMPLE_FORMAT }
             val width = when (encoding) {
                 AudioFormat.ENCODING_PCM_16BIT -> 2
                 AudioFormat.ENCODING_PCM_FLOAT -> 4
-                else -> error("不支持此 PCM 编码")
+                else -> error(TrackErrorCode.UNSUPPORTED_PCM)
             }
             while (pcm.remaining() >= channels * width) {
                 fun sample() = if (width == 2) pcm.short / 32768.0 else pcm.float.toDouble()
@@ -126,7 +127,7 @@ object SongAnalyzer {
         }
 
         private fun appendSample(mid: Double, side: Double) {
-            require(count < MelodyTemplate.MAX_SAMPLES) { "请选择 15 分钟以内的歌曲" }
+            require(count < MelodyTemplate.MAX_SAMPLES) { TrackErrorCode.SONG_TOO_LONG }
             if (count == samples.size) samples = samples.copyOf(min(samples.size * 2, MelodyTemplate.MAX_SAMPLES))
             samples[count] = (mid * 32768).roundToInt().coerceIn(-32768,32767).toShort()
             // Attenuate stereo ambience and frequencies outside the vocal register.
@@ -140,7 +141,7 @@ object SongAnalyzer {
         }
 
         override fun finish(): MelodyTemplate {
-            require(count >= 4000) { "歌曲过短，无法提取旋律" }
+            require(count >= 4000) { TrackErrorCode.SONG_TOO_SHORT }
             return MelodyTemplate(samples.copyOf(count), f0.toFloatArray())
         }
     }

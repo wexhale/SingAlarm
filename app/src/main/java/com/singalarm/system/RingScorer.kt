@@ -1,14 +1,20 @@
 package com.singalarm.system
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.singalarm.R
 import com.singalarm.audio.*
 
-internal fun SingingSlice.feedback() = when {
-    offsetMs == null -> "正在对齐铃声"
-    intervals.isNotEmpty() -> "达标时长已累计"
-    phrases.any { !it.passed } -> "跟随旋律再试一次"
-    valid -> "正在匹配乐句"
-    else -> "请唱得比铃声响一些"
+@StringRes
+internal fun SingingSlice.feedbackRes(): Int = when {
+    offsetMs == null -> R.string.scorer_aligning
+    intervals.isNotEmpty() -> R.string.scorer_accumulating
+    phrases.any { !it.passed } -> R.string.scorer_retry_melody
+    valid -> R.string.scorer_matching
+    else -> R.string.scorer_louder
 }
+
+internal fun SingingSlice.feedback(context: Context): String = context.getString(feedbackRes())
 
 internal class RingScorer(
     private val playback: PlaybackClock,

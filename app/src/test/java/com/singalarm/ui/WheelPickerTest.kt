@@ -19,6 +19,14 @@ class WheelPickerTest {
         }
     }
 
+    @Test fun draftDefaultsSingingOffAndFormatsRingSeconds() {
+        val draft = newAlarmDraft(LocalTime.of(7, 30), "ring", vibration = true, targetSeconds = 15)
+        assertFalse(draft.singing)
+        assertEquals("5\"", formatEditorDurationSeconds(5))
+        assertEquals("15\"", formatEditorDurationSeconds(15))
+        assertEquals("60\"", formatEditorDurationSeconds(60))
+    }
+
     @Test fun roundsAtHalfRowAndClampsToEnds() {
         assertEquals(0, wheelSelection(-1, 0, 44, 24))
         assertEquals(5, wheelSelection(5, 22, 45, 24))

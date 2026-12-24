@@ -1,0 +1,40 @@
+META: Updated: December 18, 2026
+META: Effective: December 18, 2026
+
+Welcome to SingAlarm (the "Software"), developed and provided by the SingAlarm developer (wexhale) (the "Developer"). Please read and understand this User Agreement (this "Agreement") carefully before using the Software.
+
+## 1. Scope and Acceptance
+
+This Agreement governs your download, installation, and use of SingAlarm and related features. By installing or using the Software, you confirm that you have read and agree to be bound by this Agreement. If you do not agree with any part of this Agreement, please stop using and uninstall the Software.
+
+## 2. Features and Services
+
+- The Software is an offline-first singing alarm app offering scheduled alarms, local audio import and melody analysis, real-time pitch and rhythm matching to dismiss ringing alarms, and preview/practice modes.
+- The current version provides no account registration or cloud sync, and all core features work completely offline without internet access.
+- The Developer may update, optimize, or adjust features of the Software over time.
+
+## 3. Acceptable Use
+
+- You agree to use the Software lawfully and reasonably and not for any illegal activity or infringement of others' rights.
+- When importing local audio files as alarm ringtones or singing material, you are responsible for ensuring you have lawful rights to use those files for personal, non-commercial purposes.
+- You may not maliciously tamper with the Software or use it to harm device or system security (except as permitted under the Software's open-source license).
+
+## 4. Important Notices and Disclaimer
+
+- Reliable on-time alarm ringing depends on operating system permissions (including exact alarms, notifications, full-screen intents, ignoring battery optimizations, and autostart) as well as device battery level, volume, and OEM background policies. Please follow the in-app "Permissions" guide to configure required settings.
+- To the maximum extent permitted by law, the Developer is not liable for direct or indirect losses resulting from delayed, missed, or misrecognized alarms caused by uncontrollable factors such as aggressive system background killing, powered-off or depleted devices, muted/low volume, OS policy changes, or ungranted permissions.
+- Do not operate the Software while driving or operating hazardous machinery.
+
+## 5. Intellectual Property and Open Source License
+
+- Unless otherwise stated, the Software's original source code, UI design, icons, and documentation are licensed under the Apache License 2.0. See "About SingAlarm → Open Source Licenses" for full license texts and third-party component notices.
+- Third-party open-source libraries and fonts included or referenced by the Software remain subject to their respective original licenses and copyrights.
+
+## 6. Privacy Protection
+
+The Developer values your privacy. Please refer to the Privacy Policy and Third-Party Data Sharing Notice for details on how the Software handles information.
+
+## 7. Updates and Contact
+
+- The Developer may revise this Agreement to reflect feature changes or legal requirements. Updated versions will be published with the Software along with the latest revision date.
+- If you have any questions, feedback, or suggestions regarding this Agreement, please contact the Developer via "About SingAlarm → Contact Us" or email F_bearing@outlook.com.

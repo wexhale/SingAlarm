@@ -9,16 +9,22 @@ import com.singalarm.audio.MelodyTemplate
 import com.singalarm.audio.StreamingSingingMatcher
 import com.singalarm.audio.PlaybackAnchor
 import android.os.*
+import com.singalarm.R
 import com.singalarm.data.Alarm
 import com.singalarm.data.AlarmSoundType
+import com.singalarm.data.BuiltinRingtone
+import com.singalarm.data.BuiltinRingtones
+import com.singalarm.data.SILENT_RING_URI
 import com.singalarm.data.normalizeForRinging
 import com.singalarm.data.soundType
 
 internal const val RING_CHANNEL_ID = "ring"
 
-internal fun NotificationManager.ensureRingChannel(): NotificationChannel {
-    getNotificationChannel(RING_CHANNEL_ID)?.let { return it }
-    createNotificationChannel(NotificationChannel(RING_CHANNEL_ID, "闹钟响铃", NotificationManager.IMPORTANCE_HIGH).apply {
+internal fun NotificationManager.ensureRingChannel(context: Context): NotificationChannel {
+    val name = context.getString(R.string.channel_ring_name)
+    val existing = getNotificationChannel(RING_CHANNEL_ID)
+    if (existing != null && existing.name == name) return existing
+    createNotificationChannel(NotificationChannel(RING_CHANNEL_ID, name, NotificationManager.IMPORTANCE_HIGH).apply {
         setBypassDnd(true)
         enableVibration(false)
         setSound(null, null)
@@ -31,14 +37,16 @@ internal const val RESUME_QUEUED_RING = "com.singalarm.RESUME_QUEUED_RING"
 private const val BLOCKED_RING_NOTIFICATION = 43
 
 internal fun notifyBlockedRing(context: Context, alarm: Alarm) {
-    val manager = context.getSystemService(NotificationManager::class.java)
+    val localized = AppLanguage.wrapContext(context)
+    val manager = localized.getSystemService(NotificationManager::class.java)
     try {
-        if (!manager.areNotificationsEnabled() || manager.ensureRingChannel().importance == NotificationManager.IMPORTANCE_NONE) return
-        val show = PendingIntent.getActivity(context, 0,
-            Intent(context, RingActivity::class.java).setAction(RESUME_QUEUED_RING)
+        if (!manager.areNotificationsEnabled() || manager.ensureRingChannel(localized).importance == NotificationManager.IMPORTANCE_NONE) return
+        val show = PendingIntent.getActivity(localized, 0,
+            Intent(localized, RingActivity::class.java).setAction(RESUME_QUEUED_RING)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val notice = Notification.Builder(context, RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(alarm.label.ifBlank { "跟唱闹钟" }).setContentText("闹钟已到点，点此进入响铃页")
+        val notice = Notification.Builder(localized, RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(alarm.label.ifBlank { localized.getString(R.string.app_name) })
+            .setContentText(localized.getString(R.string.notif_blocked_ring_text))
             .setCategory(Notification.CATEGORY_ALARM).setContentIntent(show).setAutoCancel(true)
         if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) notice.setFullScreenIntent(show, true)
         manager.notify(BLOCKED_RING_NOTIFICATION, notice.build())
@@ -188,34 +196,76 @@ internal class RingSound(
             if (prepared && mediaPlayer?.isPlaying == false) updatePlayback()
             return
         }
-        val custom = type == AlarmSoundType.CUSTOM_AUDIO
+        val builtin = BuiltinRingtones.resolveOrDefault(uri)
+        if (type == AlarmSoundType.SYSTEM_DEFAULT || builtin != null) {
+            original = true
+            prepareBuiltin(builtin ?: BuiltinRingtones.default, fallback = false)
+            return
+        }
         val unlocked = c.getSystemService(UserManager::class.java).isUserUnlocked
-        original = !custom || unlocked
-        if (custom && unlocked) prepare(Uri.parse(uri), true) else prepare(defaultUri(), false)
+        if (unlocked) {
+            original = true
+            prepareCustom(Uri.parse(uri))
+        } else {
+            original = false
+            prepareBuiltin(BuiltinRingtones.default, fallback = true)
+        }
     }
 
-    private fun defaultUri(): Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    private fun osDefaultUri(): Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
-    private fun prepare(uri: Uri?, custom: Boolean) {
+    private fun prepareCustom(uri: Uri) {
+        preparePlayer(
+            configure = { it.setDataSource(c, uri) },
+            onFailed = {
+                original = false
+                status = c.getString(R.string.ring_sound_fallback_builtin, BuiltinRingtones.default.displayName(c))
+                prepareBuiltin(BuiltinRingtones.default, fallback = true)
+            }
+        )
+    }
+
+    private fun prepareBuiltin(item: BuiltinRingtone, fallback: Boolean) {
+        preparePlayer(
+            configure = {
+                check(BuiltinRingtones.applyDataSource(c, it, item.uri))
+            },
+            onFailed = {
+                original = false
+                if (!fallback) status = c.getString(R.string.ring_sound_fallback_system)
+                prepareOsFallback()
+            }
+        )
+    }
+
+    private fun prepareOsFallback() {
+        val uri = osDefaultUri()
+        if (uri == null) {
+            markFailed()
+            return
+        }
+        preparePlayer(configure = { it.setDataSource(c, uri) }, onFailed = ::markFailed)
+    }
+
+    private fun markFailed() {
+        stopAudio()
+        original = false
+        status = c.getString(R.string.ring_sound_play_failed)
+        startVibration()
+        changed(RingSoundStatus.FAILED)
+    }
+
+    private fun preparePlayer(configure: (MediaPlayer) -> Unit, onFailed: () -> Unit) {
         fun failed() {
             stopAudio()
-            original = false
-            if (custom) {
-                status = "原铃声不可读，使用系统铃声"
-                prepare(defaultUri(), false)
-            } else {
-                status = "播放失败"
-                startVibration()
-                changed(RingSoundStatus.FAILED)
-            }
+            onFailed()
         }
-        if (uri == null) { failed(); return }
         try {
             val p = MediaPlayer()
             mediaPlayer = p
             p.setAudioAttributes(attributes)
-            p.setDataSource(c, uri)
+            configure(p)
             p.isLooping = true
             p.setOnErrorListener { source, _, _ ->
                 if (active() && !released && source === mediaPlayer) failed()
@@ -249,6 +299,9 @@ internal class RingSound(
 }
 
 class RingService : Service() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrapContext(newBase))
+    }
     companion object { internal var current: RingService? = null }
     internal var sound: RingSound? = null
     internal var session = ""
@@ -262,6 +315,7 @@ class RingService : Service() {
     internal var voiceSamples: Pair<Long, ShortArray>? = null
         private set
     private var singingMessage = ""
+    private var emphasizeForceClose = false
     @Volatile private var challenge = false
     @Volatile private var soundState = RingSoundStatus.SILENT
     private var ringVisible = false
@@ -298,15 +352,15 @@ class RingService : Service() {
 
     private fun notification(a:Alarm, fullScreen: Boolean, singingStarted: Boolean = capture.started): Notification {
         val nm=getSystemService(NotificationManager::class.java)
-        nm.ensureRingChannel()
+        nm.ensureRingChannel(this)
         val show=PendingIntent.getActivity(this,0,Intent(this,RingActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,RING_CHANNEL_ID).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(a.label.ifBlank { "跟唱闹钟" }).setContentText(when {
-                singingStarted -> "跟唱中"
-                a.singing -> "滑动开始跟唱"
-                else -> "滑动关闭闹钟"
+            .setContentTitle(a.label.ifBlank { getString(R.string.app_name) }).setContentText(when {
+                singingStarted -> getString(R.string.notif_ring_singing)
+                a.singing -> getString(R.string.notif_ring_slide_sing)
+                else -> getString(R.string.notif_ring_slide_dismiss)
             })
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -337,9 +391,14 @@ class RingService : Service() {
             }?.also { next ->
                 val alarm = next.alarmSnapshot
                 val locked = !com.singalarm.data.StorageEnvironment.isUserUnlockedSafe(this)
-                if (!locked && alarm.singing && alarm.ringUri.isNotEmpty()) {
-                    val source = com.singalarm.data.Prefs.template(this, alarm.ringUri)
-                    if (source.isFile) source.copyTo(sessionTemplate(this, next.sessionKey), overwrite = true)
+                if (!locked && alarm.singing && alarm.ringUri != SILENT_RING_URI) {
+                    val dest = sessionTemplate(this, next.sessionKey)
+                    if (BuiltinRingtones.isBuiltinOrDefault(alarm.ringUri)) {
+                        BuiltinRingtones.copyTemplateTo(this, alarm.ringUri, dest)
+                    } else {
+                        val source = com.singalarm.data.Prefs.template(this, alarm.ringUri)
+                        if (source.isFile) source.copyTo(dest, overwrite = true)
+                    }
                 }
                 check(index().edit().putString("activeRing", next.sessionKey)
                     .putString("activeMedia", alarm.ringUri).putBoolean("lockedRing", locked).commit())
@@ -400,7 +459,7 @@ class RingService : Service() {
         RingSessionBus.publish(ActiveRingSession(session, a.id, a.revision, a.label, a.ringUri,
             a.singing, a.targetSeconds, a.durationSeconds, a.snoozeSeconds, a.snoozeCount,
             snoozes, canSnooze(), totalMs, soundState, output.original, false, startedAt,
-            capture.started, capture.active, singingMessage))
+            capture.started, capture.active, singingMessage, emphasizeForceClose))
     }
 
     internal fun pauseChallenge(key: String, paused: Boolean) {
@@ -412,7 +471,8 @@ class RingService : Service() {
         if (key != session || capture.started || !ringVisible) return
         val alarm = output.alarm
         if (!alarm.singing || !output.original || soundState != RingSoundStatus.PLAYING) {
-            singingMessage = "原铃声未播放，可重试或强制关闭"
+            singingMessage = getString(R.string.ring_original_not_playing)
+            emphasizeForceClose = true
             publish()
             return
         }
@@ -424,7 +484,8 @@ class RingService : Service() {
         }
         val loop = CaptureLoop { Microphone(StreamingSingingMatcher.SAMPLE_RATE) }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            singingMessage = "麦克风未授权，可重试或强制关闭"
+            singingMessage = getString(R.string.ring_mic_not_granted)
+            emphasizeForceClose = true
             publish()
             return
         }
@@ -435,7 +496,8 @@ class RingService : Service() {
             }
         } catch (e: RuntimeException) {
             stopSinging()
-            singingMessage = "系统限制前台服务使用麦克风，请在响铃页重试或强制关闭"
+            singingMessage = getString(R.string.ring_fgs_mic_restricted)
+            emphasizeForceClose = true
             publish()
             return
         }
@@ -443,7 +505,8 @@ class RingService : Service() {
         val scorer = RingScorer(output, template, settings, remaining) {
             audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: -1
         }
-        singingMessage = "正在启动麦克风"
+        singingMessage = getString(R.string.ring_starting_mic)
+        emphasizeForceClose = false
         publish()
         var firstBlock = true
         loop.start({ block ->
@@ -455,7 +518,8 @@ class RingService : Service() {
                 if (capture.owns(loop)) voiceSamples = endNs to block
                 if (!updateStatus) return@post
                 capture.onAudio(loop, row?.unlocked == true, {
-                    singingMessage = row?.feedback() ?: "跟唱中"
+                    singingMessage = row?.feedback(this@RingService) ?: getString(R.string.ring_singing_in_progress)
+                    emphasizeForceClose = false
                     if (row != null) progress(key, base + row.totalMs)
                     publish()
                 }, { finishSession(key) })
@@ -465,7 +529,8 @@ class RingService : Service() {
         }, { handler.post {
             if (session == key && capture.owns(loop)) {
                 stopSinging()
-                singingMessage = "录音中断，可重试或强制关闭"
+                singingMessage = getString(R.string.ring_recording_interrupted)
+                emphasizeForceClose = true
                 if (!promoteForeground(notification(alarm, false), alarm)) return@post
                 publish()
             }
@@ -476,6 +541,7 @@ class RingService : Service() {
         capture.stop()
         voiceSamples = null
         singingMessage = ""
+        emphasizeForceClose = false
         challenge = false
     }
 

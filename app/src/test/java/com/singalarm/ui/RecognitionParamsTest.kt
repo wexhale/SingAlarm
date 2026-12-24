@@ -55,4 +55,67 @@ class RecognitionParamsTest {
         assertEquals("19%", RecognitionParamsMath.formatVolumeLabel(19))
         assertEquals("100%", RecognitionParamsMath.formatVolumeLabel(100))
     }
+
+    @Test
+    fun `recognition sound feedback curves are monotonic and within SoundPool bounds`() {
+        assertEquals(0.15f, recognitionVolumeGain(0), 1e-4f)
+        assertEquals(0.90f, recognitionVolumeGain(100), 1e-4f)
+        var prevGain = recognitionVolumeGain(0)
+        var prevPitchRate = recognitionPitchRate(0)
+        for (p in 1..100) {
+            val g = recognitionVolumeGain(p)
+            val r = recognitionPitchRate(p)
+            assertTrue("Expected volume gain at $p ($g) > $prevGain", g > prevGain)
+            assertTrue("Expected pitch rate at $p ($r) > $prevPitchRate", r > prevPitchRate)
+            assertTrue("Pitch rate $r out of SoundPool range", r in 0.5f..2.0f)
+            prevGain = g
+            prevPitchRate = r
+        }
+        assertEquals(0.75f, recognitionPitchRate(0), 1e-4f)
+        assertEquals(1.50f, recognitionPitchRate(100), 1e-4f)
+
+        var prevDurRate = recognitionDurationRate(5)
+        for (s in 6..60) {
+            val r = recognitionDurationRate(s)
+            assertTrue("Expected duration rate at $s ($r) > $prevDurRate", r > prevDurRate)
+            assertTrue("Duration rate $r out of SoundPool range", r in 0.5f..2.0f)
+            prevDurRate = r
+        }
+    }
+
+    @Test
+    fun `pitch mode bucket partitions all five continuous intervals`() {
+        assertEquals(0, pitchModeBucket(0))
+        assertEquals(1, pitchModeBucket(1))
+        assertEquals(1, pitchModeBucket(30))
+        assertEquals(2, pitchModeBucket(31))
+        assertEquals(2, pitchModeBucket(60))
+        assertEquals(3, pitchModeBucket(61))
+        assertEquals(3, pitchModeBucket(99))
+        assertEquals(4, pitchModeBucket(100))
+    }
+
+    @Test
+    fun `synthesized recognition sounds are non-silent decaying transients`() {
+        val rate = 44100
+        val sounds = listOf(
+            "durationTick" to synthesizeDurationTickPcm(rate),
+            "durationSnap" to synthesizeDurationSnapPcm(rate),
+            "volumePulse" to synthesizeVolumePulsePcm(rate),
+            "pitchTone" to synthesizePitchTonePcm(rate),
+            "pitchMilestone" to synthesizePitchMilestonePcm(rate)
+        )
+        fun energy(segment: List<Short>) = segment.sumOf { it.toDouble() * it }
+        for ((name, samples) in sounds) {
+            assertTrue("$name should be non-empty", samples.size >= rate / 60)
+            val peak = samples.maxOf { kotlin.math.abs(it.toInt()) }
+            assertTrue("$name peak ($peak) should be audible", peak > 3000)
+            assertTrue(
+                "$name should decay toward the tail",
+                energy(samples.take(samples.size / 2)) > energy(samples.takeLast(samples.size / 4))
+            )
+            val wav = buildMonoPcm16Wav(samples, rate)
+            assertEquals(44 + samples.size * 2, wav.size)
+        }
+    }
 }

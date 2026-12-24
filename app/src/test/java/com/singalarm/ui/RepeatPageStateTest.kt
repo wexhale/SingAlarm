@@ -1,0 +1,116 @@
+package com.singalarm.ui
+
+import com.singalarm.data.Alarm
+import com.singalarm.data.AlarmRepeat
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RepeatPageStateTest {
+
+    @Test
+    fun displayOrderPlacesSundayFirst() {
+        assertArrayEquals(intArrayOf(6, 0, 1, 2, 3, 4, 5), WEEKDAY_DISPLAY_ORDER)
+    }
+
+    @Test
+    fun displayMaskReflectsEachRepeatRule() {
+        assertEquals(REPEAT_WEEKDAYS_NONE, repeatDisplayWeekdayMask("仅一次", 0b0011111))
+        assertEquals(REPEAT_WEEKDAYS_NONE, repeatDisplayWeekdayMask("每隔N天", 0b0011111))
+        assertEquals(REPEAT_WEEKDAYS_EVERY_DAY, repeatDisplayWeekdayMask("每天", 0))
+        assertEquals(REPEAT_WEEKDAYS_WORKDAYS, repeatDisplayWeekdayMask("工作日", 0))
+        assertEquals(REPEAT_WEEKDAYS_WEEKEND, repeatDisplayWeekdayMask("周末", 0))
+        assertEquals(0b0010101, repeatDisplayWeekdayMask("自定义", 0b0010101))
+        assertFalse(isWeekdayRepeatRule(AlarmRepeat.ONCE))
+        assertFalse(isWeekdayRepeatRule(AlarmRepeat.INTERVAL_DAYS))
+        assertTrue(isWeekdayRepeatRule(AlarmRepeat.DAILY))
+        assertTrue(isWeekdayRepeatRule(AlarmRepeat.WEEKDAYS))
+        assertTrue(isWeekdayRepeatRule(AlarmRepeat.WEEKENDS))
+        assertTrue(isWeekdayRepeatRule(AlarmRepeat.CUSTOM))
+    }
+
+    @Test
+    fun togglingFromNonWeekdayRuleStartsFromEmptyMask() {
+        val once = Alarm(repeat = AlarmRepeat.ONCE, weekdays = REPEAT_WEEKDAYS_WORKDAYS)
+        val afterWed = toggleRepeatWeekday(once, 2)
+        assertEquals(AlarmRepeat.CUSTOM, afterWed.repeat)
+        assertEquals(1 shl 2, afterWed.weekdays)
+
+        val interval = Alarm(repeat = AlarmRepeat.INTERVAL_DAYS, interval = 3, weekdays = REPEAT_WEEKDAYS_WORKDAYS)
+        val afterMon = toggleRepeatWeekday(interval, 0)
+        assertEquals(AlarmRepeat.CUSTOM, afterMon.repeat)
+        assertEquals(1 shl 0, afterMon.weekdays)
+    }
+
+    @Test
+    fun togglingWeekdaysSnapsBackToPresets() {
+        val workdays = Alarm(repeat = AlarmRepeat.WEEKDAYS, weekdays = 0)
+        val monToSat = toggleRepeatWeekday(workdays, 5)
+        assertEquals(AlarmRepeat.CUSTOM, monToSat.repeat)
+        assertEquals(0b0111111, monToSat.weekdays)
+
+        val everyDay = toggleRepeatWeekday(monToSat, 6)
+        assertEquals(AlarmRepeat.DAILY, everyDay.repeat)
+        assertEquals(REPEAT_WEEKDAYS_EVERY_DAY, everyDay.weekdays)
+
+        val withoutSun = toggleRepeatWeekday(everyDay, 6)
+        assertEquals(AlarmRepeat.CUSTOM, withoutSun.repeat)
+        assertEquals(0b0111111, withoutSun.weekdays)
+
+        val backToWorkdays = toggleRepeatWeekday(withoutSun, 5)
+        assertEquals(AlarmRepeat.WEEKDAYS, backToWorkdays.repeat)
+        assertEquals(REPEAT_WEEKDAYS_WORKDAYS, backToWorkdays.weekdays)
+
+        val onlySat = Alarm(repeat = AlarmRepeat.CUSTOM, weekdays = 1 shl 5)
+        val weekend = toggleRepeatWeekday(onlySat, 6)
+        assertEquals(AlarmRepeat.WEEKENDS, weekend.repeat)
+        assertEquals(REPEAT_WEEKDAYS_WEEKEND, weekend.weekdays)
+
+        val onlyMon = Alarm(repeat = AlarmRepeat.CUSTOM, weekdays = 1 shl 0)
+        val once = toggleRepeatWeekday(onlyMon, 0)
+        assertEquals(AlarmRepeat.ONCE, once.repeat)
+    }
+
+    @Test
+    fun paintSwipeAppliesTargetStateAndRestoresRememberedWeekdays() {
+        var alarm = Alarm(repeat = AlarmRepeat.ONCE, weekdays = 0)
+        for (day in 0..4) {
+            alarm = setRepeatWeekday(alarm, day, true)
+        }
+        assertEquals(AlarmRepeat.WEEKDAYS, alarm.repeat)
+        assertEquals(REPEAT_WEEKDAYS_WORKDAYS, alarm.weekdays)
+
+        val switchedToOnce = alarm.copy(repeat = AlarmRepeat.ONCE)
+        val restored = restoreRepeatWeekdays(switchedToOnce)
+        assertEquals(AlarmRepeat.WEEKDAYS, restored.repeat)
+        assertEquals(REPEAT_WEEKDAYS_WORKDAYS, restored.weekdays)
+
+        val emptyOnce = Alarm(repeat = AlarmRepeat.ONCE, weekdays = 0)
+        assertEquals(AlarmRepeat.WEEKDAYS, restoreRepeatWeekdays(emptyOnce).repeat)
+
+        val erased = setRepeatWeekday(setRepeatWeekday(Alarm(repeat = AlarmRepeat.WEEKENDS), 5, false), 6, false)
+        assertEquals(AlarmRepeat.ONCE, erased.repeat)
+    }
+
+    @Test
+    fun slotMappingAndWeekdayScaleRatesAreBoundedAndMonotonic() {
+        assertEquals(0, weekdaySlotForOffset(-20f, 700))
+        assertEquals(0, weekdaySlotForOffset(50f, 700))
+        assertEquals(3, weekdaySlotForOffset(350f, 700))
+        assertEquals(6, weekdaySlotForOffset(699f, 700))
+        assertEquals(6, weekdaySlotForOffset(900f, 700))
+
+        var prevSelect = 0f
+        for (slot in 0..6) {
+            val selectRate = weekdayScaleRate(slot, selected = true)
+            val deselectRate = weekdayScaleRate(slot, selected = false)
+            assertTrue("selectRate out of SoundPool range: $selectRate", selectRate in 0.5f..2.0f)
+            assertTrue("deselectRate out of SoundPool range: $deselectRate", deselectRate in 0.5f..2.0f)
+            assertTrue("selectRate should ascend across slots", selectRate > prevSelect)
+            assertTrue("deselectRate should be softer/lower than selectRate", deselectRate < selectRate)
+            prevSelect = selectRate
+        }
+    }
+}

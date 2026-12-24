@@ -1,5 +1,6 @@
 package com.singalarm.system
 
+import com.singalarm.R
 import com.singalarm.data.Alarm
 import com.singalarm.ui.PermissionStatus
 import com.singalarm.ui.pendingPermissionCount
@@ -13,8 +14,8 @@ class SettingsPermissionTest {
 
     @Test fun pendingCountExcludesOptionalAudioPermission() {
         val audio = PermissionStatus(ready = false, optional = true)
-        assertEquals("可选", audio.label)
-        assertEquals("已允许", PermissionStatus(ready = true, optional = true).label)
+        assertEquals(R.string.perm_state_optional, audio.labelRes)
+        assertEquals(R.string.perm_state_granted, PermissionStatus(ready = true, optional = true).labelRes)
         assertEquals(0, pendingPermissionCount(listOf(audio, PermissionStatus(ready = true))))
         assertEquals(1, pendingPermissionCount(listOf(audio, PermissionStatus(ready = false))))
         assertEquals(1 to 1, permissionSummaryCounts(listOf(audio, PermissionStatus(ready = true))))
@@ -37,7 +38,7 @@ class SettingsPermissionTest {
     @Test fun fullScreenAccessIsRecommendedAndAllowsRestoreWhenMissing() {
         val partial = all.copy(fullScreenIntent = false)
         assertTrue(all.recommendedMissing().isEmpty())
-        assertEquals(listOf("全屏响铃"), partial.recommendedMissing())
+        assertEquals(listOf(RequiredPermission.FULL_SCREEN), partial.recommendedMissing())
         assertTrue(partial.missing(true).isEmpty())
         assertTrue(partial.canRestore(Alarm(enabled = true, singing = true), false))
     }
@@ -45,7 +46,7 @@ class SettingsPermissionTest {
     @Test fun ordinaryAndSingingRequireDifferentPermissions() {
         val partial = all.copy(microphone = false)
         assertTrue(partial.canRestore(Alarm(), false))
-        assertEquals(listOf("麦克风"), partial.missing(true))
+        assertEquals(listOf(RequiredPermission.MICROPHONE), partial.missing(true))
         assertFalse(partial.canRestore(Alarm(singing = true), false))
         assertFalse(all.copy(notifications = false).canRestore(Alarm(), false))
     }

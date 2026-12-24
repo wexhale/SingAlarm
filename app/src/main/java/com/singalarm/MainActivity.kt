@@ -4,8 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.os.Bundle
 import android.animation.ValueAnimator
+import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.res.stringResource
+import com.singalarm.system.AppLanguage
 import com.singalarm.ui.brand.BrandLaunch
 import com.singalarm.ui.brand.LaunchStyle
 import androidx.activity.ComponentActivity
@@ -17,6 +20,7 @@ import android.view.WindowInsetsController
 import com.singalarm.ui.AppTheme
 import com.singalarm.ui.LocalAppTheme
 import com.singalarm.ui.AlarmApp
+import com.singalarm.ui.ThemeSweepHost
 import com.singalarm.ui.brand.IntroEntry
 import com.singalarm.ui.brand.IntroPrompt
 import com.singalarm.ui.brand.LaunchIntro
@@ -36,6 +40,9 @@ import kotlinx.coroutines.launch
 import com.singalarm.system.AlarmScheduler
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrapContext(newBase))
+    }
     private companion object {
         var firstMainEntry = true
     }
@@ -81,7 +88,7 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                android.widget.Toast.makeText(this@MainActivity, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@MainActivity, getString(R.string.main_save_failed_retry), android.widget.Toast.LENGTH_SHORT).show()
             } finally {
                 busy = false
             }
@@ -143,6 +150,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLanguage.refreshNotificationChannels(this)
         themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         refreshTheme()
         val desktop = isTaskRoot && intent.action == Intent.ACTION_MAIN &&
@@ -172,16 +180,24 @@ class MainActivity : ComponentActivity() {
                     LocalIndication provides smoothIndication,
                     LocalRippleConfiguration provides null
                 ) {
-                    Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
-                        if (!showBrand || (splashGone && resumed)) {
-                            BrandLaunch(showBrand, splashGone, style, { showBrand = false }) {
-                                when (page) {
-                                    Page.Waiting -> Unit
-                                    Page.Retry -> AlertDialog(onDismissRequest = {},
-                                        text = { Text("读取启动设置失败") },
-                                        confirmButton = { SmoothTextButton(onClick = ::readEntry, enabled = !busy) { Text("重试") } })
-                                    Page.Prompt -> if (!showBrand) IntroPrompt(busy, ::confirmIntro) else Unit
-                                    Page.App -> AlarmApp(foregroundEntry)
+                    ThemeSweepHost(
+                        currentTheme = themeChoice,
+                        onCommitTheme = { target ->
+                            themePrefs.edit().putString(AppTheme.KEY, target.id).apply()
+                            refreshTheme()
+                        }
+                    ) {
+                        Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
+                            if (!showBrand || (splashGone && resumed)) {
+                                BrandLaunch(showBrand, splashGone, style, { showBrand = false }) {
+                                    when (page) {
+                                        Page.Waiting -> Unit
+                                        Page.Retry -> AlertDialog(onDismissRequest = {},
+                                            text = { Text(stringResource(R.string.main_read_launch_failed)) },
+                                            confirmButton = { SmoothTextButton(onClick = ::readEntry, enabled = !busy) { Text(stringResource(R.string.common_retry)) } })
+                                        Page.Prompt -> if (!showBrand) IntroPrompt(busy, ::confirmIntro) else Unit
+                                        Page.App -> AlarmApp(foregroundEntry)
+                                    }
                                 }
                             }
                         }

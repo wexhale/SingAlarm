@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import com.singalarm.R
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -296,7 +298,7 @@ internal fun ClockHandPicker(
                     active = !isPm,
                     activeColor = accent,
                     inactiveColor = muted,
-                    description = "上午",
+                    description = stringResource(R.string.clock_am),
                     onClick = {
                         val next = toggleAmPmHour(currentHour, toPm = false)
                         if (next != currentHour) {
@@ -310,7 +312,7 @@ internal fun ClockHandPicker(
                     active = isPm,
                     activeColor = accent,
                     inactiveColor = muted,
-                    description = "下午",
+                    description = stringResource(R.string.clock_pm),
                     onClick = {
                         val next = toggleAmPmHour(currentHour, toPm = true)
                         if (next != currentHour) {
@@ -327,7 +329,7 @@ internal fun ClockHandPicker(
                     active = activeHand == ClockHand.HOUR,
                     activeColor = palette.hour,
                     normalColor = foreground,
-                    description = "小时 %02d".format(hour),
+                    description = stringResource(R.string.clock_hour_cd, hour),
                     onClick = {
                         if (lockedHand == ClockHand.HOUR) {
                             lockedHand = null
@@ -351,7 +353,7 @@ internal fun ClockHandPicker(
                     active = activeHand == ClockHand.MINUTE,
                     activeColor = palette.minute,
                     normalColor = foreground,
-                    description = "分钟 %02d".format(minute),
+                    description = stringResource(R.string.clock_minute_cd, minute),
                     onClick = {
                         if (lockedHand == ClockHand.MINUTE) {
                             lockedHand = null
@@ -378,10 +380,11 @@ internal fun ClockHandPicker(
         val boldTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
         val normalTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
 
+        val dialCd = stringResource(R.string.clock_dial_cd)
         Box(
             modifier = Modifier
                 .size(256.dp)
-                .semantics { contentDescription = "三指针时间选择表盘" }
+                .semantics { contentDescription = dialCd }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

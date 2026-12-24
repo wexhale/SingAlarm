@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
+import com.singalarm.R
 import com.singalarm.data.Prefs
 import com.singalarm.data.StorageEnvironment
 import com.singalarm.data.Store
@@ -85,7 +87,7 @@ internal object LaunchIntro {
 internal fun IntroPrompt(saving: Boolean, confirm: () -> Unit) {
     AlertDialog(onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text("开屏动画已默认关闭") },
-        text = { Text("下次启动时将跳过开屏动画。你可以在「设置 → 体验与系统」中开启「开屏动画」，也可以切换动画样式。") },
-        confirmButton = { com.singalarm.ui.SmoothTextButton(onClick = confirm, enabled = !saving) { Text("知道了") } })
+        title = { Text(stringResource(R.string.intro_title)) },
+        text = { Text(stringResource(R.string.intro_body)) },
+        confirmButton = { com.singalarm.ui.SmoothTextButton(onClick = confirm, enabled = !saving) { Text(stringResource(R.string.common_got_it)) } })
 }

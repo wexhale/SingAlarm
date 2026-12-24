@@ -1,0 +1,27 @@
+META: Updated: December 18, 2026
+META: Effective: December 18, 2026
+
+To ensure transparency regarding how your information is handled, this notice describes SingAlarm's (current version) third-party data sharing status and third-party SDK integrations.
+
+## 1. Third-Party Personal Data Sharing
+
+- The current version of SingAlarm does not request internet access (INTERNET), and all features operate completely offline on your device.
+- We do not share, provide, or transmit any of your personal information to any third party.
+
+## 2. Third-Party SDK Inventory
+
+- Analytics / Telemetry SDKs: None
+- Crash Reporting / Monitoring SDKs: None
+- Push Notification SDKs: None
+- Advertising / Marketing SDKs: None
+- Social Login / Sharing / Payment SDKs: None
+
+Note: The Software uses only official Android Jetpack/AndroidX libraries, the Kotlin standard library, and Room local database at compile time and local runtime. All of these foundational components run purely locally on your device and do not upload or share personal data with third parties. See "About SingAlarm → Open Source Licenses" for the full component list and licenses.
+
+## 3. Future Changes
+
+If a future release integrates any third-party SDK involving personal data or initiates third-party data sharing, we will update this notice prior to release with the third party's name, purpose, sharing method, data types, and privacy policy link, and update the Privacy Policy accordingly.
+
+## 4. Contact Us
+
+If you have any questions or verification requests regarding this notice, please email F_bearing@outlook.com.

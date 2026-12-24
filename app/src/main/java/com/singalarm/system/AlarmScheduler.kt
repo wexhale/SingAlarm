@@ -48,7 +48,7 @@ internal fun plan(alarm: Alarm, old: ScheduleRecord?, now: Long, zone: ZoneId): 
     } ?: 0L
     val current = alarm.copy(skipAt = skip)
     val consumed = old?.consumedRevision
-    val at = if (current.enabled && !(current.repeat == "仅一次" && consumed == current.revision))
+    val at = if (current.enabled && !(AlarmRepeat.isOnce(current.repeat) && consumed == current.revision))
         AlarmScheduler.nextInZone(current, now, zone, date?.toString()) else null
     val nap = old?.napTriggerAtMillis?.takeIf { !alarm.pendingPermission && it > now }
     return ScheduleRecord.fromAlarm(current, at, nap, if (nap != null) requireNotNull(old).napCount else 0,
@@ -87,7 +87,7 @@ internal fun ScheduleRecord.consumeTrigger(nap: Boolean, next: Long?, armNext: (
     val scheduled = next?.takeIf(armNext)
     if (next != null && scheduled == null) markRevoked()
     return copy(nextTriggerAtMillis = scheduled,
-        consumedRevision = if (repeat == "仅一次") revision else consumedRevision)
+        consumedRevision = if (AlarmRepeat.isOnce(repeat)) revision else consumedRevision)
 }
 
 object AlarmScheduler {
@@ -275,7 +275,7 @@ object AlarmScheduler {
             val old = cached[alarm.id]
             if (old != null && old.revision > alarm.revision) continue
             val planned = plan(alarm, old, System.currentTimeMillis(), ZoneId.systemDefault())
-            val consumed = alarm.repeat == "仅一次" && planned.consumedRevision == alarm.revision
+            val consumed = AlarmRepeat.isOnce(alarm.repeat) && planned.consumedRevision == alarm.revision
             val current = alarm.copy(enabled = alarm.enabled && !consumed, skipAt = planned.skipAt)
             if (current != alarm) dao?.putAlarm(current)
             if (unlocked) repository.synchronize(current) else if (!sync(c, current)) {
@@ -293,7 +293,7 @@ object AlarmScheduler {
         val a = row.alarm()
         if (invalid(c, a)) return null
 
-        val next = if (!nap && a.repeat != "仅一次") next(a, maxOf(at, System.currentTimeMillis())) else null
+        val next = if (!nap && !AlarmRepeat.isOnce(a.repeat)) next(a, maxOf(at, System.currentTimeMillis())) else null
         val updated = row.consumeTrigger(nap, next, { arm(c, row, it, false, 0) }) {
             check(c.index().edit().putLong("revoked:${a.id}", a.revision).commit())
         }
@@ -319,9 +319,9 @@ class AlarmReceiver : BroadcastReceiver() {
                             c.startForegroundService(ring)
                         } catch (e: RuntimeException) {
                             Log.w("AlarmReceiver", "系统限制启动响铃服务", e)
-                            notifyBlockedRing(c, a)
+                            notifyBlockedRing(AppLanguage.wrapContext(c), a)
                         }
-                        if(a.repeat == "仅一次" && StorageEnvironment.isUserUnlockedSafe(c)) {
+                        if(AlarmRepeat.isOnce(a.repeat) && StorageEnvironment.isUserUnlockedSafe(c)) {
                             val dao = Store.get(c).dao()
                             val stored = dao.alarm(a.id)
                             if(stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled=false))

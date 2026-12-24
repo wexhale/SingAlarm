@@ -127,10 +127,25 @@ class AlarmSoundAndRingTest {
         val tracks = listOf(Track(song, "练习曲", "就绪"))
         for (uri in listOf("", "   ", "\t\n")) {
             assertEquals(AlarmSoundType.SYSTEM_DEFAULT, resolveAlarmSoundType(uri))
-            assertEquals("系统闹钟铃声", ringtoneDisplayName(uri, tracks))
+            assertEquals("序拍", ringtoneDisplayName(uri, tracks))
         }
         assertEquals("静音（仅震动）", ringtoneDisplayName("singalarm://silent", tracks))
+        assertEquals("序拍", ringtoneDisplayName(BUILTIN_XUPAI_URI, emptyList()))
+        assertEquals("旋击", ringtoneDisplayName(BUILTIN_XUANJI_URI, emptyList()))
+        assertEquals("星步", ringtoneDisplayName(BUILTIN_XINGBU_URI, emptyList()))
         assertEquals("练习曲", ringtoneDisplayName(song, tracks))
         assertEquals("自定义铃声", ringtoneDisplayName(song, emptyList()))
+    }
+
+    @Test fun customSongTitleLookupOnlyTargetsImportedAudioAndPrefersLibraryName() {
+        assertFalse(needsCustomSongTitleLookup(""))
+        assertFalse(needsCustomSongTitleLookup(SILENT_RING_URI))
+        assertFalse(needsCustomSongTitleLookup(BUILTIN_XUPAI_URI))
+        assertFalse(needsCustomSongTitleLookup("file:///files/${PracticeTrack.FILE_NAME}"))
+        assertTrue(needsCustomSongTitleLookup(song))
+
+        assertEquals("千_20210219085959", selectRingSongTitle("千_20210219085959", "元数据标题", "自定义铃声"))
+        assertEquals("元数据标题", selectRingSongTitle("  ", "元数据标题", "自定义铃声"))
+        assertEquals("自定义铃声", selectRingSongTitle(null, "", "自定义铃声"))
     }
 }

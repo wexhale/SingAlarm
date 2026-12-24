@@ -28,16 +28,18 @@ class AlarmRepository(context: Context) {
             val edit = ringtone ?: if (previous?.ringUri == alarm.ringUri && previous.singing == alarm.singing)
                 RingtoneEdit.Keep else RingtoneEdit.Select
             val background = edit as? RingtoneEdit.Background
-            val ready = background != null && dao.track(background.targetUri)?.status == "就绪"
+            val ready = background != null && TrackStatus.isReady(dao.track(background.targetUri)?.status.orEmpty())
             val current = alarm.copy(
                 ringUri = edit.effectiveUri(alarm, previous, ready, Prefs.shared(context).getString("ringUri", "").orEmpty()),
                 pendingPermission = !alarm.enabled && alarm.pendingPermission,
                 revision = (previous?.revision ?: 0L) + 1L
             )
             val invalidated = context.index().getLong("invalid:${alarm.id}", -1)
-            if (invalidated >= 0 && (alarm.revision <= invalidated ||
-                    current.singing && (current.enabled || current.pendingPermission) &&
-                    dao.track(current.ringUri)?.status != "就绪")) throw LibrarySongUnavailable()
+            val trackStatus = if (BuiltinRingtones.isBuiltinOrDefault(current.ringUri)) null
+                else dao.track(current.ringUri)?.status
+            if (shouldBlockInvalidatedSingingSave(alarm.revision, invalidated, current, trackStatus)) {
+                throw LibrarySongUnavailable()
+            }
             val id = dao.putAlarm(current)
             if (background != null && !ready) {
                 dao.putPending(PendingRingtone(id, background.requestId, background.targetUri, background.previousUri))
@@ -60,7 +62,7 @@ class AlarmRepository(context: Context) {
             val request = dao.pendingRingtone(id)?.takeIf { it.requestId == requestId } ?: return@withTransaction null
             val latest = dao.alarm(id) ?: return@withTransaction null
             val uri = if (completed) {
-                if (dao.track(request.targetUri)?.status != "就绪") return@withTransaction null
+                if (!TrackStatus.isReady(dao.track(request.targetUri)?.status.orEmpty())) return@withTransaction null
                 request.targetUri
             } else {
                 request.previousUri.takeIf { resolveAlarmSoundType(it) != AlarmSoundType.CUSTOM_AUDIO || dao.track(it) != null }.orEmpty()
@@ -137,6 +139,19 @@ class AlarmRepository(context: Context) {
             }
         )
     }
+}
+
+internal fun shouldBlockInvalidatedSingingSave(
+    alarmRevision: Long,
+    invalidatedRevision: Long,
+    current: Alarm,
+    trackStatus: String?
+): Boolean {
+    if (invalidatedRevision < 0) return false
+    if (alarmRevision <= invalidatedRevision) return true
+    if (!current.singing || (!current.enabled && !current.pendingPermission)) return false
+    if (BuiltinRingtones.isBuiltinOrDefault(current.ringUri)) return false
+    return !TrackStatus.isReady(trackStatus.orEmpty())
 }
 
 internal suspend fun completeDeletion(dequeue: suspend () -> Unit, cancel: () -> Unit, delete: suspend () -> Unit) {

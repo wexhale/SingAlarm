@@ -9,11 +9,14 @@ import org.junit.Test
 
 class HomePageRedesignTest {
     @Test
-    fun formatCompactCountdownFormatsHoursAndMinutes() {
-        assertEquals("1m", formatCompactCountdown(0))
-        assertEquals("41m", formatCompactCountdown(41))
-        assertEquals("2h", formatCompactCountdown(120))
-        assertEquals("21h 41m", formatCompactCountdown(21 * 60 + 41))
+    fun formatCountdownHmsFormatsHoursMinutesAndSeconds() {
+        assertEquals("00:00:01", formatCountdownHms(0L))
+        assertEquals("00:00:01", formatCountdownHms(-500L))
+        assertEquals("00:00:01", formatCountdownHms(400L))
+        assertEquals("00:00:45", formatCountdownHms(45_000L))
+        assertEquals("00:46:05", formatCountdownHms((46 * 60 + 5) * 1000L))
+        assertEquals("22:46:05", formatCountdownHms((22 * 3600 + 46 * 60 + 5) * 1000L))
+        assertEquals("72:15:08", formatCountdownHms((72 * 3600 + 15 * 60 + 8) * 1000L))
     }
 
     @Test

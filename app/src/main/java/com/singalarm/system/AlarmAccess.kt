@@ -1,6 +1,5 @@
 package com.singalarm.system
 
-import com.singalarm.data.Alarm
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
@@ -8,8 +7,18 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.annotation.StringRes
+import com.singalarm.R
+import com.singalarm.data.Alarm
 
 enum class PermissionGrantState { GRANTED, DENIED, PERMANENTLY_DENIED, NOT_APPLICABLE, RESTRICTED, UNKNOWN }
+
+internal enum class RequiredPermission(@StringRes val labelRes: Int) {
+    NOTIFICATIONS(R.string.perm_notifications),
+    EXACT_ALARM(R.string.perm_exact_alarm),
+    MICROPHONE(R.string.perm_microphone),
+    FULL_SCREEN(R.string.perm_full_screen)
+}
 
 internal data class AlarmPermissionStates(val notifications: PermissionGrantState, val channel: PermissionGrantState,
     val fullScreen: PermissionGrantState, val exact: PermissionGrantState, val microphone: PermissionGrantState,
@@ -21,12 +30,13 @@ internal data class AlarmPermissionStates(val notifications: PermissionGrantStat
 
 internal data class AlarmAccess(val notifications: Boolean, val exact: Boolean, val microphone: Boolean,
                                val fullScreenIntent: Boolean = true) {
-    fun recommendedMissing(): List<String> = if (fullScreenIntent) emptyList() else listOf("全屏响铃")
+    fun recommendedMissing(): List<RequiredPermission> =
+        if (fullScreenIntent) emptyList() else listOf(RequiredPermission.FULL_SCREEN)
 
-    fun missing(singing: Boolean) = buildList {
-        if (!notifications) add("通知")
-        if (!exact) add("精确闹钟")
-        if (singing && !microphone) add("麦克风")
+    fun missing(singing: Boolean): List<RequiredPermission> = buildList {
+        if (!notifications) add(RequiredPermission.NOTIFICATIONS)
+        if (!exact) add(RequiredPermission.EXACT_ALARM)
+        if (singing && !microphone) add(RequiredPermission.MICROPHONE)
     }
 
     fun canRestore(alarm: Alarm, hasSnooze: Boolean): Boolean =

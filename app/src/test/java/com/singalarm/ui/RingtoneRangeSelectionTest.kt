@@ -9,11 +9,11 @@ class RingtoneRangeSelectionTest {
     private val source = Track("source", "Song", "未分析")
     private val clip = source.copy(uri = "clip", sourceUri = source.uri)
 
-    @Test fun originalsOpenRangeFromEverySelectionMode() {
-        for (requiresAnalysis in listOf(true, false)) {
-            assertEquals(RingtoneSelection.RANGE, ringtoneSelection(source, requiresAnalysis))
-            assertEquals(RingtoneSelection.SELECT, ringtoneSelection(source.copy(status = "就绪"), requiresAnalysis))
-        }
+    @Test fun selectionAnalyzesOnlyWhenRequiredAndNeverForcesRange() {
+        assertEquals(RingtoneSelection.ANALYZE, ringtoneSelection(source, requiresAnalysis = true))
+        assertEquals(RingtoneSelection.SELECT, ringtoneSelection(source, requiresAnalysis = false))
+        assertEquals(RingtoneSelection.SELECT, ringtoneSelection(source.copy(status = "就绪"), requiresAnalysis = true))
+        assertEquals(RingtoneSelection.SELECT, ringtoneSelection(source.copy(status = "就绪"), requiresAnalysis = false))
     }
 
     @Test fun existingClipsSkipTheRangeEditor() {

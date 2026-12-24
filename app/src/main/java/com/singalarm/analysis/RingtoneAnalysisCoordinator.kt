@@ -63,9 +63,16 @@ private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
     }
     override suspend fun tracks() = dao.tracks().first()
     override suspend fun track(uri: String) = dao.track(uri)
-    override suspend fun reset(track: Track) = dao.putTrack(track.copy(status = "未分析", detail = ""))
+    override suspend fun reset(track: Track) = dao.putTrack(track.copy(status = TrackStatus.UNANALYZED, detail = ""))
     override suspend fun ready(track: Track): Boolean {
-        if (track.status != "就绪") return false
+        if (BuiltinRingtones.isBuiltinUri(track.uri)) {
+            val file = Prefs.template(ctx, track.uri)
+            if (!file.isFile || runCatching { MelodyTemplate.load(file) }.isFailure) {
+                BuiltinRingtones.copyTemplateTo(ctx, track.uri, file)
+            }
+            return true
+        }
+        if (!TrackStatus.isReady(track.status)) return false
         try {
             MelodyTemplate.load(Prefs.template(ctx, track.uri))
             return true
@@ -92,7 +99,7 @@ private class RoomAnalysisStorage(private val ctx: Context) : AnalysisStorage {
     override suspend fun library() = dao.libraryRequests()
     override suspend fun request(track: Track, restart: Boolean): Unit = store.withTransaction {
         dao.requestLibrary(LibraryAnalysis(track.uri))
-        if (restart) dao.putTrack(track.copy(status = "等待分析", detail = ""))
+        if (restart) dao.putTrack(track.copy(status = TrackStatus.QUEUED, detail = ""))
     }
     override suspend fun clearLibrary(uri: String) = dao.clearLibrary(uri)
     override suspend fun pending() = dao.pendingRingtones()
@@ -146,11 +153,11 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
         default.value = storage.pendingDefault()
         val owners = storage.library() + storage.pending().map { it.targetUri } + listOfNotNull(default.value?.uri)
         for (track in storage.tracks()) {
-            if (track.uri !in owners && track.status in listOf("等待分析", "分析中"))
+            if (track.uri !in owners && TrackStatus.isBusy(track.status))
                 storage.reset(track)
         }
         for (uri in owners.distinct()) {
-            if (storage.track(uri)?.status == "分析失败") resolve(uri, false) else ensureJob(uri)
+            if (TrackStatus.isFailed(storage.track(uri)?.status.orEmpty())) resolve(uri, false) else ensureJob(uri)
         }
     }
 
@@ -161,7 +168,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
             resolve(uri, track != null)
             return
         }
-        if (track.status == "分析失败") storage.reset(track)
+        if (TrackStatus.isFailed(track.status)) storage.reset(track)
         val job = storage.submit(track)
         jobs[uri] = job
         scope.launch {
@@ -172,7 +179,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
 
     private suspend fun finish(uri: String, job: Job) {
         if (jobs[uri] !== job) return
-        resolve(uri, storage.track(uri)?.status == "就绪")
+        resolve(uri, TrackStatus.isReady(storage.track(uri)?.status.orEmpty()))
         jobs.remove(uri)
     }
 
@@ -210,9 +217,14 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
         default.value = request
     }
 
-    suspend fun selectDefault(uri: String) = command {
+    suspend fun selectDefault(uri: String): Boolean = command {
+        if (uri.isNotBlank()) {
+            val track = storage.track(uri)
+            if (track != null && !storage.ready(track)) return@command false
+        }
         setDefault(uri, null)
         stopUnused()
+        true
     }
 
     suspend fun startDefault(uri: String, retryId: String? = null) = command {
@@ -245,8 +257,9 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     }
 
     suspend fun startLibrary(uri: String, replace: Boolean = false) = command {
+        if (BuiltinRingtones.isBuiltinUri(uri)) return@command
         val track = storage.track(uri) ?: return@command
-        storage.request(track, uri !in jobs && (replace || track.status == "分析失败"))
+        storage.request(track, uri !in jobs && (replace || TrackStatus.isFailed(track.status)))
         ensureJob(uri)
     }
 
@@ -257,13 +270,13 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
 
     suspend fun discardNewClip(uri: String) = command {
         val track = storage.track(uri) ?: return@command
-        if (!track.isClip || track.status == "就绪") return@command
+        if (!track.isClip || TrackStatus.isReady(track.status)) return@command
         if (uri in jobs) {
             storage.cancel(uri)
             val job = jobs.getValue(uri)
             finish(uri, job)
         }
-        if (storage.track(uri)?.status == "就绪") return@command
+        if (TrackStatus.isReady(storage.track(uri)?.status.orEmpty())) return@command
         if (default.value?.uri == uri) setDefault(null, null)
         drafts.value = drafts.value.filterValues { it.uri != uri }
         resolve(uri, false)
@@ -271,9 +284,10 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
     }
 
     suspend fun renameTrack(uri: String, name: String) = command {
+        if (BuiltinRingtones.isBuiltinUri(uri)) return@command
         val trimmed = name.trim()
         require(trimmed.isNotEmpty())
-        if (storage.track(uri)?.isClip == true) storage.rename(uri, trimmed)
+        if (storage.track(uri) != null) storage.rename(uri, trimmed)
     }
 
     suspend fun registerDraft(requestId: String, uri: String) = command {
@@ -296,7 +310,7 @@ internal class RingtoneAnalysisCoordinator(private val storage: AnalysisStorage)
             val draft = requireNotNull(drafts.value[background.requestId])
             require(draft.uri == background.targetUri)
             val track = storage.track(background.targetUri)
-            if (track == null || draft.state == DraftAnalysisState.FAILED || track.status == "分析失败") {
+            if (track == null || draft.state == DraftAnalysisState.FAILED || TrackStatus.isFailed(track.status)) {
                 val previous = background.previousUri
                 val fallback = previous.takeIf {
                     resolveAlarmSoundType(it) != AlarmSoundType.CUSTOM_AUDIO || storage.track(it) != null

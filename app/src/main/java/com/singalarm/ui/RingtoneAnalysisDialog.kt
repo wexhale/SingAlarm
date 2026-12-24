@@ -1,13 +1,17 @@
 package com.singalarm.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.singalarm.R
 import com.singalarm.data.RingtoneEdit
+import com.singalarm.data.TrackErrorCode
 import java.io.Serializable
 import java.util.UUID
 
@@ -34,15 +38,27 @@ internal fun RingtoneAnalysisDialog(
     show: (AnalysisPanel?) -> Unit, start: () -> Unit, cancel: () -> Unit,
     use: () -> Unit, handoff: () -> Unit, currentDefault: String? = null
 ) {
+    val ctx = LocalContext.current
     val resume = { show(AnalysisPanel.PROGRESS) }
     val close = { show(null) }
-    val stop = DialogAction("取消分析", cancel)
+    val stop = DialogAction(stringResource(R.string.track_action_cancel_analysis), cancel)
     when (panel) {
-        AnalysisPanel.ASK -> SingAlarmDialog("该歌曲尚未分析，跟唱闹钟需要先分析旋律",
-            listOf(DialogAction("去分析", start), DialogAction("取消", close)), close)
+        AnalysisPanel.ASK -> SingAlarmDialog(
+            stringResource(R.string.analysis_ask_title),
+            listOf(
+                DialogAction(stringResource(R.string.analysis_ask_go), start),
+                DialogAction(stringResource(R.string.common_cancel), close)
+            ),
+            close
+        )
         AnalysisPanel.PROGRESS -> AlertDialog(
             onDismissRequest = { show(AnalysisPanel.CANCEL) },
-            title = { Text(if (progress == null) "《${name}》等待分析" else "正在分析《${name}》") },
+            title = {
+                Text(
+                    if (progress == null) stringResource(R.string.analysis_progress_queued_title, name)
+                    else stringResource(R.string.analysis_progress_running_title, name)
+                )
+            },
             text = {
                 if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else Column {
@@ -53,19 +69,44 @@ internal fun RingtoneAnalysisDialog(
             },
             confirmButton = {
                 SmoothTextButton(onClick = { if (background) close() else show(AnalysisPanel.HANDOFF) }) {
-                    Text(if (background) "返回铃声列表" else "后台分析")
+                    Text(stringResource(if (background) R.string.analysis_back_to_list else R.string.analysis_run_background))
                 }
             },
             dismissButton = { SmoothTextButton(onClick = cancel, accent = false) { Text(stop.label) } }
         )
-        AnalysisPanel.HANDOFF -> SingAlarmDialog(if (currentDefault == null) "分析期间，此闹钟将使用默认铃声。分析完成后会自动换成《${name}》。"
-            else "分析期间继续使用《${currentDefault}》，成功后默认铃声会自动换成《${name}》。",
-            listOf(DialogAction("转入后台", handoff), DialogAction("留在当前页", resume)), resume)
-        AnalysisPanel.CANCEL -> SingAlarmDialog("取消分析？", listOf(DialogAction("继续分析", resume), stop), resume)
-        AnalysisPanel.READY -> SingAlarmDialog(if (currentDefault == null) "《${name}》分析完成，设为此闹钟的铃声？"
-            else "《${name}》分析完成，设为默认铃声？",
-            listOf(DialogAction("使用这首歌", use), DialogAction("暂不使用", cancel)), cancel)
-        AnalysisPanel.FAILED -> SingAlarmDialog("分析失败：" + detail.ifBlank { "无法读取音频" },
-            listOf(DialogAction("重试", start), DialogAction("返回选歌", cancel)), cancel)
+        AnalysisPanel.HANDOFF -> SingAlarmDialog(
+            if (currentDefault == null) stringResource(R.string.analysis_handoff_alarm_message, name)
+            else stringResource(R.string.analysis_handoff_default_message, currentDefault, name),
+            listOf(
+                DialogAction(stringResource(R.string.analysis_handoff_confirm), handoff),
+                DialogAction(stringResource(R.string.analysis_handoff_stay), resume)
+            ),
+            resume
+        )
+        AnalysisPanel.CANCEL -> SingAlarmDialog(
+            stringResource(R.string.analysis_cancel_title),
+            listOf(DialogAction(stringResource(R.string.analysis_cancel_continue), resume), stop),
+            resume
+        )
+        AnalysisPanel.READY -> SingAlarmDialog(
+            if (currentDefault == null) stringResource(R.string.analysis_ready_alarm_title, name)
+            else stringResource(R.string.analysis_ready_default_title, name),
+            listOf(
+                DialogAction(stringResource(R.string.analysis_ready_use), use),
+                DialogAction(stringResource(R.string.analysis_ready_skip), cancel)
+            ),
+            cancel
+        )
+        AnalysisPanel.FAILED -> {
+            val resolvedDetail = TrackErrorCode.resolveMessage(ctx, detail.ifBlank { TrackErrorCode.READ_AUDIO_FAILED })
+            SingAlarmDialog(
+                stringResource(R.string.analysis_failed_title, resolvedDetail),
+                listOf(
+                    DialogAction(stringResource(R.string.common_retry), start),
+                    DialogAction(stringResource(R.string.analysis_failed_back), cancel)
+                ),
+                cancel
+            )
+        }
     }
 }

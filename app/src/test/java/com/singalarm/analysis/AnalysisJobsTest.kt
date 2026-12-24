@@ -7,6 +7,7 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 import java.nio.file.Files
 import com.singalarm.audio.MelodyTemplate
+import com.singalarm.data.TrackStatus
 
 class AnalysisJobsTest {
     @Test fun interruptedWriteCleanupPreservesPublishedTemplateAndSource() {
@@ -71,8 +72,8 @@ class AnalysisJobsTest {
             release.complete(Unit)
             joinAll(a, b)
             assertEquals(2, peak.get())
-            assertEquals("未分析", statuses.last())
-            assertFalse(statuses.contains("分析失败"))
+            assertEquals(TrackStatus.UNANALYZED, statuses.last())
+            assertFalse(statuses.contains(TrackStatus.FAILED))
             assertTrue(entered.tryReceive().isFailure)
         }
     }
@@ -94,16 +95,16 @@ class AnalysisJobsTest {
                 when (action) {
                     "cancel" -> queue.cancel(action)
                     "replace" -> queue.submit(action, true, { exists }, { state, _ -> states.add(state) }, {
-                        val publish: suspend () -> Unit = { states.add("就绪") }
+                        val publish: suspend () -> Unit = { states.add(TrackStatus.READY) }
                         publish
                     }).join()
                     "delete" -> queue.remove(action) { exists = false }
                 }
                 old.join()
                 assertFalse(states.contains("旧代次就绪"))
-                assertFalse(states.contains("分析失败"))
-                assertEquals(action == "cancel", states.contains("未分析"))
-                assertEquals(action == "replace", states.contains("就绪"))
+                assertFalse(states.contains(TrackStatus.FAILED))
+                assertEquals(action == "cancel", states.contains(TrackStatus.UNANALYZED))
+                assertEquals(action == "replace", states.contains(TrackStatus.READY))
             }
         }
     }
