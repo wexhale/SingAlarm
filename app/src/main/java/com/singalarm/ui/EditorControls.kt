@@ -77,10 +77,12 @@ internal fun LabelPage(draft: Alarm, update: (Alarm) -> Unit, close: () -> Unit)
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(ProtoBackground)) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                SmoothIconButton(close) { Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), tint = NormalIconTint) }
+                SmoothIconButton(close) {
+                    Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
+                }
                 Text(stringResource(R.string.editor_label_title), Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 SmoothIconButton({ target = ""; input = ""; mode = LabelEditMode.ADD }, accent = true) {
-                    Icon(SingAlarmIcons.Add, stringResource(R.string.label_add_cd), tint = NormalIconTint)
+                    Icon(SingAlarmIcons.Add, stringResource(R.string.label_add_cd), Modifier.size(SingAlarmIconSize.TopBarAction), tint = NormalIconTint)
                 }
             }
             HorizontalDivider(color = Color(theme.border))
@@ -141,7 +143,9 @@ internal fun TimingSheet(draft: Alarm, snooze: Boolean, apply: (Alarm) -> Unit, 
             )
             Column(Modifier.fillMaxWidth().background(Color(theme.card), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).padding(bottom = 20.dp)) {
                 Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmoothIconButton(close) { Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), tint = NormalIconTint) }
+                    SmoothIconButton(close) {
+                        Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
+                    }
                     Text(
                         stringResource(if (snooze) R.string.editor_snooze_label else R.string.editor_ring_duration_label),
                         Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold

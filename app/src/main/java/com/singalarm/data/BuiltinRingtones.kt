@@ -2,10 +2,13 @@ package com.singalarm.data
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.net.Uri
 import androidx.annotation.RawRes
 import androidx.annotation.StringRes
+import androidx.room.withTransaction
 import com.singalarm.R
 import com.singalarm.audio.MelodyTemplate
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -17,6 +20,14 @@ const val BUILTIN_XUANJI_URI = "${BUILTIN_RING_PREFIX}xuanji"
 const val BUILTIN_XINGBU_URI = "${BUILTIN_RING_PREFIX}xingbu"
 const val DEFAULT_BUILTIN_RING_URI = BUILTIN_XUPAI_URI
 const val BUILTIN_ARTIST_LABEL = "BUILTIN"
+
+internal const val LEGACY_PRACTICE_TRACK_FILE_NAME = "singalarm-practice.wav"
+private const val LEGACY_PRACTICE_CLEANED_KEY = "legacyPracticeCleaned"
+
+internal fun isLegacyPracticeUri(uri: String): Boolean = uri.endsWith("/$LEGACY_PRACTICE_TRACK_FILE_NAME")
+
+internal fun Alarm.migrateLegacyPracticeRingtone(): Alarm? =
+    if (isLegacyPracticeUri(ringUri)) copy(ringUri = BUILTIN_XUPAI_URI, revision = revision + 1) else null
 
 data class BuiltinRingtone(
     val uri: String,
@@ -139,5 +150,73 @@ object BuiltinRingtones {
                 }
             }
         }
+    }
+
+    suspend fun migrateLegacyPracticeTrack(context: Context) {
+        val prefs = Prefs.shared(context)
+        if (prefs.getBoolean(LEGACY_PRACTICE_CLEANED_KEY, false)) return
+
+        val store = Store.get(context)
+        val dao = store.dao()
+        val legacyFile = File(context.filesDir, LEGACY_PRACTICE_TRACK_FILE_NAME)
+        val legacyUri = Uri.fromFile(legacyFile).toString()
+
+        val practiceTrackUris = dao.tracks().first()
+            .map { it.uri }
+            .filter(::isLegacyPracticeUri)
+        val migratedAlarms = mutableListOf<Alarm>()
+
+        store.withTransaction {
+            for (alarm in dao.alarms()) {
+                alarm.migrateLegacyPracticeRingtone()?.let { migrated ->
+                    dao.putAlarm(migrated)
+                    dao.markSync(ScheduleSync(migrated.id, migrated.revision))
+                    migratedAlarms += migrated
+                }
+            }
+            for (pending in dao.pendingRingtones()) {
+                if (isLegacyPracticeUri(pending.targetUri) || isLegacyPracticeUri(pending.previousUri)) {
+                    dao.clearPending(pending.alarmId)
+                }
+            }
+            for (uri in dao.libraryRequests().filter(::isLegacyPracticeUri)) {
+                dao.clearLibrary(uri)
+            }
+            for (uri in practiceTrackUris) {
+                dao.deleteTrack(uri)
+            }
+        }
+
+        if (migratedAlarms.isNotEmpty()) {
+            val repository = AlarmRepository(context)
+            for (alarm in migratedAlarms) {
+                repository.synchronize(alarm)
+            }
+        }
+
+        val allPracticeUris = buildSet {
+            add(legacyUri)
+            addAll(practiceTrackUris)
+            prefs.getString("ringUri", "")?.takeIf(::isLegacyPracticeUri)?.let(::add)
+            prefs.getString("defaultAnalysisUri", "")?.takeIf(::isLegacyPracticeUri)?.let(::add)
+        }
+        for (uri in allPracticeUris) {
+            runCatching { deleteLibraryFile(Prefs.template(context, uri)) }
+        }
+        runCatching { deleteLibraryFile(legacyFile) }
+        runCatching {
+            context.filesDir.listFiles { file ->
+                file.isFile && file.name.startsWith("practice-") && file.name.endsWith(".wav")
+            }?.forEach { it.delete() }
+        }
+
+        val editor = prefs.edit().putBoolean(LEGACY_PRACTICE_CLEANED_KEY, true)
+        if (isLegacyPracticeUri(prefs.getString("ringUri", "").orEmpty())) {
+            editor.putString("ringUri", "")
+        }
+        if (isLegacyPracticeUri(prefs.getString("defaultAnalysisUri", "").orEmpty())) {
+            editor.remove("defaultAnalysisId").remove("defaultAnalysisUri")
+        }
+        editor.commit()
     }
 }

@@ -73,7 +73,9 @@ internal fun AppHeader(
     if (page == AppPage.PREVIEW) {
         Row(Modifier.fillMaxWidth().background(Color(0xff0e1414)).height(60.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            SmoothIconButton(onClick = onBack) { Icon(SingAlarmIcons.ChevronLeft, backCd, tint = Color.White) }
+            SmoothIconButton(onClick = onBack) {
+                Icon(SingAlarmIcons.ChevronLeft, backCd, Modifier.size(SingAlarmIconSize.TopBarBack), tint = Color.White)
+            }
             Text(title, color = Color(0xffedf4f1), fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
         HorizontalDivider(color = Color(0xff34403d))
@@ -86,7 +88,7 @@ internal fun AppHeader(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             SmoothIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                Icon(SingAlarmIcons.ChevronLeft, backCd, tint = NormalIconTint)
+                Icon(SingAlarmIcons.ChevronLeft, backCd, Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
             }
             Text(title, color = foreground, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
@@ -113,7 +115,7 @@ internal fun AppHeader(
     } else {
         Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp)) {
             SmoothIconButton(onClick = onBack, Modifier.align(Alignment.CenterStart).size(44.dp)) {
-                Icon(SingAlarmIcons.ChevronLeft, backCd, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
+                Icon(SingAlarmIcons.ChevronLeft, backCd, Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
             }
             Text(title, Modifier.align(Alignment.CenterStart).padding(start = 58.dp),
                 color = foreground, fontWeight = FontWeight.Bold, fontSize = 23.sp)
@@ -474,7 +476,7 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                         imageVector = SingAlarmIcons.HourglassEmpty,
                         contentDescription = null,
                         modifier = Modifier
-                            .size(SingAlarmIconSize.Small)
+                            .size(SingAlarmIconSize.Medium)
                             .alignBy { (it.measuredHeight * (20.675f / 24f)).roundToInt() },
                         tint = ProtoAccent
                     )
@@ -494,7 +496,7 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                     Icon(
                         imageVector = SingAlarmIcons.AlarmOff,
                         contentDescription = stringResource(R.string.home_no_enabled_alarms_cd),
-                        modifier = Modifier.size(SingAlarmIconSize.Small),
+                        modifier = Modifier.size(SingAlarmIconSize.Medium),
                         tint = muted.copy(alpha = 0.65f)
                     )
                 }
@@ -609,14 +611,14 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                                 Icon(
                                     imageVector = SingAlarmIcons.VolumeOff,
                                     contentDescription = stringResource(R.string.home_silent),
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(SingAlarmIconSize.Small),
                                     tint = muted
                                 )
                             } else {
                                 Icon(
                                     imageVector = if (a.singing) SingAlarmIcons.Mic else SingAlarmIcons.MusicNote,
                                     contentDescription = stringResource(if (a.singing) R.string.home_singing_alarm else R.string.home_normal_alarm),
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(SingAlarmIconSize.Small),
                                     tint = soundTint
                                 )
                                 if (songLabel.isNotBlank()) {

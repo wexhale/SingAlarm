@@ -141,7 +141,6 @@ class AlarmSoundAndRingTest {
         assertFalse(needsCustomSongTitleLookup(""))
         assertFalse(needsCustomSongTitleLookup(SILENT_RING_URI))
         assertFalse(needsCustomSongTitleLookup(BUILTIN_XUPAI_URI))
-        assertFalse(needsCustomSongTitleLookup("file:///files/${PracticeTrack.FILE_NAME}"))
         assertTrue(needsCustomSongTitleLookup(song))
 
         assertEquals("千_20210219085959", selectRingSongTitle("千_20210219085959", "元数据标题", "自定义铃声"))

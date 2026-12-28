@@ -44,6 +44,7 @@ internal enum class AppPage(@StringRes val titleRes: Int) {
     PERMISSIONS(R.string.page_permissions),
     ABOUT(R.string.about_header_title),
     ABOUT_DOC(R.string.about_header_title),
+    DIAGNOSTICS(R.string.page_diagnostics),
     RING_CALENDAR(R.string.page_ring_calendar)
 }
 
@@ -103,7 +104,7 @@ internal fun Choice(name: String, value: String = "", click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f)); Text(value, color = MaterialTheme.colorScheme.primary)
-        Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Medium), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -118,8 +119,11 @@ fun AlarmApp(foregroundEntry: Int) {
     val ctx = LocalContext.current
     var recovered by remember(ctx) { mutableStateOf(false) }
     LaunchedEffect(ctx) {
-        ScheduleCoordinator.serial { LibraryDeletion(ctx).replay() }
-        BuiltinRingtones.ensureSeeded(ctx, Store.get(ctx).dao())
+        ScheduleCoordinator.serial {
+            LibraryDeletion(ctx).replay()
+            BuiltinRingtones.ensureSeeded(ctx, Store.get(ctx).dao())
+            BuiltinRingtones.migrateLegacyPracticeTrack(ctx)
+        }
         recovered = true
     }
     if (!recovered) return
@@ -276,19 +280,6 @@ fun AlarmApp(foregroundEntry: Int) {
             }
         }
     }
-    LaunchedEffect(Unit) {
-        if (!prefs.getBoolean("practiceInstalled", false)) {
-            val practice = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PracticeTrack.create(ctx) }
-            dao.addTrack(practice)
-            prefs.edit().putBoolean("practiceInstalled", true).apply()
-            if (!prefs.contains("ringUri")) {
-                coordinator.startDefault(practice.uri)
-                coordinator.defaultRequest.value?.takeIf { it.uri == practice.uri }?.let {
-                    coordinator.backgroundDefault(it.id)
-                }
-            }
-        }
-    }
     LaunchedEffect(coordinator) { coordinator.recover() }
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
     var candidate by rememberSaveable { mutableStateOf<Alarm?>(null) }
@@ -377,7 +368,7 @@ fun AlarmApp(foregroundEntry: Int) {
                 aboutDocument = null
                 AppPage.ABOUT
             }
-            AppPage.PREVIEW, AppPage.PERMISSIONS, AppPage.ABOUT -> AppPage.SETTINGS
+            AppPage.PREVIEW, AppPage.PERMISSIONS, AppPage.ABOUT, AppPage.DIAGNOSTICS -> AppPage.SETTINGS
             AppPage.RING_CALENDAR -> AppPage.REPEAT
             else -> if (draft.id == 0L) AppPage.ADD_ALARM else AppPage.EDIT_ALARM
         }
@@ -421,9 +412,11 @@ fun AlarmApp(foregroundEntry: Int) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewportWidth = maxWidth
             val viewportHeight = maxHeight
-            key(page, aboutDocument) { Column(Modifier.fillMaxSize()
+            key(page, aboutDocument) {
+                val pageScrollState = rememberScrollState()
+                Column(Modifier.fillMaxSize()
                 .then(if (page == AppPage.LIBRARY) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(theme.gradientStart), Color(theme.gradientMiddle), Color(theme.gradientEnd)))) else Modifier)
-                .then(if (page == AppPage.LIBRARY || isAboutDoc) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .then(if (page == AppPage.LIBRARY || isAboutDoc) Modifier else Modifier.verticalScroll(pageScrollState))
                 .padding(horizontal = if (root || editorPage) side else if (page == AppPage.PREVIEW || page == AppPage.LIBRARY || isAboutDoc) 0.dp else if (headerPage == AppPage.PERMISSIONS) 15.dp else 24.dp)
                 .padding(top = if (root || editorPage || page == AppPage.PREVIEW || page == AppPage.LIBRARY || isAboutDoc) 0.dp else if (headerPage == AppPage.PERMISSIONS) 14.dp else 20.dp)) {
                 when (page) {
@@ -494,9 +487,13 @@ fun AlarmApp(foregroundEntry: Int) {
                         RingActivity.preview(ctx, Alarm(ringUri = effectiveDefaultUri, singing = singing, targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)), settingsBars = true)
                     }
                     AppPage.FIRST_PERMISSION, AppPage.PERMISSIONS -> {
-                        Permissions(firstLaunch = permissionGuide)
+                        Permissions(
+                            firstLaunch = permissionGuide,
+                            onOpenDiagnostics = { page = AppPage.DIAGNOSTICS }
+                        )
                         if (permissionGuide) SmoothTextButton(onClick = { back() }) { Text(stringResource(R.string.perm_enter_alarms)) }
                     }
+                    AppPage.DIAGNOSTICS -> DiagnosticLogScreen()
                     AppPage.ABOUT -> AboutScreen { doc ->
                         aboutDocument = doc
                         page = AppPage.ABOUT_DOC

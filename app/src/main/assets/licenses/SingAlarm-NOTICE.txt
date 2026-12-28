@@ -104,12 +104,8 @@ the full Apache License 2.0 text are bundled inside the application at
   copyright notice and license text preserved.
 
 ================================================================================
-4. Built-in Practice Audio and Regression Test Audio
+4. Regression Test Audio
 ================================================================================
-
-- Built-in Practice Track (`app/src/main/java/com/singalarm/data/PracticeTrack.kt`):
-  Procedurally synthesized in code at runtime using simple harmonic sine waves.
-  No external third-party audio recording is bundled.
 
 - Audio Algorithm Test Fixtures (`app/src/test/resources/APP-007/audio.zip`,
   `app/src/test/resources/APP-021/audio.zip`,

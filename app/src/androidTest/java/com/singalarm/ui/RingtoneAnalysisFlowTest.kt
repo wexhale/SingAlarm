@@ -1,7 +1,7 @@
 package com.singalarm.ui
 
 import android.content.Intent
-import android.content.ContextWrapper
+import android.net.Uri
 import android.os.SystemClock
 import android.test.InstrumentationTestCase
 import android.view.accessibility.AccessibilityNodeInfo
@@ -10,13 +10,16 @@ import com.singalarm.MainActivity
 import com.singalarm.analysis.RingtoneAnalysisCoordinator
 import com.singalarm.data.Alarm
 import com.singalarm.data.PendingRingtone
-import com.singalarm.data.PracticeTrack
 import com.singalarm.data.Prefs
 import com.singalarm.data.Store
 import com.singalarm.data.Track
 import kotlinx.coroutines.runBlocking
-import java.util.UUID
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.UUID
+import kotlin.math.pow
+import kotlin.math.sin
 
 @Suppress("DEPRECATION")
 class RingtoneAnalysisFlowTest : InstrumentationTestCase() {
@@ -126,9 +129,7 @@ class RingtoneAnalysisFlowTest : InstrumentationTestCase() {
         val original = Track("file:///original-$prefix", "00 K03 原铃声", "就绪", durationMs = 1000)
         val missing = Track("file:///missing-$prefix", "00 K03 失败样例", "未分析", durationMs = 1000)
         val directory = File(ctx.cacheDir, prefix).apply { mkdirs() }
-        val generated = PracticeTrack.create(object : ContextWrapper(ctx) {
-            override fun getFilesDir(): File = directory
-        }).copy(name = "01 K03 旋律样例", status = "未分析")
+        val generated = createSyntheticTestTrack(directory, "01 K03 旋律样例")
         runBlocking { dao.putTrack(original); dao.putTrack(missing); dao.putTrack(generated) }
         prefs.edit().putBoolean("practiceInstalled", true).putBoolean("permissionGuideShown", true)
             .putString("ringUri", original.uri).commit()
@@ -170,5 +171,28 @@ class RingtoneAnalysisFlowTest : InstrumentationTestCase() {
             }
             restore.commit()
         }
+    }
+
+    private fun createSyntheticTestTrack(directory: File, name: String): Track {
+        val destination = File(directory, "test-melody.wav")
+        val notes = intArrayOf(57, 60, 62, 64, 62, 60, 57, 55, 57, 62, 65, 64, 62, 59, 55, 57)
+        val rate = 16000
+        val beat = rate * 3 / 4
+        val dataSize = notes.size * beat * 2
+        val wav = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(dataSize + 36).put("WAVEfmt ".toByteArray())
+        wav.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2)
+            .putShort(2).putShort(16).put("data".toByteArray()).putInt(dataSize)
+        for (note in notes) {
+            val frequency = 440 * 2.0.pow((note - 69) / 12.0)
+            for (sample in 0 until beat) {
+                val phase = 2 * Math.PI * sample * frequency / rate
+                val envelope = minOf(1.0, sample / 400.0, (beat - sample) / 1100.0)
+                val tone = sin(phase) + 0.24 * sin(2 * phase) + 0.09 * sin(3 * phase)
+                wav.putShort((8000 * envelope * tone).toInt().toShort())
+            }
+        }
+        destination.writeBytes(wav.array())
+        return Track(Uri.fromFile(destination).toString(), name, "未分析", durationMs = 12000)
     }
 }

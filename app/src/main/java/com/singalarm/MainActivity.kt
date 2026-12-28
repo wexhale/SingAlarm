@@ -38,6 +38,8 @@ import com.singalarm.data.Prefs
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.singalarm.system.AlarmScheduler
+import com.singalarm.system.DiagnosticLevel
+import com.singalarm.system.DiagnosticLog
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -150,6 +152,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticLog.installCrashHandler(applicationContext)
         AppLanguage.refreshNotificationChannels(this)
         themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         refreshTheme()
@@ -163,7 +166,13 @@ class MainActivity : ComponentActivity() {
             it.remove()
             splashGone = true
         }
-        if (savedInstanceState == null) foregroundEntry++
+        if (savedInstanceState == null) {
+            foregroundEntry++
+            DiagnosticLog.record(
+                this, DiagnosticLevel.INFO, "app", "main_on_create",
+                mapOf("desktop" to desktop, "cold" to coldMain)
+            )
+        }
         setContent {
             val palette = themeChoice.scheme
             val smoothIndication = remember(themeChoice) {

@@ -1,7 +1,19 @@
 package com.singalarm.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -49,27 +62,36 @@ internal fun formatEditorDurationSeconds(seconds: Int): String = "${seconds}\""
 private fun EditorDurationRing(
     seconds: Int,
     progress: Float,
-    enabled: Boolean
+    enabled: Boolean,
+    breathPhase: Float,
+    breathWeight: Float
 ) {
     val theme = LocalAppTheme.current
-    val trackColor = remember(theme) { Color(theme.border).copy(alpha = 0.72f) }
-    val ringColor by animateColorAsState(
-        targetValue = if (enabled) Color(theme.accent) else Color(theme.muted).copy(alpha = 0.55f),
-        animationSpec = SmoothMotion.colorSpec(),
-        label = "editorDurationRingArc"
+    val accentColor = Color(theme.accent)
+    val borderColor = Color(theme.border)
+
+    val activeWeight by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0f,
+        animationSpec = SmoothMotion.floatSpec(),
+        label = "editorDurationRingActive"
     )
-    val labelColor by animateColorAsState(
-        targetValue = if (enabled) Color(theme.accent) else Color(theme.muted),
-        animationSpec = SmoothMotion.colorSpec(),
-        label = "editorDurationRingText"
+    val idleTrackColor = lerp(
+        borderColor.copy(alpha = 0.58f),
+        accentColor.copy(alpha = 0.44f),
+        breathPhase
+    )
+    val trackColor = lerp(
+        borderColor.copy(alpha = 0.65f),
+        idleTrackColor,
+        breathWeight
     )
 
     Box(
-        modifier = Modifier.size(38.dp),
+        modifier = Modifier.size(32.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 2.8.dp.toPx()
+            val strokeWidth = 1.8.dp.toPx()
             val inset = strokeWidth / 2f
             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
             val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
@@ -82,27 +104,32 @@ private fun EditorDurationRing(
                 size = arcSize,
                 style = stroke
             )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = stroke
+            val sweep = 360f * progress.coerceIn(0f, 1f) * activeWeight
+            if (sweep > 0.5f) {
+                drawArc(
+                    color = accentColor.copy(alpha = activeWeight),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = stroke
+                )
+            }
+        }
+        if (activeWeight > 0.01f) {
+            Text(
+                text = formatEditorDurationSeconds(seconds),
+                color = accentColor.copy(alpha = activeWeight),
+                style = TextStyle(
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1
             )
         }
-        Text(
-            text = formatEditorDurationSeconds(seconds),
-            color = labelColor,
-            style = TextStyle(
-                fontSize = 11.5.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum"
-            ),
-            maxLines = 1
-        )
     }
 }
 
@@ -111,7 +138,9 @@ private fun EditorIconSlot(
     icon: ImageVector,
     accent: Boolean = false,
     mutedState: Boolean = false,
-    interactive: Boolean = false
+    interactive: Boolean = false,
+    breathPhase: Float = 0f,
+    breathWeight: Float = 0f
 ) {
     val theme = LocalAppTheme.current
     val accentColor = Color(theme.accent)
@@ -119,7 +148,7 @@ private fun EditorIconSlot(
     val mutedColor = Color(theme.muted)
     val normalColor = NormalIconTint
 
-    val bg by animateColorAsState(
+    val steadyBg by animateColorAsState(
         targetValue = when {
             accent -> accentColor.copy(alpha = 0.14f)
             interactive && !mutedState -> accentColor.copy(alpha = 0.16f)
@@ -129,7 +158,7 @@ private fun EditorIconSlot(
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotBg"
     )
-    val stroke by animateColorAsState(
+    val steadyStroke by animateColorAsState(
         targetValue = when {
             accent -> accentColor.copy(alpha = 0.34f)
             interactive && !mutedState -> accentColor.copy(alpha = 0.52f)
@@ -139,7 +168,7 @@ private fun EditorIconSlot(
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotBorder"
     )
-    val tint by animateColorAsState(
+    val steadyTint by animateColorAsState(
         targetValue = when {
             accent -> accentColor
             interactive && !mutedState -> accentColor
@@ -149,6 +178,12 @@ private fun EditorIconSlot(
         animationSpec = SmoothMotion.colorSpec(),
         label = "editorIconSlotTint"
     )
+    val breathBg = lerp(borderColor.copy(alpha = 0.45f), accentColor.copy(alpha = 0.11f), breathPhase)
+    val breathStroke = lerp(borderColor.copy(alpha = 0.30f), accentColor.copy(alpha = 0.30f), breathPhase)
+    val breathTint = lerp(mutedColor.copy(alpha = 0.85f), accentColor.copy(alpha = 0.72f), breathPhase)
+    val bg = lerp(steadyBg, breathBg, breathWeight)
+    val stroke = lerp(steadyStroke, breathStroke, breathWeight)
+    val tint = lerp(steadyTint, breathTint, breathWeight)
     val borderWidth = if (interactive) 1.25.dp else 1.dp
 
     Box(
@@ -156,7 +191,7 @@ private fun EditorIconSlot(
             .size(38.dp)
             .alpha(
                 when {
-                    accent -> 1f
+                    accent || breathWeight > 0.001f -> 1f
                     interactive && mutedState -> 0.88f
                     mutedState -> 0.62f
                     else -> 1f
@@ -224,7 +259,7 @@ private fun EditorPropertyRow(
         Icon(
             imageVector = SingAlarmIcons.ChevronRight,
             contentDescription = null,
-            modifier = Modifier.size(SingAlarmIconSize.Small),
+            modifier = Modifier.size(SingAlarmIconSize.Medium),
             tint = Color(theme.muted).copy(alpha = 0.70f)
         )
     }
@@ -255,7 +290,9 @@ internal fun Editor(
             hour = a.hour,
             minute = a.minute,
             onTimeChange = { h, m ->
-                if (h != a.hour || m != a.minute) update(a.copy(hour = h, minute = m))
+                if (h != a.hour || m != a.minute) {
+                    update(a.copy(hour = h, minute = m))
+                }
             },
             modifier = Modifier.padding(bottom = 74.dp)
         )
@@ -400,7 +437,7 @@ internal fun Editor(
                     Icon(
                         imageVector = SingAlarmIcons.ChevronRight,
                         contentDescription = null,
-                        modifier = Modifier.size(SingAlarmIconSize.Small),
+                        modifier = Modifier.size(SingAlarmIconSize.Medium),
                         tint = Color(theme.muted).copy(alpha = 0.70f)
                     )
                 }
@@ -514,8 +551,29 @@ internal fun Editor(
             }
         }
 
+        val singingBreathWeight by animateFloatAsState(
+            targetValue = if (!a.singing) 1f else 0f,
+            animationSpec = SmoothMotion.floatSpec(),
+            label = "editorSingingBreathWeight"
+        )
+        val singingBreathPhase = if (!a.singing || singingBreathWeight > 0.001f) {
+            val transition = rememberInfiniteTransition(label = "editorSingingBreath")
+            val phase by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "editorSingingBreathPhase"
+            )
+            phase
+        } else {
+            0f
+        }
+
         Column(
-            modifier = singingCardModifier.padding(bottom = 12.dp)
+            modifier = singingCardModifier
         ) {
             val singingCd = stringResource(R.string.home_singing_alarm)
             Row(
@@ -541,36 +599,42 @@ internal fun Editor(
                 EditorIconSlot(
                     icon = SingAlarmIcons.Mic,
                     accent = a.singing,
-                    mutedState = !a.singing
+                    breathPhase = singingBreathPhase,
+                    breathWeight = singingBreathWeight
                 )
                 Spacer(Modifier.weight(1f))
                 EditorDurationRing(
                     seconds = clampedTarget,
                     progress = durationProgress,
-                    enabled = a.singing
-                )
-                Spacer(Modifier.width(12.dp))
-                SingSwitch(
-                    checked = a.singing,
-                    onCheckedChange = null,
-                    width = 46.dp,
-                    height = 26.dp
+                    enabled = a.singing,
+                    breathPhase = singingBreathPhase,
+                    breathWeight = singingBreathWeight
                 )
             }
-            Box(modifier = Modifier.padding(horizontal = 14.dp)) {
-                DurationWaveformSlider(
-                    seconds = clampedTarget,
-                    animTime = durationAnimTime,
-                    accent = sliderAccent,
-                    offTrack = offTrack,
-                    outline = borderColor,
-                    foreground = sliderThumbFill,
-                    enabled = a.singing,
-                    contentDescription = stringResource(R.string.editor_effective_singing_duration_cd),
-                    onSecondsChange = { next ->
-                        if (a.singing && next != a.targetSeconds) update(a.copy(targetSeconds = next))
-                    }
-                )
+            AnimatedVisibility(
+                visible = a.singing,
+                enter = fadeIn(SmoothMotion.floatSpec()) + expandVertically(),
+                exit = fadeOut(SmoothMotion.floatSpec()) + shrinkVertically()
+            ) {
+                Box(
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                ) {
+                    DurationWaveformSlider(
+                        seconds = clampedTarget,
+                        animTime = durationAnimTime,
+                        accent = sliderAccent,
+                        offTrack = offTrack,
+                        outline = borderColor,
+                        foreground = sliderThumbFill,
+                        enabled = a.singing,
+                        contentDescription = stringResource(R.string.editor_effective_singing_duration_cd),
+                        onSecondsChange = { next ->
+                            if (a.singing && next != a.targetSeconds) {
+                                update(a.copy(targetSeconds = next))
+                            }
+                        }
+                    )
+                }
             }
         }
 

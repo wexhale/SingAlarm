@@ -164,7 +164,7 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
         item(label, icon, Modifier.clickable(onClick = click), labelContentDescription) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 trailingExtra?.invoke()
-                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Medium), tint = muted)
             }
         }
     }
@@ -220,12 +220,8 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
     Spacer(Modifier.height(8.dp))
     card {
         val themeSweep = LocalThemeSweepController.current
-        var sweepStyle by rememberSaveable { mutableStateOf(ThemeSweepStyle.BEAM_GRID) }
-        var sweepBidirectional by rememberSaveable { mutableStateOf(true) }
-        var sweepDurationMs by rememberSaveable { mutableStateOf(550) }
-        fun triggerThemeSwitch(target: AppTheme, style: ThemeSweepStyle = sweepStyle, bidirectional: Boolean = sweepBidirectional, durationMs: Int = sweepDurationMs) {
-            val config = ThemeSweepConfig(style = style, bidirectional = bidirectional, durationMs = durationMs)
-            if (themeSweep != null) themeSweep.switchTheme(target, config)
+        fun triggerThemeSwitch(target: AppTheme) {
+            if (themeSweep != null) themeSweep.switchTheme(target)
             else Prefs.dpSettings(ctx).edit().putString(AppTheme.KEY, target.id).apply()
         }
         item(stringResource(R.string.settings_theme), SingAlarmIcons.Palette, Modifier, labelContentDescription = stringResource(R.string.settings_theme_cd)) {
@@ -245,28 +241,6 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
                 }
             }
         }
-        // TODO(temp-preview): remove temporary theme sweep preview controls once final style & timing are chosen
-        ThemeSweepTempPreviewBar(
-            selectedStyle = sweepStyle,
-            bidirectional = sweepBidirectional,
-            durationMs = sweepDurationMs,
-            horizontalPadding = rowPadding,
-            onPreviewStyle = { style ->
-                sweepStyle = style
-                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
-                triggerThemeSwitch(nextTheme, style = style)
-            },
-            onToggleDirection = {
-                sweepBidirectional = !sweepBidirectional
-                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
-                triggerThemeSwitch(nextTheme, bidirectional = sweepBidirectional)
-            },
-            onToggleDuration = {
-                sweepDurationMs = if (sweepDurationMs == 550) 780 else 550
-                val nextTheme = if (theme == AppTheme.Midnight) AppTheme.Graphite else AppTheme.Midnight
-                triggerThemeSwitch(nextTheme, durationMs = sweepDurationMs)
-            }
-        )
         divider()
         val currentLanguageLabel = currentLanguage.label(ctx)
         link(
@@ -326,7 +300,7 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (animationEnabled) {
-                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = accent)
+                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
                 }
             }
             SingSwitch(
@@ -400,6 +374,8 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
                 }
             }
         ) { open(AppPage.PERMISSIONS) }
+        divider()
+        link(stringResource(R.string.settings_diagnostics), SingAlarmIcons.ErrorOutline, labelContentDescription = stringResource(R.string.page_diagnostics)) { open(AppPage.DIAGNOSTICS) }
         divider()
         link(stringResource(R.string.settings_about), SingAlarmIcons.Info, labelContentDescription = stringResource(R.string.about_header_title)) { open(AppPage.ABOUT) }
     }
@@ -482,7 +458,7 @@ private fun LanguagePickerDialog(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         )
                         if (selected) {
-                            Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Small), tint = accent)
+                            Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
                         }
                     }
                 }
@@ -495,80 +471,6 @@ private fun LanguagePickerDialog(
             ) {
                 Text(stringResource(R.string.common_cancel), color = muted, fontSize = 16.sp)
             }
-        }
-    }
-}
-
-@Composable
-private fun ThemeSweepTempPreviewBar(
-    selectedStyle: ThemeSweepStyle,
-    bidirectional: Boolean,
-    durationMs: Int,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
-    onPreviewStyle: (ThemeSweepStyle) -> Unit,
-    onToggleDirection: () -> Unit,
-    onToggleDuration: () -> Unit
-) {
-    val theme = LocalAppTheme.current
-    val accent = MaterialTheme.colorScheme.primary
-    val border = Color(theme.border)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val pillShape = RoundedCornerShape(10.dp)
-
-    @Composable
-    fun previewChip(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-        Box(
-            modifier = modifier
-                .height(32.dp)
-                .clip(pillShape)
-                .background(if (active) accent.copy(alpha = 0.16f) else Color(theme.background))
-                .border(1.dp, if (active) accent.copy(alpha = 0.55f) else border, pillShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = rememberSmoothIndication(accent = active),
-                    role = Role.Button,
-                    onClick = onClick
-                )
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                label,
-                color = if (active) accent else muted,
-                fontSize = 12.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = horizontalPadding, end = horizontalPadding, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            previewChip("光刃网格", selectedStyle == ThemeSweepStyle.BEAM_GRID, Modifier.weight(1f)) {
-                onPreviewStyle(ThemeSweepStyle.BEAM_GRID)
-            }
-            previewChip("赛博声波", selectedStyle == ThemeSweepStyle.CYBER_WAVE, Modifier.weight(1f)) {
-                onPreviewStyle(ThemeSweepStyle.CYBER_WAVE)
-            }
-            previewChip("极简光幕", selectedStyle == ThemeSweepStyle.MINIMAL_GLOW, Modifier.weight(1f)) {
-                onPreviewStyle(ThemeSweepStyle.MINIMAL_GLOW)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            previewChip(if (bidirectional) "方向：双向交替" else "方向：固定单向", bidirectional, Modifier.weight(1f), onToggleDirection)
-            previewChip("时长：${durationMs}ms", durationMs == 550, Modifier.weight(1f), onToggleDuration)
         }
     }
 }
@@ -913,7 +815,7 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
                 Icon(SingAlarmIcons.Mic, null, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
             }
             Text(stringResource(R.string.settings_section_recognition), Modifier.weight(1f), color = foreground, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
-            Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+            Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Medium), tint = muted)
         }
         val statsShape = RoundedCornerShape(14.dp)
         Row(
@@ -938,7 +840,7 @@ private fun RecognitionCard(duration: Int, settings: SingingSettings, open: () -
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, null, Modifier.size(SingAlarmIconSize.Small), tint = NormalIconTint)
+                        Icon(icon, null, Modifier.size(SingAlarmIconSize.Medium), tint = NormalIconTint)
                         Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 value,
@@ -1063,7 +965,7 @@ private fun permissionStatuses(refresh: Int = 0): Map<PermissionKey, PermissionS
 }
 
 @Composable
-internal fun Permissions(firstLaunch: Boolean) {
+internal fun Permissions(firstLaunch: Boolean, onOpenDiagnostics: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     val activity = ctx as com.singalarm.MainActivity
@@ -1212,6 +1114,25 @@ internal fun Permissions(firstLaunch: Boolean) {
             Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
         }
     }
+    if (onOpenDiagnostics != null) {
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClick = onOpenDiagnostics)
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                Icon(SingAlarmIcons.ErrorOutline, null, Modifier.size(SingAlarmIconSize.Small), tint = NormalIconTint)
+                Text(stringResource(R.string.perm_diagnostics_shortcut), color = muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+            }
+        }
+    }
     Spacer(Modifier.height(20.dp))
 
     when (activeDialog) {
@@ -1317,14 +1238,14 @@ private fun PermissionSummaryCard(
             ) {
                 Box(
                     Modifier
-                        .size(34.dp)
-                        .background(tint.copy(alpha = 0.12f), RoundedCornerShape(11.dp)),
+                        .size(40.dp)
+                        .background(tint.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         if (allReady) SingAlarmIcons.VerifiedUser else SingAlarmIcons.GppMaybe,
                         null,
-                        Modifier.size(SingAlarmIconSize.Medium),
+                        Modifier.size(SingAlarmIconSize.Large),
                         tint = tint
                     )
                 }
@@ -1355,14 +1276,14 @@ private fun PermissionSummaryCard(
             }
             Box(
                 Modifier
-                    .size(26.dp)
+                    .size(34.dp)
                     .background(tint.copy(alpha = 0.14f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (allReady) SingAlarmIcons.Check else SingAlarmIcons.ErrorOutline,
                     null,
-                    Modifier.size(SingAlarmIconSize.Small),
+                    Modifier.size(SingAlarmIconSize.Medium),
                     tint = tint
                 )
             }
@@ -1415,39 +1336,42 @@ private fun PermissionRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        when (visualState) {
-            PermissionVisualState.READY -> {
-                Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
-            }
-            PermissionVisualState.PENDING -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(SingAlarmIcons.ErrorOutline, null, Modifier.size(SingAlarmIconSize.Medium), tint = pending)
-                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            when (visualState) {
+                PermissionVisualState.READY -> {
+                    Icon(SingAlarmIcons.Check, null, Modifier.size(SingAlarmIconSize.Medium), tint = accent)
                 }
-            }
-            PermissionVisualState.OPTIONAL -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Canvas(Modifier.size(16.dp)) {
+                PermissionVisualState.PENDING -> {
+                    Icon(SingAlarmIcons.ErrorOutline, null, Modifier.size(SingAlarmIconSize.Medium), tint = pending)
+                }
+                PermissionVisualState.OPTIONAL -> {
+                    Canvas(Modifier.size(SingAlarmIconSize.Medium)) {
+                        val radius = size.minDimension * (8.2f / 24f)
+                        val strokeWidth = size.minDimension * (1.75f / 24f)
+                        val segment = (2f * kotlin.math.PI.toFloat() * radius) / 8f
+                        val dash = segment * 0.36f
                         drawCircle(
                             color = muted,
-                            radius = size.minDimension / 2f - 1.5.dp.toPx(),
+                            radius = radius,
                             style = Stroke(
-                                width = 1.6.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()))
+                                width = strokeWidth,
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, segment - dash))
                             )
                         )
                     }
-                    Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+                }
+                PermissionVisualState.MANUAL -> {
+                    Spacer(Modifier.size(SingAlarmIconSize.Medium))
                 }
             }
-            PermissionVisualState.MANUAL -> {
-                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Small), tint = muted)
+            if (visualState == PermissionVisualState.READY) {
+                Spacer(Modifier.size(SingAlarmIconSize.Medium))
+            } else {
+                Icon(SingAlarmIcons.ChevronRight, null, Modifier.size(SingAlarmIconSize.Medium), tint = muted)
             }
         }
     }

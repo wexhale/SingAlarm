@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,9 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -35,9 +34,9 @@ import com.singalarm.system.DateFormatting
 import com.singalarm.system.OccurrenceCalculator
 import java.time.Instant
 import java.time.LocalDate
-import java.time.Month
+import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.TextStyle as JavaTextStyle
+import java.util.Locale
 
 private val accent: Color @Composable get() = Color(LocalAppTheme.current.accent)
 private val surface: Color @Composable get() = Color(LocalAppTheme.current.card)
@@ -130,11 +129,32 @@ internal fun weekdaySlotForOffset(x: Float, widthPx: Int, count: Int = WEEKDAY_D
     return ((x / widthPx.toFloat()) * count).toInt().coerceIn(0, count - 1)
 }
 
-private enum class RepeatOverlay { INTERVAL, CALENDAR }
+internal fun buildSundayFirstMonthGrid(yearMonth: YearMonth): List<List<LocalDate?>> {
+    val firstDay = yearMonth.atDay(1)
+    val leadingBlanks = firstDay.dayOfWeek.value % 7
+    val totalDays = yearMonth.lengthOfMonth()
+    val cells = buildList<LocalDate?> {
+        repeat(leadingBlanks) { add(null) }
+        for (day in 1..totalDays) add(yearMonth.atDay(day))
+        while (size % 7 != 0) add(null)
+    }
+    return cells.chunked(7)
+}
+
+internal const val PREVIEW_CALENDAR_MAX_MONTH_OFFSET = 12
+
+internal fun ringDayBrightAlpha(ringRank: Int, totalRings: Int, isNext: Boolean): Float {
+    if (isNext) return 1.0f
+    if (totalRings <= 1) return 0.86f
+    val clamped = ringRank.coerceIn(0, totalRings - 1)
+    return 0.90f - 0.55f * (clamped.toFloat() / (totalRings - 1).toFloat())
+}
+
+internal fun ringDayUsesDarkText(@Suppress("UNUSED_PARAMETER") brightAlpha: Float): Boolean = true
 
 @Composable
 internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
-    var overlay by rememberSaveable { mutableStateOf<RepeatOverlay?>(null) }
+    var showIntervalDialog by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     val view = LocalView.current
     LaunchedEffect(view) { WheelTickPlayer.prepare(view.context) }
@@ -158,7 +178,8 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
         val onceText by animateColorAsState(if (onceSelected) accent else normal, SmoothMotion.colorSpec(), label = "repeatOnceText")
         val onceIcon by animateColorAsState(if (onceSelected) accent else NormalIconTint, SmoothMotion.colorSpec(), label = "repeatOnceIcon")
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
                 .background(onceBg)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -170,7 +191,7 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(SingAlarmIcons.RepeatOnce, null, Modifier.size(SingAlarmIconSize.Small), tint = onceIcon)
+            Icon(SingAlarmIcons.RepeatOnce, null, Modifier.size(SingAlarmIconSize.Large), tint = onceIcon)
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.repeat_once), Modifier.weight(1f), color = onceText)
             Text(if (onceSelected) "✓" else "", color = accent)
@@ -194,19 +215,10 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                     .heightIn(min = 48.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(SingAlarmIcons.RepeatWeekly, null, Modifier.size(SingAlarmIconSize.Small), tint = weeklyIcon)
+                Icon(SingAlarmIcons.RepeatWeekly, null, Modifier.size(SingAlarmIconSize.Large), tint = weeklyIcon)
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.repeat_weekly), Modifier.weight(1f), color = weeklyTitle)
-                if (weeklySelected) {
-                    Text(
-                        "${a.ruleText(ctx)}  ✓",
-                        Modifier.widthIn(max = 180.dp),
-                        color = accent,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(if (weeklySelected) "✓" else "", color = accent)
             }
             Row(
                 Modifier.fillMaxWidth()
@@ -289,7 +301,7 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                         Text(
                             dayShort,
                             color = chipText,
-                            fontSize = if (dayShort.length >= 3) 12.sp else 14.sp,
+                            fontSize = if (dayShort.length >= 3) 12.sp else 16.sp,
                             fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1,
                             softWrap = false
@@ -310,12 +322,12 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                     indication = rememberSmoothIndication(accent = intervalSelected)
                 ) {
                     emitOptionFeedback()
-                    overlay = RepeatOverlay.INTERVAL
+                    showIntervalDialog = true
                 }
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(SingAlarmIcons.RepeatInterval, null, Modifier.size(SingAlarmIconSize.Small), tint = intervalIcon)
+            Icon(SingAlarmIcons.RepeatInterval, null, Modifier.size(SingAlarmIconSize.Large), tint = intervalIcon)
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.repeat_every_n_days), Modifier.weight(1f), color = intervalText)
             Text(
@@ -323,14 +335,14 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                 color = accent
             )
         }
+        RingPreviewCalendar(a)
+        Spacer(Modifier.height(12.dp))
     }
-    when (overlay) {
-        RepeatOverlay.INTERVAL -> IntervalDialog(a.interval, { overlay = null }) { n ->
+    if (showIntervalDialog) {
+        IntervalDialog(a.interval, { showIntervalDialog = false }) { n ->
             update(a.copy(repeat = AlarmRepeat.INTERVAL_DAYS, interval = n, anchorDay = anchor))
-            overlay = RepeatOverlay.CALENDAR
+            showIntervalDialog = false
         }
-        RepeatOverlay.CALENDAR -> CalendarDialog(a) { overlay = null }
-        null -> Unit
     }
 }
 
@@ -351,7 +363,7 @@ private fun IntervalDialog(initial: Int, close: () -> Unit, apply: (Int) -> Unit
                 var selected by rememberSaveable { mutableIntStateOf(initial.coerceIn(range)) }
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     SmoothIconButton(close, Modifier.size(44.dp)) {
-                        Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.repeat_days_picker_back_cd), tint = NormalIconTint)
+                        Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.repeat_days_picker_back_cd), Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
                     }
                     Text(pickerTitle, Modifier.weight(1f).padding(start = 14.dp), color = normal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     val (intervalSpin, triggerIntervalApply) = rememberWindUpConfirm { apply(selected) }
@@ -385,9 +397,10 @@ private fun IntervalDialog(initial: Int, close: () -> Unit, apply: (Int) -> Unit
 }
 
 @Composable
-private fun CalendarDialog(alarm: Alarm, close: () -> Unit) {
+private fun RingPreviewCalendar(alarm: Alarm) {
     val theme = LocalAppTheme.current
     val ctx = LocalContext.current
+    val view = LocalView.current
     val locale = AppLanguage.effectiveLocale(ctx)
     val now by produceState(initialValue = Instant.now()) {
         while (true) {
@@ -397,79 +410,223 @@ private fun CalendarDialog(alarm: Alarm, close: () -> Unit) {
     }
     val zone = ZoneId.systemDefault()
     val today = now.atZone(zone).toLocalDate()
-    val calculator = remember(alarm, zone) {
-        OccurrenceCalculator(alarm.hour, alarm.minute, AlarmRepeat.INTERVAL_DAYS, alarm.weekdays,
-            alarm.interval, alarm.anchorDay, zone, alarm.skipAt)
+    val baseMonth = YearMonth.from(today)
+    val normalizedRepeat = AlarmRepeat.normalize(alarm.repeat)
+    val calculator = remember(alarm.hour, alarm.minute, normalizedRepeat, alarm.weekdays, alarm.interval, alarm.anchorDay, zone, alarm.skipAt) {
+        OccurrenceCalculator(
+            alarm.hour, alarm.minute, normalizedRepeat, alarm.weekdays,
+            alarm.interval, alarm.anchorDay, zone, alarm.skipAt
+        )
     }
     val after = now.toEpochMilli()
-    val next = Instant.ofEpochMilli(requireNotNull(calculator.next(after))).atZone(zone).toLocalDate()
-    val offset = next.toEpochDay() - today.toEpochDay()
-    val weeks = remember(today, offset) {
-        (0L..maxOf(30L, offset)).map(today::plusDays)
-            .groupBy { it.withDayOfMonth(1) to it.minusDays((it.dayOfWeek.value % 7).toLong()) }.values.toList()
+    val nextDate = remember(calculator, after, zone) {
+        calculator.next(after)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
     }
+    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
     var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
-    fun rings(date: LocalDate) = calculator.ringsOn(date, after)
-    val selected = selectedDay?.let(LocalDate::ofEpochDay) ?: next
+    LaunchedEffect(normalizedRepeat, alarm.weekdays, alarm.interval, alarm.anchorDay) {
+        selectedDay = null
+        if (nextDate != null) {
+            val targetOffset = (nextDate.year - baseMonth.year) * 12 + (nextDate.monthValue - baseMonth.monthValue)
+            monthOffset = targetOffset.coerceIn(0, PREVIEW_CALENDAR_MAX_MONTH_OFFSET)
+        } else {
+            monthOffset = 0
+        }
+    }
+    val displayMonth = baseMonth.plusMonths(monthOffset.toLong())
+    val weeks = remember(displayMonth) { buildSundayFirstMonthGrid(displayMonth) }
+    val monthRingRanks = remember(weeks, today, nextDate, calculator, after) {
+        val subsequent = weeks.flatten().filterNotNull().filter { date ->
+            !date.isBefore(today) && date != nextDate && calculator.ringsOn(date, after)
+        }
+        subsequent.withIndex().associate { (idx, date) -> date to idx }
+    }
+    val subsequentCount = monthRingRanks.size
     val ringSuffix = stringResource(R.string.calendar_ring_suffix)
     val restSuffix = stringResource(R.string.calendar_rest_suffix)
     val nextPrefix = stringResource(R.string.calendar_next_prefix)
-    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val shape = RoundedCornerShape(18.dp)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(shape).background(surface)
-            .border(1.dp, Color(theme.border), shape).padding(20.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.page_ring_calendar), Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = normal)
+    val inspectedDate = selectedDay?.let(LocalDate::ofEpochDay)
+    val summaryDate = inspectedDate ?: nextDate ?: today
+    val summaryRings = calculator.ringsOn(summaryDate, after)
+    val alarmTimeText = remember(alarm.hour, alarm.minute) {
+        String.format(Locale.US, "%02d:%02d", alarm.hour, alarm.minute)
+    }
+    val summaryText = if (summaryRings) {
+        (if (inspectedDate != null) "" else nextPrefix) +
+            DateFormatting.formatFullDateWeekday(summaryDate, locale) + " " + alarmTimeText
+    } else {
+        DateFormatting.formatFullDateWeekday(summaryDate, locale) + restSuffix
+    }
+
+    val cardShape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(cardShape).background(option)
+            .border(1.dp, Color(theme.border).copy(alpha = 0.6f), cardShape)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(SingAlarmIcons.RingCalendar, null, Modifier.size(SingAlarmIconSize.Large), tint = accent)
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val canPrev = monthOffset > 0
+                val canNext = monthOffset < PREVIEW_CALENDAR_MAX_MONTH_OFFSET
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = canPrev) {
+                            monthOffset = (monthOffset - 1).coerceAtLeast(0)
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        SingAlarmIcons.ChevronLeft,
+                        null,
+                        Modifier.size(SingAlarmIconSize.Small),
+                        tint = if (canPrev) NormalIconTint else muted.copy(alpha = 0.35f)
+                    )
+                }
+                Text(
+                    DateFormatting.formatYearMonth(displayMonth, locale),
+                    color = normal,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 82.dp)
+                )
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = canNext) {
+                            monthOffset = (monthOffset + 1).coerceAtMost(PREVIEW_CALENDAR_MAX_MONTH_OFFSET)
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        SingAlarmIcons.ChevronRight,
+                        null,
+                        Modifier.size(SingAlarmIconSize.Small),
+                        tint = if (canNext) NormalIconTint else muted.copy(alpha = 0.35f)
+                    )
+                }
             }
-            val maxHeight = (LocalConfiguration.current.screenHeightDp * .48f).dp
-            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp).heightIn(max = maxHeight)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Spacer(Modifier.width(34.dp))
-                    WEEKDAY_DISPLAY_ORDER.forEach { dayIndex ->
-                        Text(
-                            stringResource(WEEKDAY_LABEL_RES[dayIndex]),
-                            Modifier.weight(1f).background(Color(theme.card)).padding(vertical = 6.dp),
-                            color = Color(theme.foreground), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1
-                        )
-                    }
-                }
-                val list = rememberLazyListState()
-                LaunchedEffect(next, list.layoutInfo.viewportEndOffset) {
-                    val row = weeks.indexOfFirst { next in it }
-                    val visible = list.layoutInfo.visibleItemsInfo
-                    if (visible.isNotEmpty() && row > visible.last().index) list.scrollToItem((row - visible.size + 2).coerceAtLeast(0))
-                }
-                LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(weeks.size) { index ->
-                        val week = weeks[index]
-                        val monthLabel = if (index == 0 || week.first().dayOfMonth == 1) {
-                            Month.of(week.first().monthValue).getDisplayName(JavaTextStyle.SHORT, locale)
-                        } else ""
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(monthLabel, Modifier.width(34.dp),
-                                fontSize = 11.sp, textAlign = TextAlign.Center, color = Color(theme.muted), maxLines = 1)
-                            for (col in 0..6) {
-                                val dow = if (col == 0) 7 else col
-                                val date = week.firstOrNull { it.dayOfWeek.value == dow }
-                                if (date == null) Spacer(Modifier.weight(1f)) else {
-                                    val ring = rings(date)
-                                    val formatted = DateFormatting.formatFullDateWeekday(date, locale)
-                                    Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(6.dp)).background(if (ring) Color(theme.accent) else Color(theme.card))
-                                        .clickable { selectedDay = date.toEpochDay() }.semantics { contentDescription = formatted + if (ring) ringSuffix else restSuffix },
-                                        contentAlignment = Alignment.Center) {
-                                        Text(date.dayOfMonth.toString(), fontSize = 14.sp, color = if (ring) Color(theme.background) else Color(theme.muted),
-                                            fontWeight = if (ring) FontWeight.Bold else FontWeight.Normal)
-                                    }
-                                }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            WEEKDAY_DISPLAY_ORDER.forEach { dayIndex ->
+                val dayShort = stringResource(WEEKDAY_SHORT_RES[dayIndex])
+                Text(
+                    dayShort,
+                    Modifier.weight(1f).padding(vertical = 2.dp),
+                    color = muted,
+                    fontSize = if (dayShort.length >= 3) 11.sp else 12.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            weeks.forEach { week ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    week.forEach { date ->
+                        if (date == null) {
+                            Spacer(Modifier.weight(1f).height(36.dp))
+                        } else {
+                            val isPast = date.isBefore(today)
+                            val isToday = date == today
+                            val isNext = nextDate != null && date == nextDate
+                            val isRing = !isPast && calculator.ringsOn(date, after)
+                            val isInspected = selectedDay == date.toEpochDay()
+                            val brightAlpha = if (isRing) {
+                                ringDayBrightAlpha(monthRingRanks[date] ?: 0, subsequentCount, isNext)
+                            } else 0f
+                            val cellBg by animateColorAsState(
+                                if (isRing) lerp(option, accent, brightAlpha) else Color.Transparent,
+                                SmoothMotion.colorSpec(),
+                                label = "calCellBg${date.dayOfMonth}"
+                            )
+                            val cellText = when {
+                                isRing -> if (ringDayUsesDarkText(brightAlpha)) Color(theme.background) else normal
+                                isPast -> muted.copy(alpha = 0.35f)
+                                else -> normal.copy(alpha = 0.78f)
+                            }
+                            val cellShape = RoundedCornerShape(8.dp)
+                            val borderColor = when {
+                                isInspected -> if (isRing) normal else accent
+                                isToday && !isRing -> accent.copy(alpha = 0.65f)
+                                else -> Color.Transparent
+                            }
+                            val borderWidth = if (isInspected) 1.5.dp else 1.dp
+                            val formatted = DateFormatting.formatFullDateWeekday(date, locale)
+                            Box(
+                                Modifier.weight(1f).height(36.dp).clip(cellShape)
+                                    .background(cellBg)
+                                    .then(
+                                        if (borderColor != Color.Transparent) {
+                                            Modifier.border(borderWidth, borderColor, cellShape)
+                                        } else Modifier
+                                    )
+                                    .then(
+                                        if (!isPast) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = rememberSmoothIndication(accent = isRing || isNext)
+                                            ) {
+                                                val epoch = date.toEpochDay()
+                                                selectedDay = if (selectedDay == epoch) null else epoch
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                        } else Modifier
+                                    )
+                                    .semantics {
+                                        contentDescription = formatted + if (isRing) ringSuffix else restSuffix
+                                        selected = isInspected || isNext
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    date.dayOfMonth.toString(),
+                                    fontSize = 13.sp,
+                                    color = cellText,
+                                    fontWeight = when {
+                                        isNext -> FontWeight.Bold
+                                        isRing || isToday -> FontWeight.Medium
+                                        else -> FontWeight.Normal
+                                    },
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
                 }
             }
-            val selectedFormatted = DateFormatting.formatFullDateWeekday(selected, locale)
+        }
+
+        HorizontalDivider(color = Color(theme.border).copy(alpha = 0.6f))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                if (summaryRings) SingAlarmIcons.Alarm else SingAlarmIcons.AlarmOff,
+                null,
+                Modifier.size(SingAlarmIconSize.Small),
+                tint = if (summaryRings) accent else muted
+            )
             Text(
-                (if (selectedDay != null) "" else nextPrefix) + selectedFormatted + (if (rings(selected)) ringSuffix else restSuffix),
-                color = accent, fontSize = 15.sp
+                summaryText,
+                color = if (summaryRings) accent else muted,
+                fontSize = 13.sp,
+                fontWeight = if (summaryRings) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

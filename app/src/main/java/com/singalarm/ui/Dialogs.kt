@@ -189,7 +189,7 @@ internal fun RestoreSingingDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(34.dp)
+                        Modifier.size(40.dp)
                             .clip(CircleShape)
                             .background(badgeTint.copy(alpha = 0.14f))
                             .border(1.dp, badgeTint.copy(alpha = 0.35f), CircleShape),
@@ -198,7 +198,7 @@ internal fun RestoreSingingDialog(
                         Icon(
                             if (canReanalyze) SingAlarmIcons.GraphicEq else SingAlarmIcons.MusicOff,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(SingAlarmIconSize.Medium),
                             tint = badgeTint
                         )
                     }
@@ -315,7 +315,7 @@ internal fun VibrationConfirmDialog(
                         SingAlarmIcons.AlarmCancel,
                         contentDescription = null,
                         modifier = Modifier.size(26.dp),
-                        tint = Color(theme.muted)
+                        tint = Color(theme.pending)
                     )
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Color(theme.border)))

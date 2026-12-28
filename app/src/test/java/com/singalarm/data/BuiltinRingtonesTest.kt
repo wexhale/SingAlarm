@@ -112,4 +112,22 @@ class BuiltinRingtonesTest {
             )
         )
     }
+
+    @Test fun legacyPracticeRingtoneMigratesToXupaiPreservingAlarmState() {
+        val practiceUri = "file:///data/user/0/com.singalarm/files/$LEGACY_PRACTICE_TRACK_FILE_NAME"
+        assertTrue(isLegacyPracticeUri(practiceUri))
+        assertFalse(isLegacyPracticeUri(BUILTIN_XUPAI_URI))
+        assertFalse(isLegacyPracticeUri("content://music/1"))
+
+        val singingAlarm = Alarm(id = 11L, ringUri = practiceUri, enabled = true, singing = true, revision = 4L)
+        val migrated = singingAlarm.migrateLegacyPracticeRingtone()
+        assertNotNull(migrated)
+        assertEquals(BUILTIN_XUPAI_URI, migrated!!.ringUri)
+        assertTrue(migrated.enabled)
+        assertTrue(migrated.singing)
+        assertEquals(5L, migrated.revision)
+
+        val customAlarm = Alarm(id = 12L, ringUri = "content://music/9", enabled = true, singing = true, revision = 2L)
+        assertEquals(null, customAlarm.migrateLegacyPracticeRingtone())
+    }
 }

@@ -233,14 +233,31 @@ object AlarmScheduler {
 
     private fun arm(c: Context, row: ScheduleRecord, at: Long, nap: Boolean, count: Int): Boolean {
         val manager = c.getSystemService(AlarmManager::class.java)
-        if (AlarmAccess.read(c).missing(row.singing).isNotEmpty()) return false
+        val missing = AlarmAccess.read(c).missing(row.singing)
+        if (missing.isNotEmpty()) {
+            DiagnosticLog.record(
+                c, DiagnosticLevel.WARN, "scheduler", "arm_blocked_permission",
+                mapOf("id" to row.alarmId, "nap" to nap, "singing" to row.singing, "missing" to missing.joinToString(","))
+            )
+            return false
+        }
         val home = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return false
         val show = PendingIntent.getActivity(c, 0, home, PendingIntent.FLAG_IMMUTABLE)
         return try {
             manager.setAlarmClock(AlarmManager.AlarmClockInfo(at, show),
                 pending(c, row.alarmId, nap, at, row.revision, count))
+            DiagnosticLog.record(
+                c, DiagnosticLevel.INFO, "scheduler", "arm_ok",
+                mapOf("id" to row.alarmId, "nap" to nap, "at" to at, "rev" to row.revision, "count" to count)
+            )
             true
-        } catch (_: SecurityException) { false }
+        } catch (e: SecurityException) {
+            DiagnosticLog.recordError(
+                c, "scheduler", "arm_security_exception", e,
+                mapOf("id" to row.alarmId, "nap" to nap, "at" to at)
+            )
+            false
+        }
     }
 
     suspend fun reconcile(c: Context) = ScheduleCoordinator.serial {
@@ -305,33 +322,63 @@ object AlarmScheduler {
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        DiagnosticLog.installCrashHandler(c)
         val token = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 when (i.action) {
                     "com.singalarm.FIRE" -> ScheduleCoordinator.serial {
-                        val a = AlarmScheduler.fire(c,i) ?: return@serial
+                        val scheduledAt = i.getLongExtra("at", 0L)
+                        val delayMs = if (scheduledAt > 0L) System.currentTimeMillis() - scheduledAt else -1L
+                        val alarmId = i.getLongExtra("id", -1L)
+                        val nap = i.getBooleanExtra("snooze", false)
+                        DiagnosticLog.record(
+                            c, DiagnosticLevel.INFO, "receiver", "fire_received",
+                            mapOf("id" to alarmId, "nap" to nap, "scheduledAt" to scheduledAt, "delayMs" to delayMs)
+                        )
+                        val a = AlarmScheduler.fire(c, i) ?: run {
+                            DiagnosticLog.record(
+                                c, DiagnosticLevel.WARN, "receiver", "fire_ignored",
+                                mapOf("id" to alarmId, "nap" to nap, "scheduledAt" to scheduledAt)
+                            )
+                            return@serial
+                        }
                         RingQueue(c.index()).edit {
-                            it.add(queueRecord(a, i.getLongExtra("at", 0), i.getIntExtra("count", 0).coerceAtLeast(0)))
+                            it.add(queueRecord(a, scheduledAt, i.getIntExtra("count", 0).coerceAtLeast(0)))
                         }
                         val ring = Intent(c, RingService::class.java)
                         try {
                             c.startForegroundService(ring)
+                            DiagnosticLog.record(
+                                c, DiagnosticLevel.INFO, "receiver", "start_fgs_ok",
+                                mapOf("id" to a.id, "singing" to a.singing, "delayMs" to delayMs)
+                            )
                         } catch (e: RuntimeException) {
                             Log.w("AlarmReceiver", "系统限制启动响铃服务", e)
+                            DiagnosticLog.recordError(
+                                c, "receiver", "start_fgs_blocked", e,
+                                mapOf("id" to a.id, "singing" to a.singing, "delayMs" to delayMs)
+                            )
                             notifyBlockedRing(AppLanguage.wrapContext(c), a)
                         }
-                        if(AlarmRepeat.isOnce(a.repeat) && StorageEnvironment.isUserUnlockedSafe(c)) {
+                        if (AlarmRepeat.isOnce(a.repeat) && StorageEnvironment.isUserUnlockedSafe(c)) {
                             val dao = Store.get(c).dao()
                             val stored = dao.alarm(a.id)
-                            if(stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled=false))
+                            if (stored?.revision == a.revision && stored.enabled) dao.putAlarm(stored.copy(enabled = false))
                         }
                     }
                     ACTION_CANCEL_SNOOZE -> ScheduleCoordinator.serial {
                         val id = i.getLongExtra("id", -1L)
+                        DiagnosticLog.record(c, DiagnosticLevel.INFO, "receiver", "cancel_snooze", mapOf("id" to id))
                         if (id >= 0L) AlarmScheduler.cancelSnooze(c, id)
                     }
-                    else -> AlarmScheduler.reconcile(c)
+                    else -> {
+                        DiagnosticLog.record(
+                            c, DiagnosticLevel.INFO, "receiver", "broadcast_reconcile",
+                            mapOf("action" to i.action.orEmpty())
+                        )
+                        AlarmScheduler.reconcile(c)
+                    }
                 }
             } finally { token.finish() }
         }

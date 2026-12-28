@@ -41,12 +41,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object SingAlarmIconSize {
-    /** 次级箭头、小指标与辅助状态图标 */
+    /** 辅助小字（12–13sp）旁的小指标、声音类型与日历辅助图标 */
     val Small: Dp = 20.dp
-    /** 常规功能、列表项、设置项与顶栏操作图标 */
+    /** 常规功能、列表项、设置项、列表右箭头与带底色徽章内图标（配 14–18sp） */
     val Medium: Dp = 24.dp
-    /** 底部主导航栏图标 */
+    /** 底部主导航栏与状态卡主图标 */
     val Large: Dp = 28.dp
+    /** 顶栏左侧返回箭头（配 20–23sp 标题） */
+    val TopBarBack: Dp = 28.dp
+    /** 顶栏右侧主操作图标（配 23sp 标题） */
+    val TopBarAction: Dp = 30.dp
 }
 
 /** 常规可用/已开启功能图标的亮白色（与 muted 灰色禁用/关闭/次级态明显区分） */
@@ -176,9 +180,17 @@ object SingAlarmIcons {
         }
     }
 
-    /** 按星期（圆角 7 格周历） */
+    /** 按星期（5 管排箫：收拢至与其余图标一致的 15×13 视觉盒，顶部齐平由长到短 + 中部横带） */
     val RepeatWeekly: ImageVector by lazy {
         singAlarmVector("RepeatWeekly") {
+        strokedPath("M5.4 5.6V18.6M8.7 5.6V17.2M12 5.6V15.8M15.3 5.6V14.4M18.6 5.6V13")
+        strokedPath("M4.2 9.4H19.8")
+        }
+    }
+
+    /** 响铃日历（圆角 7 格周历） */
+    val RingCalendar: ImageVector by lazy {
+        singAlarmVector("RingCalendar") {
         strokedPath("M4.2 6.8a2 2 0 0 1 2-2h11.6a2 2 0 0 1 2 2v11.4a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2V6.8Z")
         strokedPath("M8.2 3.2v3M15.8 3.2v3")
         strokedPath("M4.2 9.4h15.6")

@@ -2,9 +2,15 @@ package com.singalarm.ui
 
 import com.singalarm.data.Alarm
 import com.singalarm.data.AlarmRepeat
+import com.singalarm.system.DateFormatting
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -112,5 +118,46 @@ class RepeatPageStateTest {
             assertTrue("deselectRate should be softer/lower than selectRate", deselectRate < selectRate)
             prevSelect = selectRate
         }
+    }
+
+    @Test
+    fun sundayFirstMonthGridAlignsLeadingBlanksAndDates() {
+        // 2026-12-01 is Tuesday -> Sun(null), Mon(null), Tue(1)..Sat(5)
+        val dec2026 = buildSundayFirstMonthGrid(YearMonth.of(2026, 12))
+        assertEquals(5, dec2026.size)
+        assertTrue(dec2026.all { it.size == 7 })
+        assertNull(dec2026[0][0])
+        assertNull(dec2026[0][1])
+        assertEquals(LocalDate.of(2026, 12, 1), dec2026[0][2])
+        assertEquals(DayOfWeek.TUESDAY, dec2026[0][2]?.dayOfWeek)
+        assertEquals(LocalDate.of(2026, 12, 31), dec2026[4][4])
+        assertNull(dec2026[4][5])
+        assertNull(dec2026[4][6])
+
+        // 2026-11-01 is Sunday -> zero leading blanks
+        val nov2026 = buildSundayFirstMonthGrid(YearMonth.of(2026, 11))
+        assertEquals(LocalDate.of(2026, 11, 1), nov2026[0][0])
+        assertEquals(DayOfWeek.SUNDAY, nov2026[0][0]?.dayOfWeek)
+
+        assertEquals("2026年12月", DateFormatting.formatYearMonth(YearMonth.of(2026, 12), Locale.CHINA))
+        assertEquals("2026年12月", DateFormatting.formatYearMonth(YearMonth.of(2026, 12), Locale.JAPAN))
+        assertEquals("2026년 12월", DateFormatting.formatYearMonth(YearMonth.of(2026, 12), Locale.KOREA))
+        assertEquals("Dec 2026", DateFormatting.formatYearMonth(YearMonth.of(2026, 12), Locale.US))
+    }
+
+    @Test
+    fun ringDayBrightAlphaSpansWideGradientWithAdaptiveTextContrast() {
+        assertEquals(1.0f, ringDayBrightAlpha(0, 31, isNext = true), 0.0001f)
+        assertEquals(0.86f, ringDayBrightAlpha(0, 1, isNext = false), 0.0001f)
+        val first = ringDayBrightAlpha(0, 31, isNext = false)
+        val mid = ringDayBrightAlpha(15, 31, isNext = false)
+        val last = ringDayBrightAlpha(30, 31, isNext = false)
+        assertEquals(0.90f, first, 0.0001f)
+        assertEquals(0.35f, last, 0.0001f)
+        assertTrue(first > mid && mid > last)
+        assertTrue(ringDayUsesDarkText(1.0f))
+        assertTrue(ringDayUsesDarkText(first))
+        assertTrue(ringDayUsesDarkText(mid))
+        assertTrue(ringDayUsesDarkText(last))
     }
 }

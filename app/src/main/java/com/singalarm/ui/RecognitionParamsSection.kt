@@ -602,7 +602,7 @@ private fun ParamCardHeader(
             val tipCd = stringResource(R.string.recognition_tip_cd, title)
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onToggleTip)
                     .semantics { contentDescription = tipCd },
@@ -611,7 +611,7 @@ private fun ParamCardHeader(
                 Icon(
                     imageVector = SingAlarmIcons.Info,
                     contentDescription = null,
-                    modifier = Modifier.size(SingAlarmIconSize.Small),
+                    modifier = Modifier.size(SingAlarmIconSize.Medium),
                     tint = if (tipOpen) accent else muted.copy(alpha = 0.72f)
                 )
             }

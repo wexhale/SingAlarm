@@ -204,12 +204,12 @@ private suspend fun importTrack(
     } else false
 }
 
-/** 扫描全机音频并批量导入未分析列表，返回（新增数，跳过数）。 */
-private suspend fun scanDeviceAudio(ctx: Context, dao: AlarmDao, tracks: List<Track>): Pair<Int, Int> =
+private enum class ScanDialogStep { RANGE, CONFIRM }
+
+/** 预扫描全机音频元数据（不入库），供时长范围筛选与确认。 */
+private suspend fun prescanDeviceAudio(ctx: Context): List<ScannedAudioCandidate> =
     withContext(Dispatchers.IO) {
-        var added = 0
-        var skipped = 0
-        val existing = tracks.map { it.uri }.toMutableSet()
+        val candidates = mutableListOf<ScannedAudioCandidate>()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -217,32 +217,52 @@ private suspend fun scanDeviceAudio(ctx: Context, dao: AlarmDao, tracks: List<Tr
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DURATION
         )
-        runCatching {
-            ctx.contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
-                "${MediaStore.Audio.Media.DURATION}>0", null, null
-            )?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-                val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                while (cursor.moveToNext()) {
-                    val uri = ContentUris.withAppendedId(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn)
-                    )
-                    val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() }
-                        ?: cursor.getString(nameColumn)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
-                        ?: ctx.getString(R.string.library_audio_fallback_name)
-                    val artist = cursor.getString(artistColumn)
-                        ?.takeUnless { it.isBlank() || it == MediaStore.UNKNOWN_STRING }.orEmpty()
-                    val duration = cursor.getLong(durationColumn)
-                    if (importTrack(ctx, dao, existing, uri, title, artist, duration)) added++ else skipped++
-                }
+        ctx.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
+            "${MediaStore.Audio.Media.DURATION}>0", null, null
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            while (cursor.moveToNext()) {
+                currentCoroutineContext().ensureActive()
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn)
+                )
+                val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() }
+                    ?: cursor.getString(nameColumn)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.library_audio_fallback_name)
+                val artist = cursor.getString(artistColumn)
+                    ?.takeUnless { it.isBlank() || it == MediaStore.UNKNOWN_STRING }.orEmpty()
+                val duration = cursor.getLong(durationColumn)
+                candidates += ScannedAudioCandidate(uri.toString(), title, artist, duration)
             }
         }
-        added to skipped
+        candidates
     }
+
+/** 批量导入已筛选的扫描音频至未分析列表，返回（新增数，跳过数）。 */
+private suspend fun importScannedCandidates(
+    ctx: Context,
+    dao: AlarmDao,
+    tracks: List<Track>,
+    candidates: List<ScannedAudioCandidate>
+): Pair<Int, Int> = withContext(Dispatchers.IO) {
+    var added = 0
+    var skipped = 0
+    val existing = tracks.map { it.uri }.toMutableSet()
+    for (candidate in candidates) {
+        currentCoroutineContext().ensureActive()
+        if (importTrack(
+                ctx, dao, existing, Uri.parse(candidate.uri),
+                candidate.title, candidate.artist, candidate.durationMs
+            )
+        ) added++ else skipped++
+    }
+    added to skipped
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -272,6 +292,9 @@ internal fun Library(
     var renaming by remember { mutableStateOf<Track?>(null) }
     var importing by remember { mutableStateOf(false) }
     var importMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var scannedCandidates by remember { mutableStateOf<List<ScannedAudioCandidate>?>(null) }
+    var scanRange by remember { mutableStateOf(ScanDurationRange.DEFAULT) }
+    var scanStep by remember { mutableStateOf<ScanDialogStep?>(null) }
     fun imported(count: Int) {
         if (count > 0) query = ""
     }
@@ -484,16 +507,19 @@ internal fun Library(
 
     val multiplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::importUris)
 
-    suspend fun importDeviceAudio() {
+    suspend fun prescanForRangeDialog() {
         importing = true
         try {
-            val (added, skipped) = scanDeviceAudio(ctx, dao, tracks)
-            imported(added)
-            val message = buildString {
-                append(ctx.getString(R.string.library_import_summary, added))
-                if (skipped > 0) append(ctx.getString(R.string.library_import_skipped_part, skipped))
+            val candidates = prescanDeviceAudio(ctx)
+            if (candidates.isEmpty()) {
+                Toast.makeText(ctx, ctx.getString(R.string.library_scan_no_audio_toast), Toast.LENGTH_LONG).show()
+            } else {
+                scannedCandidates = candidates
+                scanRange = loadSavedScanDurationRange(ctx)
+                scanStep = ScanDialogStep.RANGE
             }
-            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             Toast.makeText(ctx, ctx.getString(R.string.library_scan_failed_toast), Toast.LENGTH_LONG).show()
         } finally {
@@ -501,11 +527,38 @@ internal fun Library(
         }
     }
 
+    fun confirmScanImport() {
+        val candidates = scannedCandidates ?: return
+        val range = scanRange.normalize()
+        scanStep = null
+        scannedCandidates = null
+        scope.launch {
+            importing = true
+            try {
+                val filtered = filterScanCandidates(candidates, range)
+                val (added, skipped) = importScannedCandidates(ctx, dao, tracks, filtered)
+                saveScanDurationRange(ctx, range)
+                imported(added)
+                val message = buildString {
+                    append(ctx.getString(R.string.library_import_summary, added))
+                    if (skipped > 0) append(ctx.getString(R.string.library_import_skipped_part, skipped))
+                }
+                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(ctx, ctx.getString(R.string.library_scan_failed_toast), Toast.LENGTH_LONG).show()
+            } finally {
+                importing = false
+            }
+        }
+    }
+
     val audioPermission =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scope.launch { importDeviceAudio() }
+        if (granted) scope.launch { prescanForRangeDialog() }
         else {
             Toast.makeText(ctx, ctx.getString(R.string.library_audio_permission_denied_toast), Toast.LENGTH_LONG).show()
             multiplePicker.launch(arrayOf("audio/*"))
@@ -515,7 +568,7 @@ internal fun Library(
     fun oneClickImport() {
         if (importing) return
         if (ctx.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED) {
-            scope.launch { importDeviceAudio() }
+            scope.launch { prescanForRangeDialog() }
         } else {
             permissionRequest.launch(audioPermission)
         }
@@ -589,6 +642,30 @@ internal fun Library(
         onFile = { importMenuOpen = false; multiplePicker.launch(arrayOf("audio/*")) },
         onDismiss = { importMenuOpen = false }
     )
+    val activeCandidates = scannedCandidates
+    val activeScanStep = scanStep
+    if (activeCandidates != null && activeScanStep != null) {
+        val existingUris = remember(tracks) { tracks.mapTo(HashSet(tracks.size)) { it.uri } }
+        val summary = remember(activeCandidates, existingUris, scanRange) {
+            summarizeScanCandidates(activeCandidates, existingUris, scanRange)
+        }
+        when (activeScanStep) {
+            ScanDialogStep.RANGE -> ScanDurationRangeDialog(
+                range = scanRange,
+                summary = summary,
+                onRangeUpdate = { transform -> scanRange = transform(scanRange) },
+                onNext = { if (summary.newCount > 0) scanStep = ScanDialogStep.CONFIRM },
+                onDismiss = { scanStep = null; scannedCandidates = null }
+            )
+            ScanDialogStep.CONFIRM -> ScanImportConfirmDialog(
+                range = scanRange,
+                summary = summary,
+                onBackToRange = { scanStep = ScanDialogStep.RANGE },
+                onConfirm = { confirmScanImport() },
+                onDismiss = { scanStep = null; scannedCandidates = null }
+            )
+        }
+    }
     val libraryIconSize = 26.dp
     val libraryCheckboxSize = 28.dp
     Column(Modifier.fillMaxSize()) {
@@ -596,7 +673,7 @@ internal fun Library(
             if (!picking) {
                 SmoothIconButton({ importMenuOpen = true }, modifier = Modifier.size(44.dp), enabled = !importing, accent = true) {
                     if (importing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else Icon(SingAlarmIcons.FileUpload, stringResource(R.string.library_import_audio), Modifier.size(libraryIconSize), tint = ProtoAccent)
+                    else Icon(SingAlarmIcons.FileUpload, stringResource(R.string.library_import_audio), Modifier.size(SingAlarmIconSize.TopBarAction), tint = ProtoAccent)
                 }
             }
         }

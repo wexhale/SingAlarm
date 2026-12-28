@@ -8,12 +8,12 @@ import org.junit.Test
 
 class LaunchIntroTest {
     @Test fun timingMatchesAnimationAndSoundCues() {
-        val durations = mapOf(LaunchStyle.Ring to 4390, LaunchStyle.Together to 4170, LaunchStyle.Sequential to 5370)
-        assertEquals(2, LaunchStyle.Ring.clockSeconds)
-        assertEquals(2000, LaunchStyle.Ring.drawEnd)
+        val durations = mapOf(LaunchStyle.Ring to 5640, LaunchStyle.Together to 4170, LaunchStyle.Sequential to 5370)
+        assertEquals(3, LaunchStyle.Ring.clockSeconds)
+        assertEquals(3000, LaunchStyle.Ring.drawEnd)
         for ((style, duration) in durations) {
             val timing = BrandTiming(style)
-            assertEquals(if (style == LaunchStyle.Ring) 0 else 280, style.flashStart - style.drawEnd)
+            assertEquals(if (style == LaunchStyle.Ring) 250 else 280, style.flashStart - style.drawEnd)
             assertEquals(style.flashStart + 320, timing.titleStart)
             assertEquals(timing.titleStart + 320, timing.titleEnd)
             assertEquals(timing.titleEnd + 450, timing.shineEnd)
@@ -38,17 +38,21 @@ class LaunchIntroTest {
                     val sample = pcm[2 * frame + channel].toDouble()
                     sample * sample
                 }
-            if (style == LaunchStyle.Together) {
+            if (style == LaunchStyle.Ring) {
                 for (channel in 0..1) {
-                    assertEquals("Together silent before first tick", 0.0, energy(0, 605, channel), 0.0)
-                    for (start in listOf(605, 1199)) {
+                    assertEquals("Ring silent before first tick", 0.0, energy(0, 500, channel), 0.0)
+                    for (start in listOf(500, 1500, 2500)) {
                         assertEquals("quiet before tick at $start", 0.0, energy(start - 1, start, channel), 0.0)
                         assertTrue("tick at $start", energy(start, start + 1, channel) > 0.0)
                     }
                 }
             }
-            if (style != LaunchStyle.Sequential) {
-                assertEquals("$style quiet gap", 0.0, energy(420, 520, 0) + energy(420, 520, 1), 0.0)
+            if (style == LaunchStyle.Together) {
+                for (channel in 0..1) {
+                    assertEquals("Together silent before single tick", 0.0, energy(0, 605, channel), 0.0)
+                    assertTrue("single tick at 605", energy(605, 606, channel) > 0.0)
+                    assertEquals("Together quiet where old second tick was", 0.0, energy(1199, 1260, channel), 0.0)
+                }
             }
             if (style != LaunchStyle.Ring) {
                 val start = style.drawEnd

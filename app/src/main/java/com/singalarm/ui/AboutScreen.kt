@@ -104,7 +104,9 @@ private enum class AboutItem(
 @Composable
 internal fun AboutHeader(title: String = stringResource(R.string.about_header_title), back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmoothIconButton(onClick = back) { Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back)) }
+        SmoothIconButton(onClick = back) {
+            Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), Modifier.size(SingAlarmIconSize.TopBarBack))
+        }
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }

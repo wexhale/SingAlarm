@@ -119,6 +119,16 @@ class RingActivity : ComponentActivity() {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val km = getSystemService(KeyguardManager::class.java)
+            val pm = getSystemService(PowerManager::class.java)
+            DiagnosticLog.record(
+                this, DiagnosticLevel.INFO, "ring_ui", "on_create",
+                mapOf(
+                    "keyguardLocked" to km?.isKeyguardLocked,
+                    "interactive" to pm?.isInteractive,
+                    "action" to intent?.action.orEmpty()
+                )
+            )
         }
         if (sample != null) {
             if (RingSessionBus.activeSession.value != null) { finish(); return }
@@ -510,8 +520,17 @@ class RingActivity : ComponentActivity() {
         themePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         refreshTheme()
         visible=true
+        if (!preview) {
+            DiagnosticLog.record(this, DiagnosticLevel.INFO, "ring_ui", "on_start", mapOf("session" to session))
+        }
         if(::wave.isInitialized && !completed) wave.start()
         if(::sound.isInitialized && started) capture()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!preview) {
+            DiagnosticLog.record(this, DiagnosticLevel.INFO, "ring_ui", "window_focus", mapOf("hasFocus" to hasFocus))
+        }
     }
     private fun stopCapture() {
         generation++
@@ -529,6 +548,12 @@ class RingActivity : ComponentActivity() {
             AudioCaptureCoordinator.awaitRelease(300L)
         } else started = false
         if(preview && !isChangingConfigurations && !isFinishing) finish()
+        if (!preview) {
+            DiagnosticLog.record(
+                this, DiagnosticLevel.INFO, "ring_ui", "on_stop",
+                mapOf("isFinishing" to isFinishing, "isChangingConfig" to isChangingConfigurations)
+            )
+        }
         super.onStop()
     }
     override fun onSaveInstanceState(out:Bundle) {

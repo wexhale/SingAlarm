@@ -50,8 +50,13 @@ internal fun notifyBlockedRing(context: Context, alarm: Alarm) {
             .setCategory(Notification.CATEGORY_ALARM).setContentIntent(show).setAutoCancel(true)
         if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) notice.setFullScreenIntent(show, true)
         manager.notify(BLOCKED_RING_NOTIFICATION, notice.build())
+        DiagnosticLog.record(
+            context, DiagnosticLevel.WARN, "ring", "blocked_ring_notified",
+            mapOf("id" to alarm.id, "fullScreenCap" to (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()))
+        )
     } catch (e: RuntimeException) {
         android.util.Log.w("RingService", "无法显示响铃通知", e)
+        DiagnosticLog.recordError(context, "ring", "blocked_ring_notify_failed", e, mapOf("id" to alarm.id))
     }
 }
 
@@ -337,14 +342,18 @@ class RingService : Service() {
     override fun onBind(i:Intent?) = null
     override fun onCreate() {
         super.onCreate()
+        DiagnosticLog.installCrashHandler(applicationContext)
         current = this
         application.registerActivityLifecycleCallbacks(visibility)
+        DiagnosticLog.record(this, DiagnosticLevel.INFO, "ring_service", "on_create")
     }
     private fun promoteForeground(notification: Notification, alarm: Alarm?): Boolean = try {
         startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        DiagnosticLog.record(this, DiagnosticLevel.INFO, "ring_service", "promote_fgs_ok", mapOf("id" to (alarm?.id ?: -1L)))
         true
     } catch (e: RuntimeException) {
         android.util.Log.w("RingService", "系统限制前台响铃", e)
+        DiagnosticLog.recordError(this, "ring_service", "promote_fgs_blocked", e, mapOf("id" to (alarm?.id ?: -1L)))
         alarm?.let { notifyBlockedRing(this, it) }
         stopSelf()
         false
@@ -364,7 +373,16 @@ class RingService : Service() {
             })
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .apply { if (fullScreen && (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())) setFullScreenIntent(show, true) }
+            .apply {
+                val canFsi = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()
+                if (fullScreen && canFsi) setFullScreenIntent(show, true)
+                if (fullScreen) {
+                    DiagnosticLog.record(
+                        this@RingService, DiagnosticLevel.INFO, "ring_service", "notification_fsi",
+                        mapOf("id" to a.id, "canFsi" to canFsi, "chImportance" to (nm.getNotificationChannel(RING_CHANNEL_ID)?.importance ?: -1))
+                    )
+                }
+            }
             .setOnlyAlertOnce(!fullScreen).setContentIntent(show).setOngoing(true).build()
     }
     @Suppress("DEPRECATION")
@@ -380,6 +398,10 @@ class RingService : Service() {
             if (rows.isEmpty() && !promoteForeground(notification(Alarm(), fullScreen = false), null)) return START_NOT_STICKY
             advance(rows)
         }
+        DiagnosticLog.record(
+            this, DiagnosticLevel.INFO, "ring_service", "start_cmd",
+            mapOf("hasAlarmExtra" to (alarm != null), "queueSize" to rows.size, "hasSound" to (sound != null))
+        )
         return START_STICKY
     }
 
@@ -484,6 +506,7 @@ class RingService : Service() {
         }
         val loop = CaptureLoop { Microphone(StreamingSingingMatcher.SAMPLE_RATE) }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            DiagnosticLog.record(this, DiagnosticLevel.WARN, "singing", "mic_permission_missing", mapOf("id" to alarm.id))
             singingMessage = getString(R.string.ring_mic_not_granted)
             emphasizeForceClose = true
             publish()
@@ -494,7 +517,9 @@ class RingService : Service() {
                 startForeground(42, notification(alarm, false, true),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             }
+            DiagnosticLog.record(this, DiagnosticLevel.INFO, "singing", "fgs_mic_ok", mapOf("id" to alarm.id))
         } catch (e: RuntimeException) {
+            DiagnosticLog.recordError(this, "singing", "fgs_mic_blocked", e, mapOf("id" to alarm.id))
             stopSinging()
             singingMessage = getString(R.string.ring_fgs_mic_restricted)
             emphasizeForceClose = true
@@ -528,6 +553,7 @@ class RingService : Service() {
             row?.unlocked != true
         }, { handler.post {
             if (session == key && capture.owns(loop)) {
+                DiagnosticLog.record(this, DiagnosticLevel.WARN, "singing", "recording_interrupted", mapOf("id" to alarm.id))
                 stopSinging()
                 singingMessage = getString(R.string.ring_recording_interrupted)
                 emphasizeForceClose = true

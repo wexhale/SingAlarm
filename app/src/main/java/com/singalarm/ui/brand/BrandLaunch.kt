@@ -37,12 +37,13 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.font.*
 import com.singalarm.R
 import com.singalarm.ui.LocalAppTheme
+import com.singalarm.ui.clockHandPalette
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class LaunchStyle(@androidx.annotation.StringRes val labelRes: Int, val drawStart: Int, val drawEnd: Int, val flashStart: Int, val clockSeconds: Int) {
-    Ring(R.string.launch_style_ring, 0, 2000, 2000, 2),
+    Ring(R.string.launch_style_ring, 0, 3000, 3250, 3),
     Together(R.string.launch_style_together, 0, 1500, 1780, 2),
     Sequential(R.string.launch_style_sequential, 1100, 2700, 2980, 1);
 
@@ -83,13 +84,18 @@ internal class BrandTiming(val style: LaunchStyle) {
     fun title(time: Float) = LinearOutSlowInEasing.transform(phase(time, titleStart, titleEnd))
     fun entrance(time: Float) = phase(time, holdEnd, duration)
 
-    fun brightness(time: Float) = .34f + .49f * uniform(time) + .17f * pulse(time)
+    fun brightness(time: Float) = .38f + .54f * uniform(time) + .08f * pulse(time)
 }
+
+private val BrandDeepIceBlue = Color(0xff1496c8)
+private val BrandElectricCyan = Color(0xff38d4ff)
+private val BrandLaserTeal = Color(0xff45e0b5)
+private val BrandCoreHighlight = Color(0xffe6fffb)
 
 @Composable
 internal fun BrandLaunch(active: Boolean, splashGone: Boolean, style: LaunchStyle, finish: () -> Unit, content: @Composable () -> Unit) {
     val theme = LocalAppTheme.current
-    val wordmarkBrush = remember(theme) { Brush.horizontalGradient(listOf(Color(theme.foreground), Color(theme.accent))) }
+    val wordmarkBrush = remember { Brush.horizontalGradient(listOf(BrandCoreHighlight, BrandLaserTeal, BrandElectricCyan)) }
     val timing = remember(style) { BrandTiming(style) }
     val clock = remember { Animatable(0f) }
     val onFinish by rememberUpdatedState(finish)
@@ -162,7 +168,7 @@ internal fun BrandLaunch(active: Boolean, splashGone: Boolean, style: LaunchStyl
                         if (p > 0f && p < 1f) {
                             val width = size.width * .19f
                             val x = -width + p * (size.width + 2f * width)
-                            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0xffaefffa),
+                            drawRect(Brush.linearGradient(listOf(Color.Transparent, BrandElectricCyan,
                                 Color.White, Color.Transparent), Offset(x - width, size.height * .6f),
                                 Offset(x, size.height * .4f)), blendMode = BlendMode.SrcAtop)
                         }
@@ -186,7 +192,7 @@ internal fun BrandLaunchPreviewStage(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalAppTheme.current
-    val wordmarkBrush = remember(theme) { Brush.horizontalGradient(listOf(Color(theme.foreground), Color(theme.accent))) }
+    val wordmarkBrush = remember { Brush.horizontalGradient(listOf(BrandCoreHighlight, BrandLaserTeal, BrandElectricCyan)) }
     val timing = remember(style) { BrandTiming(style) }
     val staticElapsed = remember(style, timing) { timing.shineEnd.toFloat() }
     val clock = remember(style) { Animatable(staticElapsed) }
@@ -254,7 +260,7 @@ internal fun BrandLaunchPreviewStage(
                         val x = -width + p * (size.width + 2f * width)
                         drawRect(
                             Brush.linearGradient(
-                                listOf(Color.Transparent, Color(0xffaefffa), Color.White, Color.Transparent),
+                                listOf(Color.Transparent, BrandElectricCyan, Color.White, Color.Transparent),
                                 Offset(x - width, size.height * .6f),
                                 Offset(x, size.height * .4f)
                             ),
@@ -274,7 +280,7 @@ private fun IntroClock(
     minFade: Float = 0f,
     elapsed: () -> Float
 ) {
-    val accent = Color(LocalAppTheme.current.accent)
+    val palette = clockHandPalette(LocalAppTheme.current)
     Canvas(modifier) {
         val time = elapsed()
         val fade = maxOf(timing.clockFade(time), minFade)
@@ -282,27 +288,27 @@ private fun IntroClock(
         val clockDuration = timing.style.clockSeconds.toFloat()
         val seconds = (time / 1000f).coerceIn(0f, clockDuration)
         val pulse = timing.pulse(time)
-        val light = fade * (.88f + .05f * kotlin.math.sin(seconds * 5f) + .10f * pulse)
+        val light = (fade * (.88f + .05f * kotlin.math.sin(seconds * 5f) + .10f * pulse)).coerceIn(0f, 1f)
         val radius = size.minDimension * .48f
         fun hand(angle: Float, length: Float, width: Float, color: Color, strength: Float = 1f) {
             rotate(angle, center) {
                 val end = center - Offset(0f, radius * length)
                 val alpha = (light * strength).coerceIn(0f, 1f)
-                drawLine(color, center, end, ((width + 8f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = .15f * pulse * strength)
-                drawLine(color, center, end, ((width + 4f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = alpha * (.09f + .25f * pulse))
-                drawLine(androidx.compose.ui.graphics.lerp(color, Color.White, .70f * pulse),
+                drawLine(color, center, end, ((width + 8f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = .18f * pulse * strength)
+                drawLine(color, center, end, ((width + 4f) * strokeScale).dp.toPx(), StrokeCap.Round, alpha = alpha * (.12f + .26f * pulse))
+                drawLine(androidx.compose.ui.graphics.lerp(color, palette.centerDot, .42f * pulse),
                     center, end, (width * strokeScale).dp.toPx(), StrokeCap.Round, alpha = alpha)
             }
         }
-        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.0f, accent)
-        hand(90f + (seconds - clockDuration) / 10f, .76f, 2.8f, Color(0xff41ccff))
+        hand(247.5f + (seconds - clockDuration) / 120f, .52f, 4.0f, palette.hour)
+        hand(90f + (seconds - clockDuration) / 10f, .76f, 2.8f, palette.minute)
         for (i in 4 downTo 1) {
             val delayed = (time / 1000f - i * .075f).coerceIn(0f, clockDuration)
-            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.2f, accent, (5 - i) * .055f)
+            hand(360f - clockDuration * 6f + delayed * 6f, .89f, 1.2f, palette.hour, (5 - i) * .06f)
         }
-        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.6f, Color(0xff86fffa))
-        drawCircle(accent, (6.0f * strokeScale).dp.toPx(), center, alpha = light * .19f)
-        drawCircle(Color(0xffd7fffa), (3.0f * strokeScale).dp.toPx(), center, alpha = light)
+        hand(360f - clockDuration * 6f + seconds * 6f, .89f, 1.6f, palette.second)
+        drawCircle(palette.hour, (6.2f * strokeScale).dp.toPx(), center, alpha = light * .24f)
+        drawCircle(palette.centerDot, (3.0f * strokeScale).dp.toPx(), center, alpha = light)
     }
 }
 
@@ -365,9 +371,6 @@ internal fun sampleWaveY(x: Float): Float {
 @Composable
 private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
     // Three packets with progressively taller, irregular peaks in a 320 x 80 viewport.
-    val theme = LocalAppTheme.current
-    val accent = Color(theme.accent)
-    val foreground = Color(theme.foreground)
     val circular = timing.style == LaunchStyle.Ring
     val (path, distances) = remember(circular) {
         val ring = Path()
@@ -390,10 +393,16 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
     }
     val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
     val tailSection = remember { Path() }
-    val glow = remember(accent, foreground) {
-        Brush.radialGradient(0f to foreground, .15f to foreground, .30f to accent,
-            .52f to accent.copy(alpha = .34f), 1f to accent.copy(alpha = 0f),
+    val glow = remember {
+        Brush.radialGradient(0f to BrandCoreHighlight, .16f to BrandElectricCyan, .38f to BrandLaserTeal,
+            .62f to BrandDeepIceBlue.copy(alpha = .42f), 1f to BrandDeepIceBlue.copy(alpha = 0f),
             center = Offset.Zero, radius = 6.5f)
+    }
+    val litBrush = remember(circular) {
+        if (!circular) Brush.horizontalGradient(listOf(BrandDeepIceBlue, BrandElectricCyan, BrandLaserTeal),
+            startX = 8f, endX = 312f)
+        else Brush.sweepGradient(listOf(BrandElectricCyan, BrandLaserTeal, BrandDeepIceBlue, BrandElectricCyan),
+            center = Offset(160f, 160f))
     }
     val segment = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
@@ -414,22 +423,22 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
         val light = timing.brightness(time)
         scale(size.width / 320f, pivot = Offset.Zero) {
             fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(lit, accent, alpha = .04f * light, style = stroke(15.5f))
-            drawPath(lit, accent, alpha = .09f * light, style = stroke(9.5f))
-            drawPath(lit, accent, alpha = .28f * light, style = stroke(5f))
+            drawPath(lit, BrandDeepIceBlue, alpha = .09f * light, style = stroke(16.5f))
+            drawPath(lit, BrandElectricCyan, alpha = .16f * light, style = stroke(9.5f))
+            drawPath(lit, BrandLaserTeal, alpha = .32f * light, style = stroke(5f))
             val pulse = timing.pulse(time)
-            drawPath(lit, accent, alpha = .13f * pulse, style = stroke(9.5f))
-            drawPath(lit, accent, alpha = .30f * pulse, style = stroke(5f))
+            drawPath(lit, BrandElectricCyan, alpha = .18f * pulse, style = stroke(9.5f))
+            drawPath(lit, BrandLaserTeal, alpha = .34f * pulse, style = stroke(5f))
             val uniform = timing.uniform(time)
             if (uniform < 1f) {
-                val neon = if (!circular) Brush.horizontalGradient(listOf(Color(0xff183b55), accent),
-                    startX = headX - 304f, endX = headX) else Brush.sweepGradient(listOf(accent, Color(0xff158eaa),
-                    Color(0xff235f82), accent), center = Offset(160f, 160f))
-                drawPath(lit, neon, alpha = .7f * (1f - uniform), style = stroke(2.4f))
+                val neon = if (!circular) Brush.horizontalGradient(listOf(Color(0xff0b3558), BrandDeepIceBlue, BrandElectricCyan),
+                    startX = headX - 304f, endX = headX) else Brush.sweepGradient(listOf(BrandElectricCyan, BrandDeepIceBlue,
+                    Color(0xff0e4b73), BrandLaserTeal, BrandElectricCyan), center = Offset(160f, 160f))
+                drawPath(lit, neon, alpha = .78f * (1f - uniform), style = stroke(2.5f))
             }
             if (uniform > 0f) {
-                drawPath(lit, accent, alpha = light * uniform, style = stroke(2.4f))
-                drawPath(lit, foreground, alpha = light * .8f * uniform, style = stroke(1.05f))
+                drawPath(lit, litBrush, alpha = light * uniform, style = stroke(2.6f))
+                drawPath(lit, BrandCoreHighlight, alpha = light * .52f * uniform, style = stroke(.72f))
             }
 
             val tip = timing.tip(time)
@@ -444,7 +453,7 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
                     val to = (distance - behindTip).coerceAtLeast(0f)
                     tailSection.reset()
                     if (measure.getSegment(from, to, tailSection, true)) {
-                        val color = androidx.compose.ui.graphics.lerp(accent, Color(0xffc6fff6),
+                        val color = androidx.compose.ui.graphics.lerp(BrandElectricCyan, BrandCoreHighlight,
                             (1f - behindTip / 8f).coerceIn(0f, 1f))
                         drawPath(tailSection, color, alpha = level * level * .95f * tip,
                             style = stroke(2.4f + 1.7f * level))
@@ -457,10 +466,10 @@ private fun LaunchWave(timing: BrandTiming, elapsed: () -> Float) {
             if (scan > 0f && scan < 1f) {
                 val head = 8f + 416f * scan
                 val tail = head - 112f
-                val streak = Brush.horizontalGradient(listOf(accent.copy(alpha = 0f), accent, Color.White), tail, head)
+                val streak = Brush.horizontalGradient(listOf(BrandDeepIceBlue.copy(alpha = 0f), BrandElectricCyan, BrandCoreHighlight), tail, head)
                 val from = Offset(tail.coerceAtLeast(8f), 40f)
                 val to = Offset(head.coerceAtMost(312f), 40f)
-                drawLine(streak, from, to, strokeWidth = 5f, alpha = .26f)
+                drawLine(streak, from, to, strokeWidth = 5f, alpha = .30f)
                 drawLine(streak, from, to, strokeWidth = 1.65f)
             }
         }

@@ -31,6 +31,15 @@
         </activity>
         <activity android:name=".system.RingActivity" android:directBootAware="true" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <service android:name=".system.RingService" android:directBootAware="true" android:exported="false" android:foregroundServiceType="mediaPlayback|microphone"/>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostic_file_paths"/>
+        </provider>
         <receiver android:name=".system.AlarmReceiver" android:directBootAware="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
