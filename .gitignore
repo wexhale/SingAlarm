@@ -63,7 +63,7 @@ node_modules/
 /scripts/worktree/
 
 # 仅保留在本地的内部文档（从公开仓库移除，不删除本地副本）
-/docs/architecture/
+/docs/architecture/闹钟铃声分析技术设计.md
 /docs/design/DESIGN-HANDOFF.md
 /docs/design/DESIGN-SYSTEM.md
 /docs/design/通用动态设计稿方案-V3.0.md
@@ -80,7 +80,7 @@ node_modules/
 
 # 已从公开仓库移除、仅保留在本地的音频实验过程文件
 /prototypes/audio/AGENTS.md
-/prototypes/audio/fixtures/APP-010/
+/prototypes/audio/fixtures/APP-010/LeadProbe.java
 /prototypes/audio/fixtures/APP-007/open-vectors.tgz
 /prototypes/audio/fixtures/APP-007/index.json
 /prototypes/audio/fixtures/APP-021/audio.zip

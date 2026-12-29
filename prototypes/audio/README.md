@@ -21,7 +21,7 @@ python3 scripts/audio/check_cli.py
 ```
 
 - `test_timer.py` 覆盖有效跟唱累计、长停顿与重复/独立试次；
-- `test_replay.py` 覆盖音高与音量匹配、外放回声、八度、变速、延迟、漏唱、参数边界等合成场景；
+- `test_replay.py` 覆盖音高与音量匹配、外放回声、八度、延迟、颤音、跑调拒绝、晚入与中断、参数边界等合成场景；
 - `scripts/audio/check_cli.py` 验证 `scripts/audio/pack_trial.py` 与 `replay.py` 的命令行入口、输入哈希校验与失败输出。
 
 ## 文件
