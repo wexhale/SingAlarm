@@ -66,7 +66,7 @@ The APK is built to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Develop
 
-`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon` builds the debug APK and runs unit tests; `python3 scripts/maintenance/doctor.py` checks workspace health. Android app code lives in `app/`, offline audio experiments in `prototypes/audio/`, product docs in [docs/product/](docs/product/), the documentation index in [docs/README.md](docs/README.md), and rules for coding agents in [AGENTS.md](AGENTS.md).
+`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon` builds the debug APK and runs unit tests. Android app code lives in `app/`; development and verification details are in the [contributing guide](docs/development/贡献指南.md).
 
 ## Issues and contributions
 

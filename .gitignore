@@ -61,3 +61,27 @@ node_modules/
 /scripts/promo-video/
 /scripts/design/
 /scripts/worktree/
+
+# 仅保留在本地的内部文档（从公开仓库移除，不删除本地副本）
+/docs/architecture/
+/docs/design/DESIGN-HANDOFF.md
+/docs/design/DESIGN-SYSTEM.md
+/docs/design/通用动态设计稿方案-V3.0.md
+/docs/development/开发规范.md
+/docs/product/产品需求.md
+
+# 本地设计工作产物（不在公开仓库）
+/docs/design/brand-icon-workbench.html
+/docs/design/check-3d-*.png
+/docs/design/default-ringtone/
+/docs/design/icons-data.js
+/docs/design/icons-preview.html
+/docs/design/icons-workbench.html
+
+# 已从公开仓库移除、仅保留在本地的音频实验过程文件
+/prototypes/audio/AGENTS.md
+/prototypes/audio/fixtures/APP-010/
+/prototypes/audio/fixtures/APP-007/open-vectors.tgz
+/prototypes/audio/fixtures/APP-007/index.json
+/prototypes/audio/fixtures/APP-021/audio.zip
+/prototypes/audio/fixtures/APP-021/golden.txt

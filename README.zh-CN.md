@@ -66,7 +66,7 @@ cd SingAlarm && ./gradlew :app:assembleDebug
 
 ## 开发
 
-`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon` 用于构建与运行单测，`python3 scripts/maintenance/doctor.py` 用于检查工作区状态。Android 应用源码在 `app/`，音频算法离线实验在 `prototypes/audio/`，产品文档在 [docs/product/](docs/product/)，文档导航在 [docs/README.md](docs/README.md)，编码代理规则在 [AGENTS.md](AGENTS.md)。
+`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon` 用于构建与运行单测。Android 应用源码在 `app/`；开发与验证说明见[贡献指南](docs/development/贡献指南.md)。
 
 ## 反馈与贡献
 

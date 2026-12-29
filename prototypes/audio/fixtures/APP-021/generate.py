@@ -106,11 +106,11 @@ def build_cases():
 
 def main():
     out_dir = Path(__file__).resolve().parent
-    app_res_dir = out_dir.parents[2] / "app" / "src" / "test" / "resources" / "APP-021"
+    app_res_dir = out_dir.parents[3] / "app" / "src" / "test" / "resources" / "APP-021"
     app_res_dir.mkdir(parents=True, exist_ok=True)
     cases = build_cases()
     lines = []
-    zip_path = out_dir / "audio.zip"
+    zip_path = app_res_dir / "audio.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name, ref_i16, mic_i16, pitches, vol, diff, dur_ms in cases:
             zf.writestr(f"{name}_ref.pcm", ref_i16.tobytes())
@@ -136,11 +136,9 @@ def main():
             p_str = ",".join(str(p) for p in pitches)
             lines.append(f"{name}|{vol}|{diff}|{dur_ms}|{p_str}|{';'.join(slice_tokens)}")
             print(f"generated {name}: slices={len(res['trace'])}, totalSamples={res['totalSamples']}, reached={res['reached']}")
-    golden_path = out_dir / "golden.txt"
+    golden_path = app_res_dir / "golden.txt"
     golden_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (app_res_dir / "audio.zip").write_bytes(zip_path.read_bytes())
-    (app_res_dir / "golden.txt").write_text(golden_path.read_text(encoding="utf-8"), encoding="utf-8")
-    print(f"copied golden vectors to {app_res_dir}")
+    print(f"wrote golden vectors to {app_res_dir}")
 
 
 if __name__ == "__main__":
