@@ -53,8 +53,8 @@ android {
         applicationId = "com.singalarm"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1-test.1"
     }
     signingConfigs {
         if (useConfiguredReleaseSigning && resolvedReleaseStoreFile != null) {
