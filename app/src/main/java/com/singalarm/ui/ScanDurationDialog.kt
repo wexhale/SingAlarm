@@ -29,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,8 @@ internal fun ScanDurationRangeDialog(
     val shape = RoundedCornerShape(22.dp)
     val rangeLabel = scanDurationRangeSymbolText(range)
     val canProceed = summary.newCount > 0
+    val cancelCd = stringResource(R.string.common_cancel)
+    val nextCd = stringResource(R.string.library_scan_next_action)
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -66,25 +70,25 @@ internal fun ScanDurationRangeDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
                     text = stringResource(R.string.library_scan_range_title),
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(theme.foreground)
                 )
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 ) {
                     Icon(
                         imageVector = SingAlarmIcons.Timer,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(SingAlarmIconSize.Small),
                         tint = Color(theme.accent)
                     )
                     Text(
@@ -97,13 +101,14 @@ internal fun ScanDurationRangeDialog(
                 }
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 ) {
                     Icon(
                         imageVector = SingAlarmIcons.MusicNote,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(SingAlarmIconSize.Small),
                         tint = if (canProceed) Color(theme.accent) else Color(theme.muted)
                     )
                     Text(
@@ -112,7 +117,7 @@ internal fun ScanDurationRangeDialog(
                         } else {
                             stringResource(R.string.library_scan_match_none)
                         },
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (canProceed) Color(theme.accent) else Color(theme.muted),
                         style = TextStyle(fontFeatureSettings = "tnum")
@@ -120,7 +125,7 @@ internal fun ScanDurationRangeDialog(
                     if (summary.skippedCount > 0) {
                         Text(
                             text = "·  ${stringResource(R.string.library_scan_skipped_compact, summary.skippedCount)}",
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             color = Color(theme.muted),
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
@@ -144,7 +149,7 @@ internal fun ScanDurationRangeDialog(
             }
 
             HorizontalDivider(color = Color(theme.border))
-            Row(Modifier.fillMaxWidth().height(52.dp)) {
+            Row(Modifier.fillMaxWidth().height(56.dp)) {
                 Box(
                     Modifier
                         .weight(1f)
@@ -154,13 +159,15 @@ internal fun ScanDurationRangeDialog(
                             indication = rememberSmoothIndication(accent = false),
                             role = Role.Button,
                             onClick = onDismiss
-                        ),
+                        )
+                        .semantics { contentDescription = cancelCd },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = stringResource(R.string.common_cancel),
-                        fontSize = 16.sp,
-                        color = Color(theme.muted)
+                    Icon(
+                        imageVector = SingAlarmIcons.AlarmCancel,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = Color(theme.pending)
                     )
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Color(theme.border)))
@@ -174,14 +181,15 @@ internal fun ScanDurationRangeDialog(
                             indication = rememberSmoothIndication(accent = true),
                             role = Role.Button,
                             onClick = onNext
-                        ),
+                        )
+                        .semantics { contentDescription = nextCd },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = stringResource(R.string.library_scan_next_action),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (canProceed) Color(theme.accent) else Color(theme.muted).copy(alpha = 0.4f)
+                    Icon(
+                        imageVector = SingAlarmIcons.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = if (canProceed) Color(theme.accent) else Color(theme.muted).copy(alpha = 0.35f)
                     )
                 }
             }
@@ -201,6 +209,8 @@ internal fun ScanImportConfirmDialog(
     val shape = RoundedCornerShape(22.dp)
     val rangeLabel = scanDurationRangeSymbolText(range)
     val canConfirm = summary.newCount > 0
+    val backCd = stringResource(R.string.library_scan_back_to_range)
+    val confirmCd = stringResource(R.string.library_scan_confirm_import_action)
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -214,63 +224,73 @@ internal fun ScanImportConfirmDialog(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color(theme.accent).copy(alpha = 0.14f))
-                        .border(1.dp, Color(theme.accent).copy(alpha = 0.36f), CircleShape),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = SingAlarmIcons.LibraryMusic,
-                        contentDescription = null,
-                        modifier = Modifier.size(SingAlarmIconSize.Medium),
-                        tint = Color(theme.accent)
-                    )
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color(theme.accent).copy(alpha = 0.14f))
+                            .border(1.dp, Color(theme.accent).copy(alpha = 0.36f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SingAlarmIcons.LibraryMusic,
+                            contentDescription = null,
+                            modifier = Modifier.size(SingAlarmIconSize.Medium),
+                            tint = Color(theme.accent)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.library_scan_confirm_new_count, summary.newCount),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(theme.foreground),
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        if (summary.skippedCount > 0) {
+                            Text(
+                                text = "·  ${stringResource(R.string.library_scan_skipped_compact, summary.skippedCount)}",
+                                fontSize = 15.sp,
+                                color = Color(theme.muted),
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
                 }
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 ) {
                     Icon(
                         imageVector = SingAlarmIcons.Timer,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = Color(theme.muted)
+                        modifier = Modifier.size(SingAlarmIconSize.Small),
+                        tint = Color(theme.accent)
                     )
                     Text(
                         text = rangeLabel,
-                        fontSize = 14.sp,
-                        color = Color(theme.muted),
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                }
-
-                Text(
-                    text = stringResource(R.string.library_scan_confirm_new_count, summary.newCount),
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(theme.foreground),
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-
-                if (summary.skippedCount > 0) {
-                    Text(
-                        text = stringResource(R.string.library_scan_skipped_compact, summary.skippedCount),
-                        fontSize = 13.sp,
-                        color = Color(theme.muted),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(theme.foreground),
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
 
             HorizontalDivider(color = Color(theme.border))
-            Row(Modifier.fillMaxWidth().height(52.dp)) {
+            Row(Modifier.fillMaxWidth().height(56.dp)) {
                 Box(
                     Modifier
                         .weight(1f)
@@ -280,13 +300,15 @@ internal fun ScanImportConfirmDialog(
                             indication = rememberSmoothIndication(accent = false),
                             role = Role.Button,
                             onClick = onBackToRange
-                        ),
+                        )
+                        .semantics { contentDescription = backCd },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = stringResource(R.string.library_scan_back_to_range),
-                        fontSize = 16.sp,
-                        color = Color(theme.muted)
+                    Icon(
+                        imageVector = SingAlarmIcons.ChevronLeft,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = Color(theme.pending)
                     )
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Color(theme.border)))
@@ -300,14 +322,14 @@ internal fun ScanImportConfirmDialog(
                             indication = rememberSmoothIndication(accent = true),
                             role = Role.Button,
                             onClick = onConfirm
-                        ),
+                        )
+                        .semantics { contentDescription = confirmCd },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = stringResource(R.string.library_scan_confirm_import_action),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (canConfirm) Color(theme.accent) else Color(theme.muted).copy(alpha = 0.4f)
+                    WindUpCheckIcon(
+                        contentDescription = null,
+                        size = 28.dp,
+                        alpha = if (canConfirm) 1f else 0.35f
                     )
                 }
             }
