@@ -154,15 +154,6 @@ Apache License 2.0
 Copyright 2020 The Android Open Source Project
 Copyright 2025 The Android Open Source Project
 
-androidx.compose.material:material-icons-extended:1.7.8
-https://developer.android.com/jetpack/androidx/releases/compose-material#1.7.8
-Apache License 2.0 · 依赖元数据
-
-androidx.compose.material:material-icons-extended-android:1.7.8
-https://developer.android.com/jetpack/androidx/releases/compose-material#1.7.8
-Apache License 2.0
-Copyright 2025 The Android Open Source Project
-
 androidx.compose.material:material-ripple:1.8.0
 https://developer.android.com/jetpack/androidx/releases/compose-material#1.8.0
 Apache License 2.0 · 依赖元数据
