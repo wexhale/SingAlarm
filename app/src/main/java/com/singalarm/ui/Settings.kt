@@ -76,6 +76,8 @@ import com.singalarm.ui.brand.BrandLaunch
 import com.singalarm.ui.brand.BrandLaunchPreviewStage
 import com.singalarm.ui.brand.brandAnimationEnabled
 import com.singalarm.ui.brand.LaunchStyle
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -88,12 +90,13 @@ internal object SettingsRanges {
 }
 
 @Composable
-internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Track>, defaultUri: String, open: (AppPage) -> Unit, vibrate: (Boolean) -> Unit) {
+internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Track>, defaultUri: String, open: (AppPage) -> Unit, vibrate: (Boolean) -> Unit, onResetOnboarding: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = Prefs.shared(ctx)
     val snapshot = SingingSettings.read(prefs::getInt)
     val theme = LocalAppTheme.current
     var confirm by remember { mutableStateOf<Boolean?>(null) }
+    var confirmResetOnboarding by remember { mutableStateOf(false) }
     var pickingLanguage by rememberSaveable { mutableStateOf(false) }
     var currentLanguage by remember(ctx) { mutableStateOf(AppLanguage.current(ctx)) }
     @Composable fun divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -171,48 +174,56 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
     Spacer(Modifier.height(2.dp))
     heading(stringResource(R.string.settings_section_recognition))
     Spacer(Modifier.height(8.dp))
-    RecognitionCard(prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds), snapshot) {
-        open(AppPage.RECOGNITION)
+    Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_RECOGNITION)) {
+        RecognitionCard(prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds), snapshot) {
+            open(AppPage.RECOGNITION)
+        }
     }
     Spacer(Modifier.height(sectionGap))
     heading(stringResource(R.string.settings_section_sound))
     Spacer(Modifier.height(8.dp))
     card {
         val ringtoneName = ringtoneDisplayName(ctx, defaultUri, tracks)
-        link(
-            label = stringResource(R.string.settings_ringtone_library),
-            icon = SingAlarmIcons.LibraryMusic,
-            labelContentDescription = stringResource(R.string.settings_ringtone_library_cd, ringtoneName),
-            trailingExtra = {
-                Text(
-                    ringtoneName,
-                    modifier = Modifier.widthIn(max = 150.dp),
-                    color = muted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        ) { open(AppPage.LIBRARY) }
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_LIBRARY)) {
+            link(
+                label = stringResource(R.string.settings_ringtone_library),
+                icon = SingAlarmIcons.LibraryMusic,
+                labelContentDescription = stringResource(R.string.settings_ringtone_library_cd, ringtoneName),
+                trailingExtra = {
+                    Text(
+                        ringtoneName,
+                        modifier = Modifier.widthIn(max = 150.dp),
+                        color = muted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            ) { open(AppPage.LIBRARY) }
+        }
         divider()
-        SystemAlarmVolume(rowPadding)
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_ALARM_VOLUME)) {
+            SystemAlarmVolume(rowPadding)
+        }
         divider()
         val allOn = alarms.isNotEmpty() && alarms.all { it.vibration }
         val vibration = if (alarms.isEmpty()) prefs.getBoolean("vibration", true) else allOn
-        item(
-            label = stringResource(R.string.settings_vibration),
-            icon = SingAlarmIcons.Vibration,
-            interaction = Modifier
-                .alpha(if (alarms.isNotEmpty()) 1f else 0.42f)
-                .toggleable(
-                    value = vibration,
-                    enabled = alarms.isNotEmpty(),
-                    role = Role.Switch,
-                    onValueChange = { confirm = it }
-                ),
-            labelContentDescription = stringResource(R.string.settings_vibration_all_cd)
-        ) {
-            SingSwitch(checked = vibration, onCheckedChange = null)
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_VIBRATION)) {
+            item(
+                label = stringResource(R.string.settings_vibration),
+                icon = SingAlarmIcons.Vibration,
+                interaction = Modifier
+                    .alpha(if (alarms.isNotEmpty()) 1f else 0.42f)
+                    .toggleable(
+                        value = vibration,
+                        enabled = alarms.isNotEmpty(),
+                        role = Role.Switch,
+                        onValueChange = { confirm = it }
+                    ),
+                labelContentDescription = stringResource(R.string.settings_vibration_all_cd)
+            ) {
+                SingSwitch(checked = vibration, onCheckedChange = null)
+            }
         }
     }
     Spacer(Modifier.height(sectionGap))
@@ -224,40 +235,44 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
             if (themeSweep != null) themeSweep.switchTheme(target)
             else Prefs.dpSettings(ctx).edit().putString(AppTheme.KEY, target.id).apply()
         }
-        item(stringResource(R.string.settings_theme), SingAlarmIcons.Palette, Modifier, labelContentDescription = stringResource(R.string.settings_theme_cd)) {
-            Row(
-                Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf(AppTheme.Midnight, AppTheme.Graphite).forEach { option ->
-                    ThemeSwatchDot(
-                        option = option,
-                        selected = option == theme,
-                        ringColor = accent
-                    ) {
-                        triggerThemeSwitch(option)
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_THEME)) {
+            item(stringResource(R.string.settings_theme), SingAlarmIcons.Palette, Modifier, labelContentDescription = stringResource(R.string.settings_theme_cd)) {
+                Row(
+                    Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(AppTheme.Midnight, AppTheme.Graphite).forEach { option ->
+                        ThemeSwatchDot(
+                            option = option,
+                            selected = option == theme,
+                            ringColor = accent
+                        ) {
+                            triggerThemeSwitch(option)
+                        }
                     }
                 }
             }
         }
         divider()
         val currentLanguageLabel = currentLanguage.label(ctx)
-        link(
-            label = stringResource(R.string.language_label),
-            icon = SingAlarmIcons.Language,
-            labelContentDescription = stringResource(R.string.language_cd, currentLanguageLabel),
-            trailingExtra = {
-                Text(
-                    currentLanguageLabel,
-                    modifier = Modifier.widthIn(max = 150.dp),
-                    color = muted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        ) { pickingLanguage = true }
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_LANGUAGE)) {
+            link(
+                label = stringResource(R.string.language_label),
+                icon = SingAlarmIcons.Language,
+                labelContentDescription = stringResource(R.string.language_cd, currentLanguageLabel),
+                trailingExtra = {
+                    Text(
+                        currentLanguageLabel,
+                        modifier = Modifier.widthIn(max = 150.dp),
+                        color = muted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            ) { pickingLanguage = true }
+        }
         divider()
         var animationEnabled by remember(prefs) { mutableStateOf(brandAnimationEnabled(prefs)) }
         var selectedStyle by remember(prefs) { mutableStateOf(LaunchStyle.saved(prefs)) }
@@ -269,7 +284,7 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
             else stringResource(R.string.settings_splash_enable_cd)
         val splashSwitchCd = stringResource(R.string.settings_splash_switch_cd)
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = rowPadding),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_SPLASH).padding(horizontal = rowPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -344,40 +359,56 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
             }
         }
         divider()
-        link(stringResource(R.string.settings_preview), SingAlarmIcons.GpsFixed, labelContentDescription = stringResource(R.string.settings_preview_cd)) { open(AppPage.PREVIEW) }
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_PREVIEW)) {
+            link(stringResource(R.string.settings_preview), SingAlarmIcons.GpsFixed, labelContentDescription = stringResource(R.string.settings_preview_cd)) { open(AppPage.PREVIEW) }
+        }
         divider()
         val pending = pendingPermissionCount(permissionStatuses().values)
-        link(
-            label = stringResource(R.string.settings_permissions),
-            icon = SingAlarmIcons.Shield,
-            labelContentDescription = if (pending == 0) stringResource(R.string.settings_permissions_ok_cd)
-                else stringResource(R.string.settings_permissions_pending_cd, pending),
-            trailingExtra = {
-                if (pending == 0) {
-                    Spacer(Modifier.size(8.dp).background(accent, CircleShape))
-                } else {
-                    val pendingColor = Color(theme.pending)
-                    Box(
-                        Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                            .background(pendingColor.copy(alpha = .16f), CircleShape)
-                            .border(1.dp, pendingColor, CircleShape)
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            pending.toString(),
-                            color = pendingColor,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_PERMISSIONS)) {
+            link(
+                label = stringResource(R.string.settings_permissions),
+                icon = SingAlarmIcons.Shield,
+                labelContentDescription = if (pending == 0) stringResource(R.string.settings_permissions_ok_cd)
+                    else stringResource(R.string.settings_permissions_pending_cd, pending),
+                trailingExtra = {
+                    if (pending == 0) {
+                        Spacer(Modifier.size(8.dp).background(accent, CircleShape))
+                    } else {
+                        val pendingColor = Color(theme.pending)
+                        Box(
+                            Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                                .background(pendingColor.copy(alpha = .16f), CircleShape)
+                                .border(1.dp, pendingColor, CircleShape)
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                pending.toString(),
+                                color = pendingColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-            }
-        ) { open(AppPage.PERMISSIONS) }
+            ) { open(AppPage.PERMISSIONS) }
+        }
         divider()
-        link(stringResource(R.string.settings_diagnostics), SingAlarmIcons.ErrorOutline, labelContentDescription = stringResource(R.string.page_diagnostics)) { open(AppPage.DIAGNOSTICS) }
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_DIAGNOSTICS)) {
+            link(stringResource(R.string.settings_diagnostics), SingAlarmIcons.ErrorOutline, labelContentDescription = stringResource(R.string.page_diagnostics)) { open(AppPage.DIAGNOSTICS) }
+        }
         divider()
-        link(stringResource(R.string.settings_about), SingAlarmIcons.Info, labelContentDescription = stringResource(R.string.about_header_title)) { open(AppPage.ABOUT) }
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_ABOUT)) {
+            link(stringResource(R.string.settings_about), SingAlarmIcons.Info, labelContentDescription = stringResource(R.string.about_header_title)) { open(AppPage.ABOUT) }
+        }
+        divider()
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_SETTINGS_REPLAY)) {
+            link(
+                stringResource(R.string.settings_replay_onboarding),
+                SingAlarmIcons.Refresh,
+                labelContentDescription = stringResource(R.string.settings_replay_onboarding_cd)
+            ) { confirmResetOnboarding = true }
+        }
     }
     Spacer(Modifier.height(20.dp))
     if (pickingLanguage) {
@@ -398,6 +429,29 @@ internal fun Settings(recognition: Boolean, alarms: List<Alarm>, tracks: List<Tr
             enabling = enabling,
             onConfirm = { confirm = null; vibrate(enabling) },
             onDismiss = { confirm = null }
+        )
+    }
+    if (confirmResetOnboarding) {
+        AlertDialog(
+            onDismissRequest = { confirmResetOnboarding = false },
+            title = { Text(stringResource(R.string.settings_replay_onboarding_confirm_title)) },
+            text = { Text(stringResource(R.string.settings_replay_onboarding_confirm_msg)) },
+            confirmButton = {
+                SmoothTextButton({
+                    confirmResetOnboarding = false
+                    onResetOnboarding()
+                    android.widget.Toast.makeText(
+                        ctx,
+                        ctx.getString(R.string.settings_replay_onboarding_done_toast),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }) { Text(stringResource(R.string.common_confirm)) }
+            },
+            dismissButton = {
+                SmoothTextButton({ confirmResetOnboarding = false }, accent = false) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
         )
     }
 }

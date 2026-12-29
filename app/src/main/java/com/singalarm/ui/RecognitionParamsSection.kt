@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.sp
 import com.singalarm.R
 import com.singalarm.data.Prefs
 import com.singalarm.system.SingingSettings
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -302,12 +304,13 @@ internal fun RecognitionParamsSection(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. 默认跟唱时长
-        RecognitionVisualCard(
-            passing = false,
-            accent = accent,
-            surface = surface,
-            outline = outline
-        ) {
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_RECOGNITION_DURATION)) {
+            RecognitionVisualCard(
+                passing = false,
+                accent = accent,
+                surface = surface,
+                outline = outline
+            ) {
             ParamCardHeader(
                 icon = SingAlarmIcons.Timer,
                 title = stringResource(R.string.recognition_duration_title),
@@ -357,6 +360,7 @@ internal fun RecognitionParamsSection(
                     }
                 }
             )
+            }
         }
 
         // 2. 音量
@@ -440,6 +444,7 @@ internal fun RecognitionParamsSection(
         }
 
         // 3. 音调（0%–100% 连续微调）
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_RECOGNITION_PITCH)) {
         RecognitionVisualCard(
             passing = voiceInside,
             accent = accent,
@@ -530,6 +535,7 @@ internal fun RecognitionParamsSection(
                     }
                 }
             )
+        }
         }
     }
 }
@@ -742,6 +748,7 @@ internal fun DurationWaveformSlider(
     outline: Color,
     foreground: Color,
     onSecondsChange: (Int) -> Unit,
+    onInteractionEnd: () -> Unit = {},
     enabled: Boolean = true,
     contentDescription: String = stringResource(R.string.recognition_duration_title)
 ) {
@@ -749,6 +756,7 @@ internal fun DurationWaveformSlider(
     val durationStateText = RecognitionParamsMath.formatDurationLabel(ctx, seconds)
     val currentSeconds = rememberUpdatedState(seconds)
     val currentOnChange = rememberUpdatedState(onSecondsChange)
+    val currentOnEnd = rememberUpdatedState(onInteractionEnd)
     var lastSfxMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
     LaunchedEffect(ctx) { WheelTickPlayer.prepare(ctx) }
     val barCount = 32
@@ -790,10 +798,13 @@ internal fun DurationWaveformSlider(
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
                                 updateFromX(offset.x, size.width.toFloat(), 14.dp.toPx(), isTap = true)
+                                currentOnEnd.value()
                             }
                         }
                         .pointerInput(Unit) {
-                            detectHorizontalDragGestures { change, _ ->
+                            detectHorizontalDragGestures(
+                                onDragEnd = { currentOnEnd.value() }
+                            ) { change, _ ->
                                 change.consume()
                                 updateFromX(change.position.x, size.width.toFloat(), 14.dp.toPx(), isTap = false)
                             }

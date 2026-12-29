@@ -43,6 +43,9 @@ import com.singalarm.R
 import com.singalarm.data.*
 import com.singalarm.system.DateFormatting
 import com.singalarm.system.OccurrenceCalculator
+import com.singalarm.ui.onboarding.LocalOnboardingRegistry
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.*
@@ -239,6 +242,7 @@ internal fun DraggableAddAlarmBall(
     val theme = LocalAppTheme.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val onboardingRegistry = LocalOnboardingRegistry.current
     val ballSize = 64.dp
     val margin = 16.dp
     val ballSizePx = with(density) { ballSize.toPx() }
@@ -279,6 +283,7 @@ internal fun DraggableAddAlarmBall(
         modifier = Modifier
             .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
             .size(ballSize)
+            .onboardingTarget(OnboardingCatalog.TARGET_ALARMS_FAB)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -314,6 +319,7 @@ internal fun DraggableAddAlarmBall(
                         )
                         saved = snapped
                         snapped.write(prefs)
+                        onboardingRegistry?.notifyAction(OnboardingCatalog.STEP_ALARMS_FAB_DRAG)
                         val targetX = if (snapped.dockLeft) minX else maxX
                         scope.launch {
                             offsetX.animateTo(
@@ -466,8 +472,10 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
                 ),
                 color = if (next != null) foreground else muted
             )
+            val countdownTarget = if (next != null) Modifier.onboardingTarget(OnboardingCatalog.TARGET_ALARMS_COUNTDOWN) else Modifier
             Row(
-                Modifier.padding(top = 8.dp),
+                Modifier.padding(top = 8.dp)
+                    .then(countdownTarget),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -508,10 +516,15 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
     androidx.activity.compose.BackHandler(deleting){deleting=false}
     val groups=alarms.groupBy{it.label}
     val named=groups.keys.filter{it.isNotBlank()}
+    var taggedFirstAlarmCard = false
     (named+"").forEach{label->
         val items=groups[label].orEmpty()
         if(named.isNotEmpty() && items.isNotEmpty())Text(label.ifEmpty{ stringResource(R.string.common_other) },Modifier.padding(bottom=8.dp),color=muted,fontSize=14.sp)
         items.forEach{a->
+            val firstCardTarget = if (!taggedFirstAlarmCard) {
+                taggedFirstAlarmCard = true
+                Modifier.onboardingTarget(OnboardingCatalog.TARGET_ALARMS_FIRST_CARD)
+            } else Modifier
             val shape=RoundedCornerShape(16.dp)
             val normalizedRepeat = AlarmRepeat.normalize(a.repeat)
             val weekMask = alarmWeekdayMask(a)
@@ -539,6 +552,7 @@ internal fun HomePage(alarms:List<Alarm>,tracks:List<Track>,edit:(Alarm)->Unit,t
             )
             Box{
                 Row(Modifier.fillMaxWidth().heightIn(min=83.dp)
+                    .then(firstCardTarget)
                     .clip(shape)
                     .background(Brush.horizontalGradient(listOf(Color(theme.gradientStart),Color(theme.card))))
                     .border(1.dp,Color(theme.border),shape)
@@ -758,8 +772,10 @@ internal fun PreviewCards(viewportHeight:Dp,track:String,uri:String,open:(Boolea
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(10.dp))
+                val previewTarget = if (active) Modifier.onboardingTarget(OnboardingCatalog.TARGET_PREVIEW_CARD) else Modifier
                 Column(
                     Modifier.fillMaxWidth().height(h)
+                        .then(previewTarget)
                         .clip(shape).drawWithCache {
                             // CSS linear-gradient(165deg) from the reference cards.
                             val direction = Offset(.258819f, .965926f)

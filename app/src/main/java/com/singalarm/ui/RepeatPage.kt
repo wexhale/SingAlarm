@@ -32,6 +32,8 @@ import com.singalarm.data.AlarmRepeat
 import com.singalarm.system.AppLanguage
 import com.singalarm.system.DateFormatting
 import com.singalarm.system.OccurrenceCalculator
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -222,6 +224,7 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
             }
             Row(
                 Modifier.fillMaxWidth()
+                    .onboardingTarget(OnboardingCatalog.TARGET_REPEAT_WEEKDAYS)
                     .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
                     .pointerInput(view) {
                         awaitEachGesture {
@@ -335,7 +338,9 @@ internal fun RepeatPage(a: Alarm, update: (Alarm) -> Unit) {
                 color = accent
             )
         }
-        RingPreviewCalendar(a)
+        Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_REPEAT_CALENDAR)) {
+            RingPreviewCalendar(a)
+        }
         Spacer(Modifier.height(12.dp))
     }
     if (showIntervalDialog) {

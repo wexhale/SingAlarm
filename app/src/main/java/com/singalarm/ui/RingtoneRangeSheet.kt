@@ -231,11 +231,10 @@ private fun ColumnScope.RangeEditor(
     var nameFocused by remember { mutableStateOf(false) }
     val (spinTrigger, triggerSave) = rememberWindUpConfirm(onConfirm = { submit(analyze) })
 
-    // 顶部栏：左对齐原地可编辑名称框 + 右侧 3D 发条确认图标（无左上角关闭按钮，系统返回退出）
+    // 顶部栏：撑满整行的原地可编辑名称框（无左上角关闭按钮，系统返回退出）
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         val pillBorder by animateColorAsState(
             targetValue = if (nameFocused) ProtoAccent else Color(theme.border),
@@ -310,26 +309,6 @@ private fun ColumnScope.RangeEditor(
                         tint = NormalIconTint
                     )
                 }
-            }
-        }
-        SmoothIconButton(
-            onClick = {
-                focusManager.clearFocus()
-                triggerSave()
-            },
-            modifier = Modifier.size(48.dp),
-            enabled = !busy,
-            accent = true
-        ) {
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.2.dp, color = ProtoAccent)
-            } else {
-                WindUpCheckIcon(
-                    contentDescription = stringResource(if (analyze) R.string.range_save_and_analyze_cd else R.string.range_save_clip_cd),
-                    size = 34.dp,
-                    spinTrigger = spinTrigger,
-                    alpha = 1f
-                )
             }
         }
     }
@@ -449,6 +428,42 @@ private fun ColumnScope.RangeEditor(
                 role = Role.Switch,
                 onClick = { analyze = !analyze }
             )
+        }
+    }
+
+    // 底部确认栏：固定在屏幕最底部右侧，62dp 3D 发条确认图标（与闹钟编辑页一致）
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 16.dp, top = 4.dp, bottom = 12.dp),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        val saveInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .size(width = 84.dp, height = 74.dp)
+                .clickable(
+                    interactionSource = saveInteraction,
+                    indication = null,
+                    enabled = !busy,
+                    role = Role.Button
+                ) {
+                    focusManager.clearFocus()
+                    triggerSave()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = ProtoAccent)
+            } else {
+                WindUpCheckIcon(
+                    contentDescription = stringResource(if (analyze) R.string.range_save_and_analyze_cd else R.string.range_save_clip_cd),
+                    modifier = Modifier.requiredSize(62.dp),
+                    size = 62.dp,
+                    spinTrigger = spinTrigger,
+                    alpha = 1f
+                )
+            }
         }
     }
 

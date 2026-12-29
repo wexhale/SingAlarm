@@ -35,6 +35,9 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import com.singalarm.R
+import com.singalarm.ui.onboarding.LocalOnboardingRegistry
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -279,6 +282,7 @@ internal fun ClockHandPicker(
     }
 
     val isPm = hour >= 12
+    val onboardingRegistry = LocalOnboardingRegistry.current
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -292,7 +296,10 @@ internal fun ClockHandPicker(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.onboardingTarget(OnboardingCatalog.TARGET_EDITOR_AM_PM),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 PeriodIconButton(
                     isSun = true,
                     active = !isPm,
@@ -305,6 +312,7 @@ internal fun ClockHandPicker(
                             emitTick()
                             notifyTime(next, currentMinute)
                         }
+                        onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_AM_PM)
                     }
                 )
                 PeriodIconButton(
@@ -319,6 +327,7 @@ internal fun ClockHandPicker(
                             emitTick()
                             notifyTime(next, currentMinute)
                         }
+                        onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_AM_PM)
                     }
                 )
             }
@@ -384,6 +393,7 @@ internal fun ClockHandPicker(
         Box(
             modifier = Modifier
                 .size(256.dp)
+                .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_DIAL)
                 .semantics { contentDescription = dialCd }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -459,9 +469,13 @@ internal fun ClockHandPicker(
                             }
                         }
 
+                        val moved = hasMovedDuringDrag
                         draggingHand = null
                         lockedHand = null
                         hasMovedDuringDrag = false
+                        if (moved) {
+                            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_DIAL)
+                        }
                     }
                 }
         ) {

@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.singalarm.R
 import com.singalarm.data.*
+import com.singalarm.ui.onboarding.LocalOnboardingRegistry
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 
 private val EditorCardShape = RoundedCornerShape(18.dp)
 private val EditorIconSlotShape = RoundedCornerShape(12.dp)
@@ -280,6 +283,7 @@ internal fun Editor(
 ) {
     val theme = LocalAppTheme.current
     val ctx = LocalContext.current
+    val onboardingRegistry = LocalOnboardingRegistry.current
     var panel by rememberSaveable { mutableStateOf<EditorPanel?>(null) }
     val title: (Int) -> String = { durationLabel(ctx, it) }
     val cardInset = if (LocalConfiguration.current.screenWidthDp <= 375) 8.dp else 4.dp
@@ -290,9 +294,7 @@ internal fun Editor(
             hour = a.hour,
             minute = a.minute,
             onTimeChange = { h, m ->
-                if (h != a.hour || m != a.minute) {
-                    update(a.copy(hour = h, minute = m))
-                }
+                if (h != a.hour || m != a.minute) update(a.copy(hour = h, minute = m))
             },
             modifier = Modifier.padding(bottom = 74.dp)
         )
@@ -303,6 +305,7 @@ internal fun Editor(
                 .align(Alignment.BottomEnd)
                 .padding(end = cardInset)
                 .size(width = 84.dp, height = 74.dp)
+                .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_SAVE)
                 .clickable(
                     interactionSource = saveInteraction,
                     indication = null,
@@ -348,12 +351,17 @@ internal fun Editor(
                 .background(cardColor)
                 .border(1.dp, borderColor, EditorCardShape)
         ) {
-            EditorPropertyRow(
-                icon = SingAlarmIcons.Repeat,
-                semanticLabel = stringResource(R.string.editor_repeat_label),
-                value = a.ruleText(ctx),
-                onClick = { open(AppPage.REPEAT) }
-            )
+            Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_EDITOR_REPEAT)) {
+                EditorPropertyRow(
+                    icon = SingAlarmIcons.Repeat,
+                    semanticLabel = stringResource(R.string.editor_repeat_label),
+                    value = a.ruleText(ctx),
+                    onClick = {
+                        onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_REPEAT)
+                        open(AppPage.REPEAT)
+                    }
+                )
+            }
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
             val silentToggleInteraction = remember { MutableInteractionSource() }
             val silentToggleCd = stringResource(if (isSilent) R.string.editor_unmute_cd else R.string.editor_mute_cd)
@@ -367,6 +375,7 @@ internal fun Editor(
                     modifier = Modifier
                         .padding(start = 9.dp, top = 4.dp, bottom = 4.dp)
                         .size(48.dp)
+                        .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_MUTE)
                         .clip(EditorIconSlotShape)
                         .toggleable(
                             value = isSilent,
@@ -378,6 +387,7 @@ internal fun Editor(
                                 Toast.makeText(ctx, ctx.getString(R.string.editor_ringtone_analyzing_silent_toast), Toast.LENGTH_SHORT).show()
                             } else if (isSilent) {
                                 update(a.copy(ringUri = lastNonSilentUri))
+                                onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_MUTE)
                             } else {
                                 val wasSinging = a.singing
                                 update(a.copy(ringUri = SILENT_RING_URI, singing = false))
@@ -410,7 +420,11 @@ internal fun Editor(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clickable(role = Role.Button, onClick = { open(AppPage.LIBRARY) })
+                        .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_RINGTONE)
+                        .clickable(role = Role.Button, onClick = {
+                            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_RINGTONE)
+                            open(AppPage.LIBRARY)
+                        })
                         .padding(start = 8.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
                         .semantics(mergeDescendants = true) {
                             contentDescription = ringtoneCd
@@ -449,12 +463,16 @@ internal fun Editor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
+                    .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_VIBRATION)
                     .toggleable(
                         value = a.vibration,
                         interactionSource = vibInteraction,
                         indication = rememberSmoothIndication(accent = a.vibration),
                         role = Role.Switch,
-                        onValueChange = { update(a.copy(vibration = it)) }
+                        onValueChange = {
+                            update(a.copy(vibration = it))
+                            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_VIBRATION)
+                        }
                     )
                     .semantics { contentDescription = vibCd }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -470,29 +488,35 @@ internal fun Editor(
                 )
             }
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
-            EditorPropertyRow(
-                icon = SingAlarmIcons.Label,
-                semanticLabel = stringResource(R.string.editor_label_title),
-                value = if (labelEmpty) stringResource(R.string.editor_label_add) else a.label,
-                mutedValue = labelEmpty,
-                onClick = { panel = EditorPanel.LABEL }
-            )
+            Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_EDITOR_LABEL)) {
+                EditorPropertyRow(
+                    icon = SingAlarmIcons.Label,
+                    semanticLabel = stringResource(R.string.editor_label_title),
+                    value = if (labelEmpty) stringResource(R.string.editor_label_add) else a.label,
+                    mutedValue = labelEmpty,
+                    onClick = { panel = EditorPanel.LABEL }
+                )
+            }
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
-            EditorPropertyRow(
-                icon = SingAlarmIcons.Timer,
-                semanticLabel = stringResource(R.string.editor_ring_duration_label),
-                value = stringResource(R.string.editor_ring_duration_value, title(a.durationSeconds)),
-                onClick = { panel = EditorPanel.DURATION }
-            )
+            Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_EDITOR_DURATION)) {
+                EditorPropertyRow(
+                    icon = SingAlarmIcons.Timer,
+                    semanticLabel = stringResource(R.string.editor_ring_duration_label),
+                    value = stringResource(R.string.editor_ring_duration_value, title(a.durationSeconds)),
+                    onClick = { panel = EditorPanel.DURATION }
+                )
+            }
             EditorCardDivider(borderColor.copy(alpha = 0.72f))
-            EditorPropertyRow(
-                icon = SingAlarmIcons.Snooze,
-                semanticLabel = stringResource(R.string.editor_snooze_label),
-                value = if (snoozeOff) stringResource(R.string.editor_snooze_off)
-                    else stringResource(R.string.editor_snooze_value, title(a.snoozeSeconds), a.snoozeCount),
-                mutedValue = snoozeOff,
-                onClick = { panel = EditorPanel.SNOOZE }
-            )
+            Box(Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_EDITOR_SNOOZE)) {
+                EditorPropertyRow(
+                    icon = SingAlarmIcons.Snooze,
+                    semanticLabel = stringResource(R.string.editor_snooze_label),
+                    value = if (snoozeOff) stringResource(R.string.editor_snooze_off)
+                        else stringResource(R.string.editor_snooze_value, title(a.snoozeSeconds), a.snoozeCount),
+                    mutedValue = snoozeOff,
+                    onClick = { panel = EditorPanel.SNOOZE }
+                )
+            }
         }
 
         // Dedicated singing feature card
@@ -580,6 +604,7 @@ internal fun Editor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
+                    .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_SINGING)
                     .toggleable(
                         value = a.singing,
                         interactionSource = singingInteraction,
@@ -590,6 +615,7 @@ internal fun Editor(
                             Toast.makeText(ctx, ctx.getString(R.string.editor_silent_cannot_sing_pick_toast), Toast.LENGTH_LONG).show()
                         } else {
                             update(a.copy(singing = enabled))
+                            if (enabled) onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_SINGING)
                         }
                     }
                     .semantics { contentDescription = singingCd }
@@ -617,7 +643,9 @@ internal fun Editor(
                 exit = fadeOut(SmoothMotion.floatSpec()) + shrinkVertically()
             ) {
                 Box(
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                    modifier = Modifier
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                        .onboardingTarget(OnboardingCatalog.TARGET_EDITOR_SINGING_DURATION)
                 ) {
                     DurationWaveformSlider(
                         seconds = clampedTarget,
@@ -629,9 +657,10 @@ internal fun Editor(
                         enabled = a.singing,
                         contentDescription = stringResource(R.string.editor_effective_singing_duration_cd),
                         onSecondsChange = { next ->
-                            if (a.singing && next != a.targetSeconds) {
-                                update(a.copy(targetSeconds = next))
-                            }
+                            if (a.singing && next != a.targetSeconds) update(a.copy(targetSeconds = next))
+                        },
+                        onInteractionEnd = {
+                            if (a.singing) onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_SINGING_DURATION)
                         }
                     )
                 }
@@ -684,9 +713,26 @@ internal fun Editor(
     }
 
     when (panel) {
-        EditorPanel.LABEL -> LabelPage(a, update) { panel = null }
-        EditorPanel.DURATION -> TimingSheet(a, false, { update(it); panel = null }, { panel = null })
-        EditorPanel.SNOOZE -> TimingSheet(a, true, { update(it); panel = null }, { panel = null })
+        EditorPanel.LABEL -> LabelPage(a, update) {
+            panel = null
+            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_LABEL)
+        }
+        EditorPanel.DURATION -> TimingSheet(a, false, {
+            update(it)
+            panel = null
+            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_DURATION)
+        }, {
+            panel = null
+            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_DURATION)
+        })
+        EditorPanel.SNOOZE -> TimingSheet(a, true, {
+            update(it)
+            panel = null
+            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_SNOOZE)
+        }, {
+            panel = null
+            onboardingRegistry?.notifyAction(OnboardingCatalog.TARGET_EDITOR_SNOOZE)
+        })
         null -> Unit
     }
 }

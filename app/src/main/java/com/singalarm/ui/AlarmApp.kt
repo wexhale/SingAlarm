@@ -23,6 +23,7 @@ import com.singalarm.analysis.RingtoneAnalysisCoordinator
 import com.singalarm.analysis.TrackAnalysis
 import com.singalarm.data.*
 import com.singalarm.system.*
+import com.singalarm.ui.onboarding.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -286,6 +287,10 @@ fun AlarmApp(foregroundEntry: Int) {
     var origin by rememberSaveable { mutableStateOf(AppPage.ALARMS) }
     var exitAfterSave by rememberSaveable { mutableStateOf(false) }
     var hint by remember { mutableStateOf("") }
+    val onboardingRegistry = remember { OnboardingRegistry() }
+    val onboardingStore = remember(prefs) { OnboardingStore(SharedPrefsOnboardingPreferences(prefs)) }
+    var onboardingVersion by remember { mutableIntStateOf(0) }
+    val onboardingStepByPage = remember { mutableStateMapOf<OnboardingPageKey, Int>() }
     LaunchedEffect(foregroundEntry) {
         if (page == AppPage.FIRST_PERMISSION) prefs.edit().putBoolean("permissionGuideShown", true).apply()
         else if (foregroundEntry > 0) {
@@ -316,7 +321,12 @@ fun AlarmApp(foregroundEntry: Int) {
                 if (!coordinator.save(alarm, edit, if (exit) local?.id else null)) {
                     toast(ctx.getString(R.string.alarm_save_schedule_failed_toast))
                 }
-                if (exit) { resetEditor(keepClip = edit is RingtoneEdit.Background); page = AppPage.ALARMS }
+                if (exit) {
+                    onboardingStore.markAlarmCreated()
+                    onboardingVersion++
+                    resetEditor(keepClip = edit is RingtoneEdit.Background)
+                    page = AppPage.ALARMS
+                }
             } catch (_: LibrarySongUnavailable) {
                 val latest = dao.alarm(a.id)
                 if (latest != null) {
@@ -382,15 +392,66 @@ fun AlarmApp(foregroundEntry: Int) {
             MaterialTheme.colorScheme.background
         else -> ProtoBackground
     }
+    var suppressedOnboardingPage by remember { mutableStateOf<OnboardingPageKey?>(null) }
+    val onboardingKey = page.toOnboardingKey()
+    LaunchedEffect(onboardingKey) {
+        if (onboardingKey != suppressedOnboardingPage) suppressedOnboardingPage = null
+    }
+    val isBlockedByDialog = panel != null || candidate != null || dialog != null ||
+        (onboardingKey != null && onboardingKey == suppressedOnboardingPage)
+    val showOnboardingIntro = remember(onboardingKey, isBlockedByDialog, onboardingVersion) {
+        onboardingStore.shouldAskIntro(onboardingKey, isBlockedByDialog)
+    }
+    val onboardingSteps = remember(onboardingKey, isBlockedByDialog, onboardingVersion, onboardingRegistry.availableIds) {
+        if (onboardingKey != null && onboardingStore.shouldShow(onboardingKey, isBlockedByDialog)) {
+            onboardingStore.resolveSteps(onboardingKey, onboardingRegistry.availableIds)
+        } else emptyList()
+    }
+    val onboardingStepIndex = onboardingKey?.let { onboardingStepByPage[it] ?: 0 } ?: 0
+    val finishCurrentOnboarding = {
+        val key = onboardingKey
+        if (key != null) {
+            if (key == OnboardingPageKey.EDITOR) {
+                suppressedOnboardingPage = OnboardingPageKey.EDITOR
+            } else {
+                onboardingStore.markSeen(key)
+            }
+            onboardingStepByPage.remove(key)
+            onboardingVersion++
+        }
+    }
+    SideEffect {
+        onboardingRegistry.onActionCompleted = { completedStepId ->
+            val key = onboardingKey
+            if (key != null && onboardingSteps.isNotEmpty()) {
+                val safeIdx = onboardingStepIndex.coerceIn(0, onboardingSteps.lastIndex)
+                if (onboardingSteps[safeIdx].stepId == completedStepId) {
+                    if (safeIdx >= onboardingSteps.lastIndex) {
+                        finishCurrentOnboarding()
+                    } else {
+                        onboardingStepByPage[key] = safeIdx + 1
+                    }
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalOnboardingRegistry provides onboardingRegistry) {
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(background).systemBarsPadding()) {
         if (hint.isNotEmpty()) Text(hint, Modifier.padding(horizontal = side))
         val permissionGuide = page == AppPage.FIRST_PERMISSION
         val headerPage = if (permissionGuide) AppPage.PERMISSIONS else page
         val effectiveDefaultUri = BuiltinRingtones.effectiveDefaultUri(defaultUri)
         val openAddAlarm = {
+            if (onboardingKey == OnboardingPageKey.ALARMS && onboardingSteps.isNotEmpty()) {
+                onboardingStore.markSeen(OnboardingPageKey.ALARMS)
+                onboardingStepByPage.remove(OnboardingPageKey.ALARMS)
+                onboardingVersion++
+            }
             resetEditor()
             draft = newAlarmDraft(LocalTime.now(), effectiveDefaultUri, singing = false,
                 vibration = prefs.getBoolean("vibration", true), targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds))
+            onboardingStepByPage[OnboardingPageKey.EDITOR] = 0
             page = AppPage.ADD_ALARM
         }
         val saveEditor = {
@@ -482,6 +543,11 @@ fun AlarmApp(foregroundEntry: Int) {
                         page = targetPage
                     }, { enabled ->
                         scope.launch { repository.updateAllVibration(enabled); prefs.edit().putBoolean("vibration", enabled).apply() }
+                    }, onResetOnboarding = {
+                        suppressedOnboardingPage = OnboardingPageKey.SETTINGS
+                        onboardingStore.resetAll()
+                        onboardingStepByPage.clear()
+                        onboardingVersion++
                     })
                     AppPage.PREVIEW -> PreviewCards(viewportHeight, ringtoneDisplayName(ctx, effectiveDefaultUri, tracks), effectiveDefaultUri) { singing ->
                         RingActivity.preview(ctx, Alarm(ringUri = effectiveDefaultUri, singing = singing, targetSeconds = prefs.getInt("duration", 10).coerceIn(SettingsRanges.durationSeconds)), settingsBars = true)
@@ -523,6 +589,40 @@ fun AlarmApp(foregroundEntry: Int) {
             Text(stringResource(R.string.alarm_test_recognition_button))
         }
         if (root) AppNav(page) { page = it }
+    }
+    OnboardingIntroPrompt(
+        visible = showOnboardingIntro,
+        onAccept = {
+            onboardingStore.markIntroConfirmed()
+            onboardingVersion++
+        },
+        onDecline = {
+            onboardingStore.markIntroConfirmed()
+            onboardingStore.markSeen(OnboardingPageKey.ALARMS)
+            onboardingVersion++
+        },
+        onDisableAll = {
+            onboardingStore.disableAll()
+            onboardingVersion++
+        }
+    )
+    OnboardingOverlay(
+        visible = onboardingSteps.isNotEmpty(),
+        steps = onboardingSteps,
+        stepIndex = onboardingStepIndex,
+        registry = onboardingRegistry,
+        onStepChange = { nextIndex ->
+            if (onboardingKey != null) onboardingStepByPage[onboardingKey] = nextIndex
+        },
+        onComplete = finishCurrentOnboarding,
+        onSkipPage = finishCurrentOnboarding,
+        onDisableAll = {
+            onboardingStore.disableAll()
+            onboardingStepByPage.clear()
+            onboardingVersion++
+        }
+    )
+    }
     }
     val target = askedUri ?: request?.target
     val libraryAlarmMode = libraryOrigin == AppPage.ADD_ALARM || libraryOrigin == AppPage.EDIT_ALARM

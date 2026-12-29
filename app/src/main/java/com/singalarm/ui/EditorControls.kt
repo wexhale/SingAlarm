@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import com.singalarm.R
 import com.singalarm.data.*
+import com.singalarm.ui.onboarding.*
 import kotlinx.coroutines.launch
 
 internal fun durationLabel(n: Int) = if (n % 60 == 0) "${n / 60} 分钟" else "$n 秒"
@@ -74,19 +75,49 @@ internal fun LabelPage(draft: Alarm, update: (Alarm) -> Unit, close: () -> Unit)
             } finally { busy = false }
         }
     }
+    val labelOnboardingRegistry = remember { OnboardingRegistry() }
+    val labelOnboardingStore = remember(prefs) { OnboardingStore(SharedPrefsOnboardingPreferences(prefs)) }
+    var labelOnboardingVersion by remember { mutableIntStateOf(0) }
+    var labelOnboardingStepIndex by remember { mutableIntStateOf(0) }
+    val labelOnboardingSteps = remember(labelOnboardingVersion, labelOnboardingRegistry.availableIds) {
+        if (labelOnboardingStore.shouldShow(OnboardingPageKey.LABEL, isBlockedByDialog = false)) {
+            labelOnboardingStore.resolveSteps(OnboardingPageKey.LABEL, labelOnboardingRegistry.availableIds)
+        } else emptyList()
+    }
+    val finishLabelOnboarding: () -> Unit = {
+        labelOnboardingStore.markSeen(OnboardingPageKey.LABEL)
+        labelOnboardingVersion++
+    }
+    SideEffect {
+        labelOnboardingRegistry.onActionCompleted = { completedStepId ->
+            if (labelOnboardingSteps.isNotEmpty()) {
+                val safeIdx = labelOnboardingStepIndex.coerceIn(0, labelOnboardingSteps.lastIndex)
+                if (labelOnboardingSteps[safeIdx].stepId == completedStepId) {
+                    if (safeIdx >= labelOnboardingSteps.lastIndex) finishLabelOnboarding()
+                    else labelOnboardingStepIndex = safeIdx + 1
+                }
+            }
+        }
+    }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        CompositionLocalProvider(LocalOnboardingRegistry provides labelOnboardingRegistry) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(ProtoBackground)) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 SmoothIconButton(close) {
                     Icon(SingAlarmIcons.ChevronLeft, stringResource(R.string.common_back), Modifier.size(SingAlarmIconSize.TopBarBack), tint = NormalIconTint)
                 }
                 Text(stringResource(R.string.editor_label_title), Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                SmoothIconButton({ target = ""; input = ""; mode = LabelEditMode.ADD }, accent = true) {
+                SmoothIconButton({
+                    target = ""; input = ""; mode = LabelEditMode.ADD
+                    labelOnboardingRegistry.notifyAction(OnboardingCatalog.TARGET_LABEL_ADD)
+                }, modifier = Modifier.onboardingTarget(OnboardingCatalog.TARGET_LABEL_ADD), accent = true) {
                     Icon(SingAlarmIcons.Add, stringResource(R.string.label_add_cd), Modifier.size(SingAlarmIconSize.TopBarAction), tint = NormalIconTint)
                 }
             }
             HorizontalDivider(color = Color(theme.border))
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp)
+                .onboardingTarget(OnboardingCatalog.TARGET_LABEL_LIST)
                 .clip(RoundedCornerShape(14.dp)), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 val rows: List<String?> = listOf("") + names + if (mode == LabelEditMode.ADD) listOf(null) else emptyList()
                 rows.forEach { name ->
@@ -120,6 +151,21 @@ internal fun LabelPage(draft: Alarm, update: (Alarm) -> Unit, close: () -> Unit)
                     }
                 }
             }
+        }
+        OnboardingOverlay(
+            visible = labelOnboardingSteps.isNotEmpty(),
+            steps = labelOnboardingSteps,
+            stepIndex = labelOnboardingStepIndex,
+            registry = labelOnboardingRegistry,
+            onStepChange = { labelOnboardingStepIndex = it },
+            onComplete = finishLabelOnboarding,
+            onSkipPage = finishLabelOnboarding,
+            onDisableAll = {
+                labelOnboardingStore.disableAll()
+                labelOnboardingVersion++
+            }
+        )
+        }
         }
     }
 }

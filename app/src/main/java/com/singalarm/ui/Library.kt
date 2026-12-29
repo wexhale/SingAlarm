@@ -71,6 +71,8 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.singalarm.system.RingActivity
+import com.singalarm.ui.onboarding.OnboardingCatalog
+import com.singalarm.ui.onboarding.onboardingTarget
 
 /** 读取本地音频的歌手与时长；读不到时返回空值，界面回退为「—:—」。 */
 internal fun readAudioMetadata(context: Context, uri: Uri): Pair<String, Long> {
@@ -671,179 +673,46 @@ internal fun Library(
     Column(Modifier.fillMaxSize()) {
         AppHeader(AppPage.LIBRARY, side, if (picking) (::exitManagement) else onBack, {}, {}) {
             if (!picking) {
-                SmoothIconButton({ importMenuOpen = true }, modifier = Modifier.size(44.dp), enabled = !importing, accent = true) {
-                    if (importing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else Icon(SingAlarmIcons.FileUpload, stringResource(R.string.library_import_audio), Modifier.size(SingAlarmIconSize.TopBarAction), tint = ProtoAccent)
-                }
+                LibraryImportActionButton(importing = importing, onClick = { importMenuOpen = true })
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.height(2.dp))
             if (progressBannerSong != null) {
-                val progressBannerTitle = stringResource(R.string.library_banner_progress)
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ProtoAccent.copy(alpha = 0.12f))
-                        .border(1.dp, ProtoAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button, onClick = onOpenProgressBanner)
-                        .semantics {
-                            contentDescription = progressBannerTitle
-                            stateDescription = progressBannerSong
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(progressBannerTitle, color = ProtoAccent, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                        Text(progressBannerSong, color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(SingAlarmIcons.ChevronRight, null, tint = ProtoAccent)
-                }
+                LibraryAnalysisBanner(
+                    title = stringResource(R.string.library_banner_progress),
+                    song = progressBannerSong,
+                    muted = muted,
+                    onClick = onOpenProgressBanner
+                )
             }
             val backgroundDefaultReq = defaultReq?.takeIf { it.background && it.state == DraftAnalysisState.ANALYZING }
             if (backgroundDefaultReq != null) {
-                val defaultBannerSong = ringtoneDisplayName(ctx, backgroundDefaultReq.uri, tracks)
-                val defaultBannerTitle = stringResource(R.string.library_banner_default)
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ProtoAccent.copy(alpha = 0.12f))
-                        .border(1.dp, ProtoAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button) { defaultDialogPanel = AnalysisPanel.PROGRESS }
-                        .semantics {
-                            contentDescription = defaultBannerTitle
-                            stateDescription = defaultBannerSong
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(defaultBannerTitle, color = ProtoAccent, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                        Text(defaultBannerSong, color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(SingAlarmIcons.ChevronRight, null, tint = ProtoAccent)
-                }
+                LibraryAnalysisBanner(
+                    title = stringResource(R.string.library_banner_default),
+                    song = ringtoneDisplayName(ctx, backgroundDefaultReq.uri, tracks),
+                    muted = muted,
+                    onClick = { defaultDialogPanel = AnalysisPanel.PROGRESS }
+                )
             }
-            BasicTextField(query, { query = it }, Modifier.fillMaxWidth()
-                .background(Color(theme.card), shape).border(1.dp, Color(theme.border), shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp), singleLine = true,
-                textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(ProtoAccent),
-                decorationBox = { inner ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(SingAlarmIcons.Search, null, Modifier.size(libraryIconSize), tint = NormalIconTint)
-                        Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) Text(stringResource(R.string.library_search_placeholder), color = muted)
-                            inner()
-                        }
-                        if (query.isNotEmpty()) Icon(SingAlarmIcons.Clear, stringResource(R.string.library_search_clear_cd),
-                            Modifier.size(libraryIconSize).clickable { query = "" }, tint = NormalIconTint)
-                    }
-                })
-            if (picking) {
-                val allSelected = deletableVisibleUris.isNotEmpty() && selected.containsAll(deletableVisibleUris)
-                val hasSelection = selected.isNotEmpty()
-                val countCd = libraryHeaderCountText(ctx, true, deletableVisibleUris.size, selected.size)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        Modifier.weight(1f)
-                            .clearAndSetSemantics {
-                                contentDescription = countCd
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            SingAlarmIcons.AlarmChecked,
-                            null,
-                            Modifier.size(libraryIconSize),
-                            tint = if (hasSelection) ProtoAccent else muted
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                "${selected.size}",
-                                color = if (hasSelection) ProtoAccent else muted,
-                                style = TextStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
-                            Text(
-                                "/ ${deletableVisibleUris.size}",
-                                color = muted,
-                                style = TextStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
-                        }
-                    }
-                    SmoothIconButton(
-                        { selected = toggleTabSelectAll(selected, deletableVisibleUris) },
-                        modifier = Modifier.size(44.dp),
-                        enabled = !deleting && deletableVisibleUris.isNotEmpty(),
-                        accent = allSelected
-                    ) {
-                        Icon(
-                            if (allSelected) SingAlarmIcons.DeselectAll else SingAlarmIcons.SelectAll,
-                            stringResource(if (allSelected) R.string.library_deselect_all else R.string.library_select_all),
-                            Modifier.size(libraryIconSize),
-                            tint = if (allSelected) ProtoAccent else NormalIconTint
-                        )
-                    }
-                }
-            } else {
-                val countCd = libraryHeaderCountText(ctx, false, matches.size, 0)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        Modifier.weight(1f)
-                            .clearAndSetSemantics {
-                                contentDescription = countCd
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            SingAlarmIcons.QueueMusic,
-                            null,
-                            Modifier.size(libraryIconSize),
-                            tint = NormalIconTint
-                        )
-                        Text(
-                            "${matches.size}",
-                            color = muted,
-                            style = TextStyle(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
-                            )
-                        )
-                    }
-                    SmoothIconButton(
-                        { stop(); picking = true },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            SingAlarmIcons.Checklist,
-                            stringResource(R.string.library_manage),
-                            Modifier.size(libraryIconSize),
-                            tint = NormalIconTint
-                        )
-                    }
-                }
-            }
+            LibrarySearchField(
+                query = query,
+                onQueryChange = { query = it },
+                shape = shape,
+                muted = muted,
+                iconSize = libraryIconSize
+            )
+            LibraryCountAndManageBar(
+                picking = picking,
+                matchesSize = matches.size,
+                deletableVisibleUris = deletableVisibleUris,
+                selected = selected,
+                deleting = deleting,
+                muted = muted,
+                iconSize = libraryIconSize,
+                onToggleSelectAll = { selected = toggleTabSelectAll(selected, deletableVisibleUris) },
+                onEnterPicking = { stop(); picking = true }
+            )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 LazyColumn(
                     state = listState,
@@ -865,6 +734,7 @@ internal fun Library(
                         val cardInteraction = remember { MutableInteractionSource() }
                         val cardBg by animateColorAsState(if (isSelected) ProtoAccent.copy(alpha = .12f) else Color(theme.card), SmoothMotion.colorSpec(), label = "trackBg")
                         val cardBorder by animateColorAsState(if (isSelected) ProtoAccent else Color(theme.border), SmoothMotion.colorSpec(), label = "trackBorder")
+                        LibraryTrackAnchorWrapper(isFirst = track.uri == visible.firstOrNull()?.uri) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
                             .clip(card)
                             .background(cardBg)
@@ -996,6 +866,7 @@ internal fun Library(
                                 }
                             }
                         }
+                        }
                     }
                 }
                 if (sections.isNotEmpty()) {
@@ -1120,17 +991,11 @@ internal fun Library(
         }
     }
     renaming?.let { track ->
-        var name by rememberSaveable(track.uri) { mutableStateOf(track.localizedName(ctx)) }
-        SingAlarmDialog(stringResource(R.string.library_rename_title), emptyList(), body = {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-                label = { Text(stringResource(R.string.library_clip_name_label)) }, singleLine = true)
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
-                SmoothTextButton({ renaming = null }, accent = false) { Text(stringResource(R.string.common_cancel)) }
-                SmoothTextButton({
-                    scope.launch { coordinator.renameTrack(track.uri, name); renaming = null }
-                }, enabled = name.isNotBlank()) { Text(stringResource(R.string.common_save)) }
-            }
-        }) { renaming = null }
+        LibraryRenameDialog(
+            track = track,
+            onDismiss = { renaming = null },
+            onSave = { name -> scope.launch { coordinator.renameTrack(track.uri, name); renaming = null } }
+        )
     }
 }
 
@@ -1237,4 +1102,201 @@ private fun PinyinIndexBar(
             )
         }
     }
+}
+
+@Composable
+private fun LibraryImportActionButton(importing: Boolean, onClick: () -> Unit) {
+    SmoothIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp).onboardingTarget(OnboardingCatalog.TARGET_LIBRARY_IMPORT),
+        enabled = !importing,
+        accent = true
+    ) {
+        if (importing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        else Icon(
+            SingAlarmIcons.FileUpload,
+            stringResource(R.string.library_import_audio),
+            Modifier.size(SingAlarmIconSize.TopBarAction),
+            tint = ProtoAccent
+        )
+    }
+}
+
+@Composable
+private fun LibraryTrackAnchorWrapper(isFirst: Boolean, content: @Composable () -> Unit) {
+    val mod = if (isFirst) Modifier.fillMaxWidth().onboardingTarget(OnboardingCatalog.TARGET_LIBRARY_FIRST_TRACK)
+    else Modifier.fillMaxWidth()
+    Box(mod) { content() }
+}
+
+@Composable
+private fun LibraryAnalysisBanner(title: String, song: String, muted: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ProtoAccent.copy(alpha = 0.12f))
+            .border(1.dp, ProtoAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = title
+                stateDescription = song
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = ProtoAccent, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(song, color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(SingAlarmIcons.ChevronRight, null, tint = ProtoAccent)
+    }
+}
+
+@Composable
+private fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    shape: RoundedCornerShape,
+    muted: Color,
+    iconSize: Dp
+) {
+    val theme = LocalAppTheme.current
+    BasicTextField(
+        query,
+        onQueryChange,
+        Modifier.fillMaxWidth()
+            .background(Color(theme.card), shape)
+            .border(1.dp, Color(theme.border), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        singleLine = true,
+        textStyle = TextStyle(color = Color(theme.foreground), fontSize = 16.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(ProtoAccent),
+        decorationBox = { inner ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(SingAlarmIcons.Search, null, Modifier.size(iconSize), tint = NormalIconTint)
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(stringResource(R.string.library_search_placeholder), color = muted)
+                    inner()
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        SingAlarmIcons.Clear,
+                        stringResource(R.string.library_search_clear_cd),
+                        Modifier.size(iconSize).clickable { onQueryChange("") },
+                        tint = NormalIconTint
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun LibraryCountAndManageBar(
+    picking: Boolean,
+    matchesSize: Int,
+    deletableVisibleUris: List<String>,
+    selected: Set<String>,
+    deleting: Boolean,
+    muted: Color,
+    iconSize: Dp,
+    onToggleSelectAll: () -> Unit,
+    onEnterPicking: () -> Unit
+) {
+    val ctx = LocalContext.current
+    if (picking) {
+        val allSelected = deletableVisibleUris.isNotEmpty() && selected.containsAll(deletableVisibleUris)
+        val hasSelection = selected.isNotEmpty()
+        val countCd = libraryHeaderCountText(ctx, true, deletableVisibleUris.size, selected.size)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier.weight(1f).clearAndSetSemantics { contentDescription = countCd },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    SingAlarmIcons.AlarmChecked,
+                    null,
+                    Modifier.size(iconSize),
+                    tint = if (hasSelection) ProtoAccent else muted
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        "${selected.size}",
+                        color = if (hasSelection) ProtoAccent else muted,
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        "/ ${deletableVisibleUris.size}",
+                        color = muted,
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+                    )
+                }
+            }
+            SmoothIconButton(
+                onToggleSelectAll,
+                modifier = Modifier.size(44.dp),
+                enabled = !deleting && deletableVisibleUris.isNotEmpty(),
+                accent = allSelected
+            ) {
+                Icon(
+                    if (allSelected) SingAlarmIcons.DeselectAll else SingAlarmIcons.SelectAll,
+                    stringResource(if (allSelected) R.string.library_deselect_all else R.string.library_select_all),
+                    Modifier.size(iconSize),
+                    tint = if (allSelected) ProtoAccent else NormalIconTint
+                )
+            }
+        }
+    } else {
+        val countCd = libraryHeaderCountText(ctx, false, matchesSize, 0)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier.weight(1f).clearAndSetSemantics { contentDescription = countCd },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(SingAlarmIcons.QueueMusic, null, Modifier.size(iconSize), tint = NormalIconTint)
+                Text(
+                    "$matchesSize",
+                    color = muted,
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+                )
+            }
+            SmoothIconButton(onEnterPicking, modifier = Modifier.size(44.dp)) {
+                Icon(SingAlarmIcons.Checklist, stringResource(R.string.library_manage), Modifier.size(iconSize), tint = NormalIconTint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryRenameDialog(
+    track: Track,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    var name by rememberSaveable(track.uri) { mutableStateOf(track.localizedName(ctx)) }
+    SingAlarmDialog(stringResource(R.string.library_rename_title), emptyList(), body = {
+        OutlinedTextField(
+            name,
+            { name = it },
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+            label = { Text(stringResource(R.string.library_clip_name_label)) },
+            singleLine = true
+        )
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
+            SmoothTextButton(onDismiss, accent = false) { Text(stringResource(R.string.common_cancel)) }
+            SmoothTextButton({ onSave(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.common_save)) }
+        }
+    }, onDismiss = onDismiss)
 }
