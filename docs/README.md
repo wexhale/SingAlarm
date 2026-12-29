@@ -2,7 +2,7 @@
 
 | 需要做什么 | 入口 |
 |---|---|
-| 了解产品 | [产品介绍](product/项目介绍.md) · [产品需求](product/产品需求.md) |
+| 了解产品 | [产品总览](product/产品总览.md) · [产品需求文档（PRD）](product/产品需求文档-PRD.md) · [历史文档](product/产品需求.md) |
 | 查阅设计 | [品牌规范](design/品牌规范.md) · [设计系统](design/DESIGN-SYSTEM.md) · 交互原型（本地 `prototypes/ui/`） |
 | 参与开发 | [贡献指南](development/贡献指南.md) · [技术设计](architecture/) · [研发计划](development/) |
 | 查看任务 | 项目看板（本地 `docs/work/board.md`）· 历史任务（本地 `docs/archived/`） |
